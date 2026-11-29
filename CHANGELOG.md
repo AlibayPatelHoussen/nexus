@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — A manga shown under the wrong title and cover (« Boruto » → « Kawaki's Childhood (Fan colored) »)
+- anime-sama names Boruto: Naruto Next Generations just « Boruto »; MangaDex's search for it returns the whole family (Two Blue Vortex, fan-coloured versions, one-shots), and a fan-coloured one-shot whose other name is « Boruto » won. Derived works (fan colored, official colored, doujinshi, one-shot, anthology) now come last unless the folder names them; the folder's chapters must fit (more chapters here than a finished work has: not it; the same last chapter: a plus); near ties go to MangaDex's own relevance order
+- Every manga of the library is looked up once more at the next scan (migration 023; opening Manga is enough): a better match replaces the title, cover and synopsis — chapters, reading progress and « Ma liste » stay
+- The title page no longer says « 0 chapitre lu »: only « Chapitre 1 en cours, page 4 » until a chapter is read
+
 ### Changed — Automatic downloads: anime-sama's new chapters and episodes as soon as they come out
 - anime-sama's home page lists what was just added (« Derniers scans ajoutés », « Derniers épisodes ajoutés »). Nexus now reads it **every 10 minutes** (`anisama.py --json --latest`, one page): a followed title that shows there with something new (« Chapitre 13 à 15 ») is checked at once and its new chapters / episodes are queued — a chapter is downloaded within minutes of its release instead of up to a day later. A card already seen is not checked again; with no anime-sama title followed, the site is not asked at all
 - Every followed title (anime-sama and movix) is also checked **every 6 hours** (was once a day), in case one never showed on the home page

@@ -201,6 +201,11 @@ export default function MediaDetailPage() {
   // Mangas: « Continuer » — the chapter being read (at its page), else the one after the last read
   const reading = readingState(chapters, readRows, chapterVersions(chapters)[0] ?? null)
   const continueTo = reading.next ?? (chapters.length ? { chapter: [...chapters].sort((a, b) => a.chapterNumber - b.chapterNumber)[0], page: 0 } : null)
+  // « 12 chapitres lus · Chapitre 13 en cours, page 7 » (nothing read yet: only the chapter in progress)
+  const readingLine = !reading.started ? null : reading.finished ? 'Tous les chapitres sont lus'
+    : [reading.readCount ? `${reading.readCount} chapitre${reading.readCount > 1 ? 's' : ''} lu${reading.readCount > 1 ? 's' : ''}` : null,
+      reading.next?.page ? `${chapterName(reading.next.chapter)} en cours, page ${reading.next.page + 1}` : null,
+    ].filter(Boolean).join(' · ') || null
   async function markChapters(ids: string[], read: boolean) {
     const rows = await readingService.mark(id!, ids, read)
     qc.setQueryData(['reading', id], rows)
@@ -331,18 +336,13 @@ export default function MediaDetailPage() {
               </Button>
             )}
           </div>
-          {isReading && reading.started && (
-            <p className="text-subhead text-label2 mt-4 tabular">
-              {reading.finished ? 'Tous les chapitres sont lus'
-                : `${reading.readCount} chapitre${reading.readCount > 1 ? 's' : ''} lu${reading.readCount > 1 ? 's' : ''}${reading.next?.page ? ` · ${chapterName(reading.next.chapter)} en cours, page ${reading.next.page + 1}` : ''}`}
-            </p>
-          )}
+          {isReading && readingLine && <p className="text-subhead text-label2 mt-4 tabular">{readingLine}</p>}
           {nextEpisode && isShow && (
             <p className="text-subhead text-label mt-4 font-medium">
               S{nextEpisode.season ?? 1}, É{nextEpisode.episodeNumber}{nextEpisode.title ? ` · ${nextEpisode.title}` : ''}
             </p>
           )}
-          <p className={cn('text-callout text-label2 max-w-[68ch]', !(nextEpisode && isShow) && !(isReading && reading.started) && 'mt-4')} style={phone ? { textAlign: 'left', alignSelf: 'stretch' } : undefined}>
+          <p className={cn('text-callout text-label2 max-w-[68ch]', !(nextEpisode && isShow) && !(isReading && readingLine) && 'mt-4')} style={phone ? { textAlign: 'left', alignSelf: 'stretch' } : undefined}>
             {media.overview || 'Aucun synopsis disponible.'}
           </p>
         </div>

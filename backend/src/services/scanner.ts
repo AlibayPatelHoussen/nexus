@@ -57,6 +57,8 @@ export interface MangaDexResult {
     status?: string
     /** Language the work was first written in: ja, ko, zh, zh-hk… */
     originalLanguage?: string
+    /** The last chapter of a finished work (« 80 »), else empty */
+    lastChapter?: string | null
     tags?: { attributes?: { name?: Record<string, string> } }[]
   }
   relationships?: MangaDexRelationship[]
@@ -532,18 +534,57 @@ export function scoreMangaTitle(query: string, manga: Pick<MangaDexResult, 'attr
   return best
 }
 
-/** Best entry for a folder name; on a tie, MangaDex's own relevance order wins. */
-export function pickManga(query: string, results: MangaDexResult[]): MangaDexResult | null {
+// Works made from another one: a fan-coloured version, a doujinshi, a one-shot, an anthology…
+const DERIVED_TAGS = new Set(['doujinshi', 'fan colored', 'official colored', 'anthology', 'oneshot'])
+const DERIVED_WORDS = /\b(fan ?colou?red|colou?red|couleurs?|doujin\w*|one ?shot|anthology|anthologie)\b/
+
+/**
+ * How well a MangaDex entry fits a manga folder: its title (scoreMangaTitle), minus 35 for a derived
+ * work the folder does not ask for (« Boruto » gave « Kawaki's Childhood (Fan colored) », whose
+ * alternative title is « Boruto »), and what the folder's chapters say: more chapters here than a
+ * finished work has (−30), the same last chapter (+10).
+ */
+export function scoreManga(query: string, manga: Pick<MangaDexResult, 'attributes'>, lastLocal = 0): number {
+  let score = scoreMangaTitle(query, manga)
+  if (!score) return 0
+  const q = normTitle(query)
+  const tags = (manga.attributes?.tags ?? []).map((t) => (t.attributes?.name?.en ?? '').toLowerCase())
+  const titles = Object.values(manga.attributes?.title ?? {}).map(normTitle)
+  const derived = tags.some((t) => DERIVED_TAGS.has(t) && !(t === 'oneshot' && lastLocal <= 1)) || titles.some((t) => DERIVED_WORDS.test(t))
+  if (derived && !DERIVED_WORDS.test(q)) score -= 35
+  const last = parseFloat(manga.attributes?.lastChapter ?? '')
+  if (lastLocal >= 5 && Number.isFinite(last) && last > 0) {
+    if (lastLocal > last * 1.1 + 2) score -= 30
+    else if (Math.abs(last - lastLocal) <= Math.max(1, lastLocal * 0.03)) score += 10
+  }
+  return score
+}
+
+/**
+ * Best entry for a manga folder (`lastLocal`: its highest chapter number, 0 when unknown). Entries
+ * within 5 points of each other are a tie: MangaDex's own relevance order wins (« Boruto: Naruto
+ * Next Generations » before « Boruto: Two Blue Vortex », whose shorter title only scores a little more).
+ */
+export function pickManga(query: string, results: MangaDexResult[], lastLocal = 0): MangaDexResult | null {
   let best: MangaDexResult | null = null
-  let bestScore = 0
+  let bestScore = -Infinity
   for (const manga of results) {
-    const score = scoreMangaTitle(query, manga)
-    if (score > bestScore) { bestScore = score; best = manga }
+    if (!scoreMangaTitle(query, manga)) continue
+    const score = scoreManga(query, manga, lastLocal)
+    if (best === null || score > bestScore + 5) { bestScore = score; best = manga }
   }
   return best ?? results[0] ?? null
 }
 
-async function searchMangaDex(title: string): Promise<MangaDexResult | null> {
+/** The highest chapter number of a manga folder (0: none found) — what the right entry must have */
+async function lastLocalChapter(mangaPath: string): Promise<number> {
+  try {
+    const nums = (await findChapters(mangaPath)).map((c) => parseChapterNumber(c.name)).filter((n) => n > 0 && n < 10_000)
+    return nums.length ? Math.max(...nums) : 0
+  } catch { return 0 }
+}
+
+async function searchMangaDex(title: string, lastLocal = 0): Promise<MangaDexResult | null> {
   try {
     const { data } = await axios.get(`${MANGADEX_URL}/manga`, {
       params: {
@@ -555,7 +596,7 @@ async function searchMangaDex(title: string): Promise<MangaDexResult | null> {
       },
       timeout: HTTP_TIMEOUT,
     })
-    const best = pickManga(title, (data.data ?? []) as MangaDexResult[])
+    const best = pickManga(title, (data.data ?? []) as MangaDexResult[], lastLocal)
     if (!best) return null
 
     const cover = best.relationships?.find((r) => r.type === 'cover_art')
@@ -1006,7 +1047,7 @@ export class MediaScanner {
         }
 
         originTried.set(mangaPath, Date.now())
-        const mdx = await searchMangaDex(title)
+        const mdx = await searchMangaDex(title, await lastLocalChapter(mangaPath))
         // Manga, manhwa or manhua; webtoon or not. AniList is only asked when MangaDex does not say.
         let kind = mangaKind(mdx)
         if (!kind.origin) kind = { ...kind, origin: mangaKind(mdx, await searchAniList(title, 'MANGA')).origin }
