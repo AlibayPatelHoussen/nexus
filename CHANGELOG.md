@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — A manga downloaded from anime-sama is recognised by the names the site gives it
+- anime-sama calls Boruto: Naruto Next Generations just « Boruto », and on MangaDex a fan-coloured one-shot is also called « Boruto ». Downloading a manga now keeps, next to its chapters (`.nexus.json`), the names anime-sama gives the work (« Boruto », « Boruto : Naruto Next Generations »…); the library asks MangaDex for those names too (3 at most) and the best one decides — no need to choose by hand for what comes from anime-sama
+- Without those names (a manga from elsewhere, or downloaded before): a derived work (fan-coloured, one-shot…) never wins a near tie against the work itself any more, and weighs less (the owner's list showed the one-shot first with a tie); the folder's last chapter matching a finished work counts more. « Pas le bon titre ? » stays for the rest
+
 ### Added — « Pas le bon titre ? » on a manga's page (admins)
 - When the automatic MangaDex match is still wrong (Boruto stayed « Kawaki's Childhood (Fan colored) »), **Informations › Pas le bon titre ?** lists the works MangaDex knows under the folder's name — searched by the server, another name can be typed — with their cover, year, chapters, status and « Version dérivée » for fan-coloured versions, one-shots…; the one in use says « Actuel ». The work chosen gives its title, cover, synopsis and genres; **later scans keep it** (`media_items.match_manual`, migration 024) and never look that manga up again. Chapters, reading progress and « Ma liste » stay
 - Server: `GET /api/media/:id/manga-matches?q=`, `POST /api/media/:id/manga-match` (admins, `services/mangaMatch.ts`); covers through the image proxy

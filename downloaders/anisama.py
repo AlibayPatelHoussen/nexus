@@ -1172,7 +1172,41 @@ def _page_info(slug):
         if name.strip().lower() in ("", "nom", "url", "name") or seg.lower() == "url":
             continue
         links.append((name.strip(), seg, lang))
-    return {"poster": poster, "description": desc, "links": links}
+    return {"poster": poster, "description": desc, "links": links, "names": _page_names(soup)}
+
+
+def _page_names(soup):
+    """The names the title page gives the work: its title, then its other names (« Boruto », then
+    « Boruto : Naruto Next Generations, Boruto-Naruto Next Generations »)."""
+    names = []
+    for sel in ("#titreOeuvre", "#titreAlter"):
+        el = soup.select_one(sel)
+        if el:
+            names += [t.strip() for t in re.split(r"\s*,\s*", el.get_text(" ", strip=True)) if t.strip()]
+    return list(dict.fromkeys(names))
+
+
+def _save_names(folder, slug, names):
+    """Nexus: the names anime-sama gives a manga, kept next to its chapters (.nexus.json): the library
+    finds the right MangaDex entry with them (« Boruto » is « Boruto: Naruto Next Generations », not a
+    fan-coloured one-shot also called « Boruto »)."""
+    try:
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        f = folder / ".nexus.json"
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        wanted = {"slug": slug, "names": [n for n in dict.fromkeys(names) if n][:8]}
+        if data.get("anime_sama") == wanted:
+            return
+        data["anime_sama"] = wanted
+        f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as e:      # never a reason to fail the download
+        print(f"names: {e}")
 
 
 def _active_scripts(html):
@@ -1731,7 +1765,10 @@ def json_download(args):
     else:
         if args.dest:
             DOWNLOAD_DIR = Path(args.dest)
-        title, options, _ = _manga_target(slug, scan_seg)
+        title, options, info = _manga_target(slug, scan_seg)
+        # The work's own names (not for a one-shot / spin-off of the page: they name the main work)
+        if title == _title_of(slug):
+            _save_names(DOWNLOAD_DIR / slugify(title), slug, [title, *info.get("names", [])])
         o = next((o for o in options if o["lang"] == lang), None)
         if not o:
             if _split_lang(lang)[1] or scan_seg:

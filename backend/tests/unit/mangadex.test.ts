@@ -80,6 +80,24 @@ describe('MangaDex matching', () => {
     expect(pickManga('Boruto', [tbv, nng])?.id).toBe('tbv')
   })
 
+  // What MangaDex really answers for « Boruto » (the owner's sheet): the one-shot first, no last chapter
+  const real = [
+    md('kawaki', { en: 'Kawaki’s Childhood (Fan colored)' }, { alt: [{ en: 'Boruto' }], tags: ['Oneshot', 'Fan Colored'] }),
+    md('nng', { en: 'Boruto: Naruto Next Generations' }, { last: '80' }),
+    md('nng-color', { en: 'Boruto: Naruto Next Generations (Fan Colored)' }, { tags: ['Fan Colored'] }),
+    md('tbv', { en: 'Boruto - Two Blue Vortex' }, { alt: [{ en: 'Boruto: Two Blue Vortex' }] }),
+  ]
+
+  it('the real answer for « Boruto »: the series, with or without the folder’s chapters (a derived work never wins a tie)', () => {
+    expect(pickManga('Boruto', real, 80)?.id).toBe('nng')
+    expect(pickManga('Boruto', real)?.id).toBe('nng')
+  })
+
+  it('the names anime-sama gives the work make it certain', () => {
+    expect(pickManga(['Boruto', 'Boruto : Naruto Next Generations', 'Boruto-Naruto Next Generations'], real, 2)?.id).toBe('nng')
+    expect(pickManga(['Boruto - Two Blue Vortex', 'Boruto: Two Blue Vortex'], real)?.id).toBe('tbv')
+  })
+
   it('falls back to the first result when nothing matches', () => {
     expect(pickManga('Berserk', onePiece)?.id).toBe('ace')
     expect(pickManga('Berserk', [])).toBeNull()
