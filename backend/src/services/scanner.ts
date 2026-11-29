@@ -557,11 +557,11 @@ export function scoreManga(query: string, manga: Pick<MangaDexResult, 'attribute
   let score = scoreMangaTitle(query, manga)
   if (!score) return 0
   const q = normTitle(query)
-  if (derivedManga(manga, lastLocal) && !DERIVED_WORDS.test(q)) score -= 35
+  if (derivedManga(manga, lastLocal) && !DERIVED_WORDS.test(q)) score -= 50
   const last = parseFloat(manga.attributes?.lastChapter ?? '')
   if (lastLocal >= 5 && Number.isFinite(last) && last > 0) {
     if (lastLocal > last * 1.1 + 2) score -= 30
-    else if (Math.abs(last - lastLocal) <= Math.max(1, lastLocal * 0.03)) score += 10
+    else if (Math.abs(last - lastLocal) <= Math.max(1, lastLocal * 0.03)) score += 20
   }
   return score
 }
@@ -571,15 +571,32 @@ export function scoreManga(query: string, manga: Pick<MangaDexResult, 'attribute
  * within 5 points of each other are a tie: MangaDex's own relevance order wins (« Boruto: Naruto
  * Next Generations » before « Boruto: Two Blue Vortex », whose shorter title only scores a little more).
  */
-export function pickManga(query: string, results: MangaDexResult[], lastLocal = 0): MangaDexResult | null {
+export function pickManga(query: string | string[], results: MangaDexResult[], lastLocal = 0): MangaDexResult | null {
+  // Several names (the folder's, and the ones anime-sama gives the work): the best one counts
+  const names = (Array.isArray(query) ? query : [query]).filter((n) => normTitle(n))
   let best: MangaDexResult | null = null
   let bestScore = -Infinity
+  let bestDerived = false
   for (const manga of results) {
-    if (!scoreMangaTitle(query, manga)) continue
-    const score = scoreManga(query, manga, lastLocal)
-    if (best === null || score > bestScore + 5) { bestScore = score; best = manga }
+    if (!names.some((n) => scoreMangaTitle(n, manga))) continue
+    const score = Math.max(...names.map((n) => scoreManga(n, manga, lastLocal)))
+    const derived = derivedManga(manga, lastLocal) && !names.some((n) => DERIVED_WORDS.test(normTitle(n)))
+    // A derived work never wins a near tie against the work itself
+    const near = Math.abs(score - bestScore) <= 5
+    if (best === null || score > bestScore + 5 || (near && bestDerived && !derived)) {
+      bestScore = score; best = manga; bestDerived = derived
+    }
   }
   return best ?? results[0] ?? null
+}
+
+/** The names anime-sama gives the work (anisama.py keeps them next to the chapters, in .nexus.json) */
+async function sourceNames(mangaPath: string): Promise<string[]> {
+  try {
+    const data = JSON.parse(await fs.readFile(path.join(mangaPath, '.nexus.json'), 'utf8'))
+    const names = data?.anime_sama?.names
+    return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string' && !!n.trim()).slice(0, 8) : []
+  } catch { return [] }
 }
 
 /** The highest chapter number of a manga folder (0: none found) — what the right entry must have */
@@ -622,8 +639,25 @@ export async function getMangaDex(id: string): Promise<MangaDexResult | null> {
   }
 }
 
-async function searchMangaDex(title: string, lastLocal = 0): Promise<MangaDexResult | null> {
-  try { return pickManga(title, await searchMangaDexAll(title), lastLocal) } catch { return null }
+/**
+ * The work for a manga folder: MangaDex is asked for the folder's name and, when anime-sama gave other
+ * names for it (« Boruto » → « Boruto : Naruto Next Generations »), for those too (3 at most).
+ */
+async function searchMangaDex(title: string, lastLocal = 0, names: string[] = []): Promise<MangaDexResult | null> {
+  const queries: string[] = []
+  for (const n of [title, ...names]) {
+    if (normTitle(n) && !queries.some((q) => normTitle(q) === normTitle(n))) queries.push(n)
+  }
+  try {
+    const seen = new Set<string>()
+    const results: MangaDexResult[] = []
+    for (const q of queries.slice(0, 3)) {
+      for (const m of await searchMangaDexAll(q)) {
+        if (m.id && !seen.has(m.id)) { seen.add(m.id); results.push(m) }
+      }
+    }
+    return pickManga(queries, results, lastLocal)
+  } catch { return null }
 }
 
 /** What a manga's row takes from its MangaDex entry: French first (MangaDex's French, else anime-sama's synopsis, else English) */
@@ -1091,7 +1125,7 @@ export class MediaScanner {
         }
 
         originTried.set(mangaPath, Date.now())
-        const mdx = await searchMangaDex(title, await lastLocalChapter(mangaPath))
+        const mdx = await searchMangaDex(title, await lastLocalChapter(mangaPath), await sourceNames(mangaPath))
         const f = await mangaFields(mdx, title)
 
         await query(
