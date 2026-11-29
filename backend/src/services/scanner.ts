@@ -59,6 +59,7 @@ export interface MangaDexResult {
     originalLanguage?: string
     /** The last chapter of a finished work (« 80 »), else empty */
     lastChapter?: string | null
+    year?: number | null
     tags?: { attributes?: { name?: Record<string, string> } }[]
   }
   relationships?: MangaDexRelationship[]
@@ -544,14 +545,19 @@ const DERIVED_WORDS = /\b(fan ?colou?red|colou?red|couleurs?|doujin\w*|one ?shot
  * alternative title is « Boruto »), and what the folder's chapters say: more chapters here than a
  * finished work has (−30), the same last chapter (+10).
  */
+/** A work made from another one (fan-coloured version, doujinshi, one-shot, anthology); a one-shot counts
+ *  only for a folder of more than one chapter */
+export function derivedManga(manga: Pick<MangaDexResult, 'attributes'>, lastLocal = 2): boolean {
+  const tags = (manga.attributes?.tags ?? []).map((t) => (t.attributes?.name?.en ?? '').toLowerCase())
+  const titles = Object.values(manga.attributes?.title ?? {}).map(normTitle)
+  return tags.some((t) => DERIVED_TAGS.has(t) && !(t === 'oneshot' && lastLocal <= 1)) || titles.some((t) => DERIVED_WORDS.test(t))
+}
+
 export function scoreManga(query: string, manga: Pick<MangaDexResult, 'attributes'>, lastLocal = 0): number {
   let score = scoreMangaTitle(query, manga)
   if (!score) return 0
   const q = normTitle(query)
-  const tags = (manga.attributes?.tags ?? []).map((t) => (t.attributes?.name?.en ?? '').toLowerCase())
-  const titles = Object.values(manga.attributes?.title ?? {}).map(normTitle)
-  const derived = tags.some((t) => DERIVED_TAGS.has(t) && !(t === 'oneshot' && lastLocal <= 1)) || titles.some((t) => DERIVED_WORDS.test(t))
-  if (derived && !DERIVED_WORDS.test(q)) score -= 35
+  if (derivedManga(manga, lastLocal) && !DERIVED_WORDS.test(q)) score -= 35
   const last = parseFloat(manga.attributes?.lastChapter ?? '')
   if (lastLocal >= 5 && Number.isFinite(last) && last > 0) {
     if (lastLocal > last * 1.1 + 2) score -= 30
@@ -584,28 +590,63 @@ async function lastLocalChapter(mangaPath: string): Promise<number> {
   } catch { return 0 }
 }
 
-async function searchMangaDex(title: string, lastLocal = 0): Promise<MangaDexResult | null> {
+/** An entry with the address of its cover */
+function withCover(m: MangaDexResult): MangaDexResult {
+  const cover = m.relationships?.find((r) => r.type === 'cover_art')
+  return { ...m, coverUrl: cover?.attributes?.fileName ? `${MANGADEX_COVERS}/${m.id}/${cover.attributes.fileName}` : undefined }
+}
+
+/** MangaDex's answer for a title, in its relevance order (throws when it does not answer) */
+export async function searchMangaDexAll(title: string): Promise<MangaDexResult[]> {
+  const { data } = await axios.get(`${MANGADEX_URL}/manga`, {
+    params: {
+      title, limit: 25, 'includes[]': ['cover_art'],
+      // Without it MangaDex sorts by latest upload: licensed series with no
+      // chapter on the site (One Piece…) fall behind their spin-offs
+      'order[relevance]': 'desc',
+      'contentRating[]': ['safe', 'suggestive', 'erotica'],
+    },
+    timeout: HTTP_TIMEOUT,
+  })
+  return ((data.data ?? []) as MangaDexResult[]).map(withCover)
+}
+
+/** One MangaDex entry by its id (the title an admin chose); null when unknown */
+export async function getMangaDex(id: string): Promise<MangaDexResult | null> {
   try {
-    const { data } = await axios.get(`${MANGADEX_URL}/manga`, {
-      params: {
-        title, limit: 25, 'includes[]': ['cover_art'],
-        // Without it MangaDex sorts by latest upload: licensed series with no
-        // chapter on the site (One Piece…) fall behind their spin-offs
-        'order[relevance]': 'desc',
-        'contentRating[]': ['safe', 'suggestive', 'erotica'],
-      },
-      timeout: HTTP_TIMEOUT,
-    })
-    const best = pickManga(title, (data.data ?? []) as MangaDexResult[], lastLocal)
-    if (!best) return null
+    const { data } = await axios.get(`${MANGADEX_URL}/manga/${encodeURIComponent(id)}`, { params: { 'includes[]': ['cover_art'] }, timeout: HTTP_TIMEOUT })
+    return data?.data ? withCover(data.data as MangaDexResult) : null
+  } catch (err) {
+    if ((err as { response?: { status?: number } }).response?.status === 404) return null
+    throw err
+  }
+}
 
-    const cover = best.relationships?.find((r) => r.type === 'cover_art')
-    const coverUrl = cover
-      ? `${MANGADEX_COVERS}/${best.id}/${cover.attributes?.fileName}`
-      : undefined
+async function searchMangaDex(title: string, lastLocal = 0): Promise<MangaDexResult | null> {
+  try { return pickManga(title, await searchMangaDexAll(title), lastLocal) } catch { return null }
+}
 
-    return { ...best, coverUrl }
-  } catch { return null }
+/** What a manga's row takes from its MangaDex entry: French first (MangaDex's French, else anime-sama's synopsis, else English) */
+export async function mangaFields(mdx: MangaDexResult | null, folderTitle: string) {
+  // Manga, manhwa or manhua; webtoon or not. AniList is only asked when MangaDex does not say.
+  let kind = mangaKind(mdx)
+  if (!kind.origin) kind = { ...kind, origin: mangaKind(mdx, await searchAniList(folderTitle, 'MANGA')).origin }
+  const a = mdx?.attributes
+  const frTitle = a?.title?.fr || a?.altTitles?.find((t) => t.fr)?.fr
+  const frOverview = cleanMangaDexText(a?.description?.fr)
+    || await catalogueSynopsis(frTitle, folderTitle, a?.title?.en, a?.title?.['ja-ro'])
+  return {
+    title: frTitle || a?.title?.en || a?.title?.['ja-ro'] || folderTitle,
+    originalTitle: a?.title?.ja || null,
+    overview: frOverview || cleanMangaDexText(a?.description?.en) || null,
+    frOverview: !!frOverview,
+    poster: mdx?.coverUrl || null,
+    genres: a?.tags?.map((t) => t.attributes?.name?.['en']).filter((n): n is string => !!n).map(tagFr) || [],
+    status: a?.status || null,
+    origin: kind.origin,
+    webtoon: kind.webtoon,
+    mangadexId: mdx?.id || null,
+  }
 }
 
 // ─── File size ───────────────────────────────────────
@@ -1033,11 +1074,14 @@ export class MediaScanner {
         // One unreadable manga must not stop the scan of the others
         try {
 
-        if (MediaScanner.quick) {
-          const known = await query<{ origin: string | null }>('SELECT origin FROM media_items WHERE file_path = $1', [mangaPath])
+        const known = await query<{ origin: string | null; match_manual: boolean }>(
+          'SELECT origin, match_manual FROM media_items WHERE file_path = $1', [mangaPath])
+        // A title chosen by an admin (« Pas le bon titre ? ») is never looked up again
+        if (MediaScanner.quick || known.rows[0]?.match_manual) {
           // A title from before the manhwa / webtoon pills is looked up once more for them
           // (at most every 6 hours while the catalogues do not answer)
-          const again = known.rows[0] && known.rows[0].origin == null && Date.now() - (originTried.get(mangaPath) ?? 0) > 6 * 3_600_000
+          const again = known.rows[0] && !known.rows[0].match_manual && known.rows[0].origin == null
+            && Date.now() - (originTried.get(mangaPath) ?? 0) > 6 * 3_600_000
           if (known.rows[0] && !again) {
             await MediaScanner.scanChapters(mangaPath, entry.name)
             await query('UPDATE media_items SET file_size = $1, last_scanned = NOW() WHERE file_path = $2', [await getDirSize(mangaPath), mangaPath])
@@ -1048,15 +1092,7 @@ export class MediaScanner {
 
         originTried.set(mangaPath, Date.now())
         const mdx = await searchMangaDex(title, await lastLocalChapter(mangaPath))
-        // Manga, manhwa or manhua; webtoon or not. AniList is only asked when MangaDex does not say.
-        let kind = mangaKind(mdx)
-        if (!kind.origin) kind = { ...kind, origin: mangaKind(mdx, await searchAniList(title, 'MANGA')).origin }
-        // French first: MangaDex's own French text, else anime-sama's synopsis, else English
-        const a = mdx?.attributes
-        const frTitle = a?.title?.fr || a?.altTitles?.find((t) => t.fr)?.fr
-        const frOverview = cleanMangaDexText(a?.description?.fr)
-          || await catalogueSynopsis(frTitle, title, a?.title?.en, a?.title?.['ja-ro'])
-        const overview = frOverview || cleanMangaDexText(a?.description?.en)
+        const f = await mangaFields(mdx, title)
 
         await query(
           `INSERT INTO media_items
@@ -1082,20 +1118,7 @@ export class MediaScanner {
              origin         = COALESCE(EXCLUDED.origin, media_items.origin),
              webtoon        = CASE WHEN $5::text IS NULL THEN media_items.webtoon ELSE EXCLUDED.webtoon END,
              last_scanned   = NOW()`,
-          [
-            'manga',
-            frTitle || a?.title?.en || a?.title?.['ja-ro'] || title,
-            a?.title?.ja || null,
-            mangaPath,
-            mdx?.id || null,
-            overview || null,
-            mdx?.coverUrl || null,
-            a?.tags?.map((t) => t.attributes?.name?.['en']).filter((n): n is string => !!n).map(tagFr) || [],
-            a?.status || null,
-            !!frOverview,
-            kind.origin,
-            kind.webtoon,
-          ],
+          ['manga', f.title, f.originalTitle, mangaPath, f.mangadexId, f.overview, f.poster, f.genres, f.status, f.frOverview, f.origin, f.webtoon],
         )
 
         // Scan chapters then update total file_size from all images

@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — « Pas le bon titre ? » on a manga's page (admins)
+- When the automatic MangaDex match is still wrong (Boruto stayed « Kawaki's Childhood (Fan colored) »), **Informations › Pas le bon titre ?** lists the works MangaDex knows under the folder's name — searched by the server, another name can be typed — with their cover, year, chapters, status and « Version dérivée » for fan-coloured versions, one-shots…; the one in use says « Actuel ». The work chosen gives its title, cover, synopsis and genres; **later scans keep it** (`media_items.match_manual`, migration 024) and never look that manga up again. Chapters, reading progress and « Ma liste » stay
+- Server: `GET /api/media/:id/manga-matches?q=`, `POST /api/media/:id/manga-match` (admins, `services/mangaMatch.ts`); covers through the image proxy
+
 ### Fixed — A manga shown under the wrong title and cover (« Boruto » → « Kawaki's Childhood (Fan colored) »)
 - anime-sama names Boruto: Naruto Next Generations just « Boruto »; MangaDex's search for it returns the whole family (Two Blue Vortex, fan-coloured versions, one-shots), and a fan-coloured one-shot whose other name is « Boruto » won. Derived works (fan colored, official colored, doujinshi, one-shot, anthology) now come last unless the folder names them; the folder's chapters must fit (more chapters here than a finished work has: not it; the same last chapter: a plus); near ties go to MangaDex's own relevance order
 - Every manga of the library is looked up once more at the next scan (migration 023; opening Manga is enough): a better match replaces the title, cover and synopsis — chapters, reading progress and « Ma liste » stay

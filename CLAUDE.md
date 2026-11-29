@@ -53,7 +53,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   numbered file in `backend/src/db/migrations/` (see its README). Both must stay in sync.
 - **Media library**: `services/scanner.ts` walks the media folders, looks titles up on TMDB / AniList /
   MangaDex and upserts `media_items` / episodes / chapters (MangaDex: `pickManga` — title closeness, derived works last
-  unless named, the folder's last chapter vs a finished work's `lastChapter`, near ties to MangaDex's relevance order). Background enrichment (`services/imdb.ts`,
+  unless named, the folder's last chapter vs a finished work's `lastChapter`, near ties to MangaDex's relevance order; a wrong
+  match is fixed by an admin with « Pas le bon titre ? » on the manga's page — `services/mangaMatch.ts`, `match_manual`, never looked up again). Background enrichment (`services/imdb.ts`,
   `services/artwork.ts`, after scans and daily): IMDb ids + ratings from the official dataset, Apple
   TV-style artwork (textless key art, title logo) from TMDB `/images`. Remote artwork is never sent to
   the browser directly: `services/images.ts` + `routes/images.ts` proxy and cache it

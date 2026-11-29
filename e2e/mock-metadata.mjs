@@ -222,16 +222,26 @@ http.createServer((req, res) => {
     }
 
     // ── MangaDex ──
+    // Ids are UUIDs like MangaDex's; the name searched is in the id, so /manga/<id> answers the same work
+    const mdId = (q, n = 0) => `00000000-0000-4000-${8000 + n}-${Buffer.from(q.toLowerCase().slice(0, 6).padEnd(6, '_')).toString('hex')}`
+    const mdWork = (q, n = 0) => ({
+      id: mdId(q, n),
+      // Solo Leveling: a Korean webtoon. « Oneshot »: MangaDex does not say where it comes from (AniList does).
+      attributes: { title: { en: n ? `${title(q)}: Gaiden (Fan Colored)` : title(q) }, description: { en: `Manga ${q}` }, status: 'ongoing', year: 2010 + n,
+        ...(/solo leveling/i.test(q) ? { originalLanguage: 'ko' } : /oneshot/i.test(q) ? {} : { originalLanguage: 'ja' }),
+        tags: [{ attributes: { name: { en: 'Action' } } }, ...(/solo leveling/i.test(q) ? [{ attributes: { name: { en: 'Long Strip' } } }] : []),
+          ...(n ? [{ attributes: { name: { en: 'Fan Colored' } } }] : [])] },
+      relationships: [{ type: 'cover_art', attributes: { fileName: 'cover.jpg' } }],
+    })
     if (p === '/mangadex/manga') {
       const q = url.searchParams.get('title') || ''
-      return json(res, { data: [{
-        id: `md-${hash(q)}`,
-        // Solo Leveling: a Korean webtoon. « Oneshot »: MangaDex does not say where it comes from (AniList does).
-        attributes: { title: { en: title(q) }, description: { en: `Manga ${q}` }, status: 'ongoing',
-          ...(/solo leveling/i.test(q) ? { originalLanguage: 'ko' } : /oneshot/i.test(q) ? {} : { originalLanguage: 'ja' }),
-          tags: [{ attributes: { name: { en: 'Action' } } }, ...(/solo leveling/i.test(q) ? [{ attributes: { name: { en: 'Long Strip' } } }] : [])] },
-        relationships: [{ type: 'cover_art', attributes: { fileName: 'cover.jpg' } }],
-      }] })
+      // the work, and a fan-coloured spin-off of it (never picked by the scanner)
+      return json(res, { data: [mdWork(q), mdWork(q, 1)] })
+    }
+    const one = p.match(/^\/mangadex\/manga\/00000000-0000-4000-(8\d{3})-([0-9a-f]{12})$/)
+    if (one) {
+      const q = Buffer.from(one[2], 'hex').toString().replace(/_+$/, '')
+      return json(res, { data: mdWork(q, Number(one[1]) - 8000) })
     }
 
     json(res, { error: 'not mocked', path: p }, 404)
