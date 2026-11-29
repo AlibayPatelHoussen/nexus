@@ -49,6 +49,37 @@ describe('MangaDex matching', () => {
     expect(mangaKind(md('ko'), { countryOfOrigin: 'JP' }).origin).toBe('manhwa')
   })
 
+  // « Boruto » (anime-sama's name for Boruto: Naruto Next Generations, 80 chapters downloaded)
+  const md = (id: string, title: Record<string, string>, extra: { alt?: Record<string, string>[]; tags?: string[]; last?: string | null } = {}): MangaDexResult =>
+    ({ id, attributes: { title, altTitles: extra.alt ?? [], lastChapter: extra.last ?? null, tags: (extra.tags ?? []).map((en) => ({ attributes: { name: { en } } })) } })
+  const boruto = [
+    md('kawaki', { en: 'Kawaki’s Childhood (Fan colored)' }, { alt: [{ en: 'Boruto' }], tags: ['Oneshot', 'Fan Colored'], last: '1' }),
+    md('tbv', { en: 'Boruto: Two Blue Vortex' }, { alt: [{ ja: 'BORUTO-ボルト- -TWO BLUE VORTEX-' }] }),
+    md('nng-color', { en: 'Boruto: Naruto Next Generations (Fan Colored)' }, { tags: ['Fan Colored'], last: '80' }),
+    md('nng', { en: 'Boruto: Naruto Next Generations' }, { alt: [{ ja: 'BORUTO-ボルト- -NARUTO NEXT GENERATIONS-' }], last: '80' }),
+  ]
+
+  it('« Boruto »: never a fan-coloured one-shot because its other name is « Boruto »; the folder’s 80 chapters pick the series', () => {
+    expect(pickManga('Boruto', boruto, 80)?.id).toBe('nng')
+  })
+
+  it('derived works (fan colored, doujinshi, one-shot, anthology) only when the folder asks for them', () => {
+    expect(pickManga('Kawaki’s Childhood (Fan colored)', boruto, 1)?.id).toBe('kawaki')
+    expect(pickManga('Boruto Naruto Next Generations (Fan Colored)', boruto, 80)?.id).toBe('nng-color')
+    expect(pickManga('Boruto Naruto Next Generations', boruto, 80)?.id).toBe('nng')
+  })
+
+  it('a finished work with fewer chapters than the folder cannot be it', () => {
+    const res = [md('short', { en: 'Boruto: Saga' }, { last: '12' }), md('long', { en: 'Boruto: Naruto Next Generations' })]
+    expect(pickManga('Boruto', res, 80)?.id).toBe('long')
+  })
+
+  it('near ties go to MangaDex’s relevance order (no chapter to tell them apart)', () => {
+    const [, tbv, , nng] = boruto
+    expect(pickManga('Boruto', [nng, tbv])?.id).toBe('nng')
+    expect(pickManga('Boruto', [tbv, nng])?.id).toBe('tbv')
+  })
+
   it('falls back to the first result when nothing matches', () => {
     expect(pickManga('Berserk', onePiece)?.id).toBe('ace')
     expect(pickManga('Berserk', [])).toBeNull()
