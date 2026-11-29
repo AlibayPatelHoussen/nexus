@@ -16,6 +16,7 @@ import { mangaPills } from '@/components/media/mangaKind'
 import Artwork from '@/components/media/Artwork'
 import Skeleton from '@/components/ui/Skeleton'
 import ChaptersSection from '@/components/media/ChaptersSection'
+import MangaMatchSheet from '@/components/media/MangaMatchSheet'
 import { readingState } from '@/components/media/readingState'
 import { regularEpisodes, watchState } from '@/components/media/watchState'
 import { chapterVersions } from '@/components/media/chapterVersions'
@@ -61,6 +62,8 @@ export default function MediaDetailPage() {
   // « Télécharger »: the episodes / chapters of this title on its site, in the download sheet
   const [dlSheet, setDlSheet] = useState<SearchResult | null>(null)
   const [dlWanted, setDlWanted] = useState(false)
+  // « Pas le bon titre ? » (mangas, admins)
+  const [matchOpen, setMatchOpen] = useState(false)
 
   const { data: media, isLoading, isError, refetch, isPlaceholderData } = useQuery({
     queryKey: ['media', id],
@@ -388,7 +391,7 @@ export default function MediaDetailPage() {
       )}
 
       {/* Information */}
-      {(media.genres?.length > 0 || media.year || media.duration || media.status || media.language || media.fileSize) ? (
+      {(media.genres?.length > 0 || media.year || media.duration || media.status || media.language || media.fileSize || (isReading && isAdmin)) ? (
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mb-10">
         <Group header="Informations">
           {media.originalTitle && media.originalTitle !== media.title && <ListRow title="Titre original" detail={media.originalTitle} />}
@@ -398,6 +401,10 @@ export default function MediaDetailPage() {
           {media.status && <ListRow title="Statut" detail={statusLabel(media.status)} />}
           {media.language && <ListRow title="Langue" detail={media.language.toUpperCase()} />}
           {media.fileSize && media.fileSize > 0 ? <ListRow title="Taille" detail={formatBytes(media.fileSize)} /> : null}
+          {/* The automatic MangaDex match can be wrong: the right work, chosen by hand */}
+          {isReading && isAdmin && (
+            <ListRow title="Pas le bon titre ?" subtitle="Choisir la bonne œuvre (titre, couverture, résumé)" onClick={() => setMatchOpen(true)} />
+          )}
         </Group>
       </div>
       ) : null}
@@ -405,6 +412,7 @@ export default function MediaDetailPage() {
       {/* More like this */}
       {similar.length > 0 && <MediaRow title="Titres similaires" items={similar} />}
       <DetailSheet result={dlSheet} onClose={() => setDlSheet(null)} />
+      {isReading && isAdmin && <MangaMatchSheet open={matchOpen} onClose={() => setMatchOpen(false)} mediaId={media.id} />}
     </Page>
   )
 }

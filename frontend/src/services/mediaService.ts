@@ -39,6 +39,13 @@ export interface EpisodeProgress {
   updatedAt: string
 }
 
+/** A MangaDex work offered by « Pas le bon titre ? » */
+export interface MangaCandidate {
+  mangadexId: string; title: string; altTitle: string | null; year: number | null; status: string | null
+  lastChapter: string | null; cover: string | null; derived: boolean; current: boolean
+}
+export interface MangaMatches { query: string; folder: string; manual: boolean; results: MangaCandidate[] }
+
 export const mediaService = {
   async getAll(filters: MediaFilters = {}): Promise<MediaListResult> {
     const { data } = await api.get<{ success: boolean; data: MediaListResult }>('/media', { params: filters })
@@ -109,6 +116,18 @@ export const mediaService = {
 
   async getEpisodesProgress(id: string): Promise<EpisodeProgress[]> {
     const { data } = await api.get<{ success: boolean; data: EpisodeProgress[] }>(`/media/${id}/episodes/progress`)
+    return data.data
+  },
+
+  /** « Pas le bon titre ? » (mangas, admins): MangaDex's works for this manga (or the words typed) */
+  async mangaMatches(id: string, q?: string): Promise<MangaMatches> {
+    const { data } = await api.get<{ data: MangaMatches }>(`/media/${id}/manga-matches`, { params: q ? { q } : undefined })
+    return data.data
+  },
+
+  /** The work chosen: title, cover, synopsis follow; later scans keep it */
+  async setMangaMatch(id: string, mangadexId: string): Promise<{ title: string }> {
+    const { data } = await api.post<{ data: { title: string } }>(`/media/${id}/manga-match`, { mangadexId })
     return data.data
   },
 

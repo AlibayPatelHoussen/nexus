@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS media_items (
   anilist_id      INTEGER,
   meta_checked_at TIMESTAMPTZ,     -- anime: last AniList / TMDB match by the scanner (NULL: to look up again)
   mangadex_id     VARCHAR(100),
+  match_manual    BOOLEAN NOT NULL DEFAULT FALSE,   -- manga: the work chosen by an admin (« Pas le bon titre ? »), never looked up again
   origin          VARCHAR(10),     -- manga: 'manga' | 'manhwa' | 'manhua' (NULL: not looked up yet)
   webtoon         BOOLEAN NOT NULL DEFAULT FALSE,   -- manga read as a long vertical strip
   mal_id          INTEGER,

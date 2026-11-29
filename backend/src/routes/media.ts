@@ -11,6 +11,7 @@ import { isLibraryType, scanLibrary } from '../services/libraryScan'
 import { ConflictError } from '../utils/errors'
 import { markChapters, readingOf, saveReading } from '../services/readProgress'
 import { markEpisodes } from '../services/watchedEpisodes'
+import { mangaCandidates, setMangaMatch } from '../services/mangaMatch'
 
 const router = Router()
 // The media library: accounts that have the media
@@ -159,6 +160,14 @@ router.post('/scan/:type', asyncHandler(async (req: Request, res: Response) => {
   const type = req.params.type
   if (!isLibraryType(type)) { res.status(400).json({ success: false, error: 'Unknown type' }); return }
   res.json({ success: true, data: { scanned: await scanLibrary(type) } })
+}))
+
+// « Pas le bon titre ? » (mangas, admins): MangaDex's works for it, then the one chosen
+router.get('/:id/manga-matches', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await mangaCandidates(req.params.id, req.query.q) })
+}))
+router.post('/:id/manga-match', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await setMangaMatch(req.params.id, req.body?.mangadexId) })
 }))
 
 // Deletes the title everywhere: files on the disk, library, downloads, follow (services/libraryDelete.ts)

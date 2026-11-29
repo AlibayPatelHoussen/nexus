@@ -513,6 +513,32 @@ test('UI: series — episodes marked as watched (one, a selection, a season), th
   await page.context().close()
 })
 
+test('UI: manga « Pas le bon titre ? » — an admin picks the right MangaDex work, later scans keep it', async () => {
+  const id = mediaId('Nested Manga')
+  const before = sql(`SELECT title || '|' || mangadex_id FROM media_items WHERE id = '${id}'`)
+  const page = await newPage(admin)
+  try {
+    await page.goto(`${B}/media/${id}`, { waitUntil: 'networkidle' })
+    await page.getByText('Pas le bon titre ?', { exact: true }).click()
+    const sheet = page.locator('[role="dialog"]')
+    await sheet.getByText('Version dérivée', { exact: false }).first().waitFor({ timeout: 10000 })
+    assert(await sheet.getByText('Actuel').isVisible(), 'the work in use is marked')
+    await page.screenshot({ path: `${SHOTS}/manga-match.png` })
+    // The spin-off is chosen (here: the « wrong » one, to see it change)
+    await sheet.locator('button', { hasText: 'Gaiden' }).click()
+    await page.waitForSelector('text=Titre corrigé')
+    eq(sql(`SELECT match_manual FROM media_items WHERE id = '${id}'`), 't', 'kept as chosen')
+    assert(/Gaiden/.test(sql(`SELECT title FROM media_items WHERE id = '${id}'`)), 'the title follows the work chosen')
+    // A full scan does not look it up again
+    await api('/api/media/scan/manga', { method: 'POST', token: admin.accessToken })
+    assert(/Gaiden/.test(sql(`SELECT title FROM media_items WHERE id = '${id}'`)), 'kept by the next scan')
+  } finally {
+    const [t, md] = before.split('|')
+    sql(`UPDATE media_items SET title = '${t.replace(/'/g, "''")}', mangadex_id = '${md}', match_manual = FALSE WHERE id = '${id}'`)
+    await page.context().close()
+  }
+})
+
 test('UI: manga reader on a phone — two fingers zoom in (the bars stay their size), a double tap zooms out and in again, in both modes', async () => {
   const ber = sql(`SELECT id FROM media_items WHERE title LIKE '%Berserk%'`)
   const pch = sql(`SELECT id FROM chapters WHERE media_item_id='${ber}' LIMIT 1`)
