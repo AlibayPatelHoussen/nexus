@@ -1,4 +1,5 @@
-import { Router, Request, Response } from 'express'
+import { Router, Response } from 'express'
+import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import { authenticate, authenticateStream, requireMedia } from '../middleware/auth'
 import { query } from '../config/database'
@@ -35,7 +36,7 @@ router.get('/chapters/:id/page/:n', authenticateStream, requireMedia, asyncHandl
     res.setHeader('Content-Type', out.endsWith('.jpg') ? 'image/jpeg' : 'image/webp')
     // Same URL = same image (the file version is in the cache name): keep it
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable')
-    res.sendFile(out)
+    res.sendFile(out, { dotfiles: 'allow' })
     pageCount(file).then((total) => warmNext(req.params.id, file, n, width, total)).catch(() => {})
   } catch (e) {
     const status = (e as { status?: number }).status ?? 500

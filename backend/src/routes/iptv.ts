@@ -1,4 +1,5 @@
-import { Router, Request, Response } from 'express'
+import { Router, Response } from 'express'
+import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import { authenticate, authenticateStream, requireAdmin, requireIptv } from '../middleware/auth'
 import { NotFoundError, ValidationError } from '../utils/errors'
@@ -72,7 +73,7 @@ router.get('/play/:id/:s/converted/:file', authenticateStream, requireIptv, (req
   if (!file) throw new NotFoundError('Segment')
   res.setHeader('Content-Type', 'video/mp2t')
   res.setHeader('Cache-Control', 'no-store')
-  res.sendFile(file)
+  res.sendFile(file, { dotfiles: 'allow' })
 })
 
 // ─── Catalogue ───────────────────────────────────────────────────────────────

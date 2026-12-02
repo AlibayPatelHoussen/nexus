@@ -5,7 +5,7 @@ import type { PoolClient, QueryResultRow } from 'pg'
 import { logger } from '../utils/logger'
 
 // __dirname = dist/config/ → ../../.env = backend/.env
-config({ path: resolve(__dirname, '../../.env') })
+config({ path: resolve(__dirname, '../../.env'), quiet: true })
 
 export const db = new Pool({
   host:     process.env.DB_HOST     || 'localhost',
