@@ -22,20 +22,25 @@
 #  sudo bash scripts/backup.sh drive off   stop sending (what is on Drive stays)
 #  sudo bash scripts/backup.sh serveur     the whole server too, every night (once)
 #  sudo bash scripts/backup.sh serveur off stop copying the whole server
+#  sudo bash scripts/backup.sh serveur maintenant   a copy of the whole server now (in the background)
 #
 #  The whole server (« serveur », needs « drive »): every night a copy of everything needed to
 #  rebuild it on a new machine with scripts/restaurer-serveur.sh — /etc, /home, /root, /opt, /srv,
 #  /usr/local, /var (its useful part), /media/scripts, every database (pg_dumpall), the list of the
 #  packages, services, disks and of the media files. restic: encrypted with the same passphrase,
-#  only what changed is sent, 7 daily, 4 weekly and 6 monthly copies kept (« serveur/ » on Drive,
-#  with restaurer-serveur.sh and LISEZ-MOI.txt next to it). Left out: what the system and its
+#  only what changed is added, 7 daily, 4 weekly and 6 monthly copies kept. Made on this server
+#  first (/var/backups/nexus-server/depot: a dropped connection never loses it), then sent to
+#  Drive (« serveur/ », with restaurer-serveur.sh and LISEZ-MOI.txt next to it), 4 hours a night at
+#  most: what is left goes the next night, from where it stopped. Left out: what the system and its
 #  packages give back (/usr, /boot…), caches, node_modules and venvs (rebuilt), the media files
 #  themselves (only their list) and any file over 1 GB (listed).
 #
 #  Options (in /etc/default/nexus-backup): BACKUP_DIR=/var/backups/nexus,
 #  KEEP=14, COPY_TO=/mnt/disque2/nexus-backups (a copy on another disk),
 #  DRIVE_REMOTE (written by « drive »), SERVER_BACKUP=1 (written by « serveur »),
-#  SERVER_MAX_FILE=1G (bigger files are left out of the server copy, and listed)
+#  SERVER_MAX_FILE=1G (bigger files are left out of the server copy, and listed),
+#  SERVER_REPO=/var/backups/nexus-server/depot (the copy on this server: another disk if short of room),
+#  SERVER_MIN_FREE=5G (left free on that disk), SERVER_SEND_HOURS=4 (sending to Drive, per night)
 # ══════════════════════════════════════════════════════════════════════
 set -euo pipefail
 
@@ -64,6 +69,12 @@ SERVER_DIR=${SERVER_DIR:-${SERVER_ROOT%/}/var/backups/nexus-server}
 SERVER_MAX_FILE=${SERVER_MAX_FILE:-1G}
 SERVER_STATE="$BACKUP_DIR/.server-state"
 SERVER_TAG=nexus-serveur
+# The copy on this server (restic), then sent to Drive; what the last one did (root only)
+SERVER_REPO=${SERVER_REPO:-$SERVER_DIR/depot}
+SERVER_MIN_FREE=${SERVER_MIN_FREE:-5G}
+SERVER_SEND_HOURS=${SERVER_SEND_HOURS:-4}
+SERVER_DRIVE_STATE="$BACKUP_DIR/.server-drive-state"
+SERVER_LOG="$BACKUP_DIR/serveur-dernier.log"
 # Never in the server copy: what the system or its packages give back, what is not a file
 SERVER_SKIP_TOP=" proc sys dev run tmp mnt media lost+found boot usr bin sbin lib lib32 lib64 libx32 snap cdrom swap.img swapfile "
 
@@ -151,9 +162,47 @@ drive_send() {
   echo "☁️  Envoyée sur Google Drive, chiffrée (« ${DRIVE_REMOTE#*:} »)"
 }
 
-# ─── The whole server (restic, encrypted, next to the backups on Drive) ──
-restic_() {
-  RCLONE_CONFIG="$RCLONE_CONF" RESTIC_PASSWORD_FILE="$PASSFILE" restic -r "rclone:$DRIVE_REMOTE/serveur" "$@"
+# ─── The whole server (restic, encrypted: on this server, then on Drive) ──
+# Sent straight to Drive, one upload stuck for 15 minutes made restic give up the whole night
+# (« unable to save snapshot: 500 ») and lose what it had sent: the copy is now made here, where
+# nothing can break it, then sent (server_send), a part each night if the connection is slow.
+restic_local() { RESTIC_PASSWORD_FILE="$PASSFILE" restic -r "$SERVER_REPO" "$@"; }
+
+# « 1.234 GiB », « 5G » → bytes
+to_bytes() {
+  local v=${1// /}
+  v=${v%B}; v=${v%i}
+  numfmt --from=iec "${v:-0}" 2>/dev/null || echo 0
+}
+human() { numfmt --to=iec-i --suffix=B "${1:-0}" 2>/dev/null || echo "${1:-0} o"; }
+# Free bytes where the copy is (its folder, else the nearest one that exists)
+free_bytes() {
+  local d=$SERVER_REPO
+  while [ ! -d "$d" ] && [ "$d" != / ]; do d=$(dirname "$d"); done
+  df -B1 --output=avail "$d" 2>/dev/null | tail -1 | tr -d ' '
+}
+# Room for $1 more bytes, SERVER_MIN_FREE still left (PostgreSQL and Nexus need it)
+server_room() {
+  local free
+  free=$(free_bytes)
+  [ -n "$free" ] && [ $((free - ${1:-0})) -ge "$(to_bytes "$SERVER_MIN_FREE")" ]
+}
+
+# Why it failed, from the log since line $1: rclone's or restic's own error, said simply when known
+log_reason() {
+  local lines raw hint=''
+  lines=$(tail -n +"$(( ${1:-0} + 1 ))" "$SERVER_LOG" 2>/dev/null | grep -v -E '^\[[0-9:]+\]|NOTICE:' || true)
+  raw=$(grep -E 'ERROR|Fatal|[Ff]ailed|error' <<<"$lines" | grep -v 'max transfer duration' | tail -1 || true)
+  [ -n "$raw" ] || raw=$(grep -v '^ *$' <<<"$lines" | tail -1 || true)
+  raw=$(sed -E 's#^[0-9/]+ [0-9:]+ ##; s#^(ERROR|Fatal) *: *##' <<<"$raw" | cut -c1-220)
+  case "$raw" in
+    *storageQuotaExceeded*|*[Qq]uota*exceeded*) hint='Google Drive est plein' ;;
+    *ateLimitExceeded*|*[Rr]ate\ [Ll]imit*) hint="Google limite les envois pour aujourd'hui" ;;
+    *invalid_grant*|*[Tt]oken*expired*|*[Uu]nauthorized*|*"Error 401"*) hint='la connexion à Google Drive a expiré (sudo bash scripts/backup.sh drive)' ;;
+    *"no space left"*) hint='plus de place sur le disque du serveur' ;;
+    *"wrong password"*|*"no key found"*) hint="la phrase de passe n'ouvre pas la copie" ;;
+  esac
+  echo "${hint:+$hint — }${raw:-raison inconnue}"
 }
 
 # What is copied: every folder at the root but the system's own, plus the parts of /usr and /media
@@ -177,8 +226,8 @@ server_excludes() {
            /var/lib/systemd/coredump /var/log/journal; do
     echo "--exclude=$R$p"
   done
-  # (already on Drive; sent again each day; written again each day)
-  for p in "$BACKUP_DIR" "$NEXUS_DIR/transfers" "$NEXUS_DIR/logs"; do
+  # (already on Drive; the copy itself; sent again each day; written again each day)
+  for p in "$BACKUP_DIR" "$SERVER_REPO" "$NEXUS_DIR/transfers" "$NEXUS_DIR/logs"; do
     case "$p" in "$R"/*) echo "--exclude=$p" ;; *) echo "--exclude=$R$p" ;; esac
   done
   # Rebuilt by restaurer-serveur.sh, or not worth keeping
@@ -234,54 +283,142 @@ server_manifest() {
   fi
 }
 
-# The copy of the whole server, then only the copies kept (7 days, 4 weeks, 6 months).
-# Never fails the backup itself; one at a time.
+# What the first copy will add (restic --dry-run: everything is read once)
+server_estimate() {
+  local targets excludes
+  mapfile -t targets < <(server_targets)
+  mapfile -t excludes < <(server_excludes)
+  restic_local backup --dry-run --one-file-system --exclude-caches --exclude-larger-than "$SERVER_MAX_FILE" \
+    "${excludes[@]}" "${targets[@]}" 2>/dev/null | sed -n 's/^Would add to the repository: \([^(]*\).*/\1/p' | tail -1 | sed 's/ *$//'
+}
+
+server_failed() {  # $1: when, $2: why
+  echo "échec le $1 : $2" > "$SERVER_STATE"
+  echo "⚠️  Copie du serveur ratée : $2" >&2
+}
+
+# The copy of the whole server on this server, then only the copies kept (7 days, 4 weeks,
+# 6 months), then sent to Drive. Never fails the backup itself; one at a time.
 server_snapshot() {
   [ "$SERVER_BACKUP" = 1 ] || return 0
-  local when out rc=0 added targets excludes
+  local when rc=0 added targets excludes need=0 note=''
   when=$(date '+%F %T')
   if ! drive_ready || [ ! -s "$PASSFILE" ] || ! command -v restic >/dev/null; then
-    echo "échec le $when : Google Drive ou restic manquant (sudo bash scripts/backup.sh serveur)" > "$SERVER_STATE"
-    echo "⚠️  Copie du serveur impossible : Google Drive ou restic manquant" >&2
+    server_failed "$when" "Google Drive ou restic manquant (sudo bash scripts/backup.sh serveur)"
     return 0
   fi
   exec 9>"$BACKUP_DIR/.server.lock"
   if ! flock -n 9; then echo "⏭  Copie du serveur déjà en cours"; return 0; fi
   echo "🖥  Copie du serveur…"
+  echo "== $(date '+%F %T') copie sur ce serveur ($SERVER_REPO)" > "$SERVER_LOG"
   server_manifest
-  if ! restic_ cat config >/dev/null 2>&1 && ! restic_ init >/dev/null 2>&1; then
-    echo "échec le $when : dépôt « serveur » impossible à créer sur Google Drive" > "$SERVER_STATE"
-    echo "⚠️  Copie du serveur impossible : dépôt impossible à créer sur Google Drive" >&2
+  if [ ! -s "$SERVER_REPO/config" ]; then
+    install -d -m 700 "$SERVER_REPO"
+    if ! restic_local init >> "$SERVER_LOG" 2>&1; then
+      server_failed "$when" "dépôt impossible à créer dans $SERVER_REPO : $(log_reason 0)"
+      return 0
+    fi
+  fi
+  # Room on its disk: the whole first copy (until one is made), then only what changed
+  if [ -z "$(ls -A "$SERVER_REPO/snapshots" 2>/dev/null)" ]; then
+    echo "📏 Première copie : calcul de la taille…"
+    need=$(to_bytes "$(server_estimate)")
+  fi
+  if ! server_room "$need"; then
+    local want="$SERVER_MIN_FREE doivent rester libres"
+    if [ "$need" -gt 0 ]; then want="il faut $(human "$need") + $SERVER_MIN_FREE à garder"; fi
+    server_failed "$when" "pas assez de place sur le disque ($(human "$(free_bytes)") libres, $want) : SERVER_REPO=/un/autre/disque dans $CONF"
     return 0
   fi
   mapfile -t targets < <(server_targets)
   mapfile -t excludes < <(server_excludes)
-  out=$(mktemp)
-  # (progress in the journal every minute: « status » shows it)
-  RESTIC_PROGRESS_FPS=0.0166 restic_ backup --one-file-system --exclude-caches --exclude-larger-than "$SERVER_MAX_FILE" \
-    --tag "$SERVER_TAG" "${excludes[@]}" "${targets[@]}" > "$out" 2>&1 || rc=$?
+  # (progress in the log every minute: « status » shows it)
+  RESTIC_PROGRESS_FPS=0.0166 restic_local backup --one-file-system --exclude-caches --exclude-larger-than "$SERVER_MAX_FILE" \
+    --tag "$SERVER_TAG" "${excludes[@]}" "${targets[@]}" >> "$SERVER_LOG" 2>&1 || rc=$?
   # 3: saved, but some files could not be read
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
-    echo "échec le $when : $(grep -v '^\[' "$out" | tail -1 | cut -c1-250)" > "$SERVER_STATE"
-    echo "⚠️  Copie du serveur ratée : $(tail -1 "$out")" >&2
-    rm -f "$out"; return 0
+    server_failed "$when" "$(log_reason 0)"
+    return 0
   fi
-  added=$(sed -n 's/^Added to the repository: \([^(]*\).*/\1/p' "$out" | tail -1 | sed 's/ *$//')
-  rm -f "$out"
+  added=$(sed -n 's/^Added to the repository: \([^(]*\).*/\1/p' "$SERVER_LOG" | tail -1 | sed 's/ *$//')
   local prune=()
   if [ "$(date +%u)" = 7 ]; then prune=(--prune); fi
-  restic_ forget --tag "$SERVER_TAG" --keep-daily 7 --keep-weekly 4 --keep-monthly 6 "${prune[@]}" >/dev/null 2>&1 || true
-  # What rebuilds it, next to it (no secret in them)
-  local f
-  for f in restaurer-serveur.sh LISEZ-MOI-restauration.txt; do
-    if [ -f "$NEXUS_DIR/scripts/$f" ]; then
-      rclone_ copyto "$NEXUS_DIR/scripts/$f" "$DRIVE_REMOTE/${f/LISEZ-MOI-restauration/LISEZ-MOI}" 2>/dev/null || true
-    fi
-  done
-  local note=''
+  restic_local forget --tag "$SERVER_TAG" --keep-daily 7 --keep-weekly 4 --keep-monthly 6 "${prune[@]}" >> "$SERVER_LOG" 2>&1 || true
   if [ "$rc" = 3 ]; then note=', quelques fichiers illisibles laissés'; fi
-  echo "copiée le $when (${added:-?} envoyés$note)" > "$SERVER_STATE"
-  echo "✅ Serveur copié sur Google Drive (${added:-?} envoyés)"
+  echo "copiée le $when (${added:-?} ajoutés$note)" > "$SERVER_STATE"
+  echo "✅ Serveur copié dans $SERVER_REPO (${added:-?} ajoutés$note)"
+  server_send
+}
+
+# The repository on Drive is this one (the same config), or none yet. Another one there (sent
+# straight by the earlier version, never finished, or an older installation's) is removed when it
+# holds no copy, else kept aside as « serveur-ancien-… ». 1: Drive could not be read (sent next night).
+server_drive_mine() {
+  local R="$DRIVE_REMOTE/serveur" list theirs snaps='' aside
+  # (not there yet: nothing to check)
+  list=$(rclone_ lsf --max-depth 1 "$R" 2>/dev/null) || return 0
+  grep -qx config <<<"$list" || return 0
+  theirs=$(rclone_ cat "$R/config" 2>>"$SERVER_LOG" | sha256sum | cut -c1-64) || return 1
+  [ "$theirs" != "$(sha256sum < "$SERVER_REPO/config" | cut -c1-64)" ] || return 0
+  if grep -qx 'snapshots/' <<<"$list"; then snaps=$(rclone_ lsf "$R/snapshots" 2>>"$SERVER_LOG") || return 1; fi
+  if [ -z "$snaps" ]; then
+    echo "🧹 Google Drive : l'ancienne copie du serveur, jamais terminée, est remplacée"
+    rclone_ purge --drive-use-trash=false "$R" 2>>"$SERVER_LOG" || return 1
+  else
+    aside="serveur-ancien-$(date +%F_%H%M%S)"
+    echo "📦 Google Drive : une autre copie du serveur était là, gardée dans « $aside »"
+    rclone_ moveto "$R" "$DRIVE_REMOTE/$aside" 2>>"$SERVER_LOG" || return 1
+  fi
+}
+
+# One part of the copy to Drive (copy: added only; sync: what the clean-up removed goes too),
+# within the night's time. 10: no time left.
+SEND_END=0
+send_part() {  # $1: copy | sync, $2: config | keys | data | index | snapshots
+  local left=$(( SEND_END - $(date +%s) )) verb=$1 dst="$DRIVE_REMOTE/serveur/$2"
+  [ "$left" -gt 60 ] || return 10
+  if [ "$2" = config ]; then verb=copyto; fi
+  rclone --config "$RCLONE_CONF" "$verb" "$SERVER_REPO/$2" "$dst" \
+    --transfers 3 --checkers 8 --retries 5 --low-level-retries 20 --timeout 10m --contimeout 1m \
+    --drive-chunk-size 32M --drive-use-trash=false --max-duration "${left}s" --cutoff-mode soft \
+    --log-level NOTICE --stats 1m --stats-one-line --stats-log-level NOTICE >> "$SERVER_LOG" 2>&1
+}
+
+# The copy on this server → « serveur/ » on Drive, in an order that keeps the one there whole at
+# every moment: the data first, then the indexes, then the snapshots (a copy shows there once all
+# it needs is there), and only then what the clean-up removed. SERVER_SEND_HOURS a night at most:
+# rclone sends only what is not there yet, so the next night goes on from where this one stopped.
+server_send() {
+  local when from rc=0 f stats
+  when=$(date '+%F %T')
+  from=$(wc -l < "$SERVER_LOG")
+  SEND_END=$(( $(date +%s) + SERVER_SEND_HOURS * 3600 ))
+  echo "☁️  Envoi sur Google Drive…"
+  echo "== $(date '+%F %T') envoi sur Google Drive" >> "$SERVER_LOG"
+  if ! server_drive_mine; then
+    rc=1
+  else
+    { send_part copy config && send_part copy keys && send_part copy data && send_part copy index \
+        && send_part sync snapshots && send_part sync keys && send_part sync index && send_part sync data; } || rc=$?
+  fi
+  if [ "$rc" = 0 ]; then
+    # What rebuilds it, next to it (no secret in them)
+    for f in restaurer-serveur.sh LISEZ-MOI-restauration.txt; do
+      if [ -f "$NEXUS_DIR/scripts/$f" ]; then
+        rclone_ copyto "$NEXUS_DIR/scripts/$f" "$DRIVE_REMOTE/${f/LISEZ-MOI-restauration/LISEZ-MOI}" 2>/dev/null || true
+      fi
+    done
+    echo "à jour le $(date '+%F %T')" > "$SERVER_DRIVE_STATE"
+    echo "✅ Copie du serveur à jour sur Google Drive"
+  elif [ "$rc" = 10 ] || tail -n +"$((from + 1))" "$SERVER_LOG" | grep -q 'max transfer duration reached'; then
+    stats=$(tail -n +"$((from + 1))" "$SERVER_LOG" | grep 'NOTICE: .*%' | tail -1 | sed -E 's#^.*NOTICE: *##; s#, ETA.*##' || true)
+    echo "pas fini le $when${stats:+ (cette nuit : $stats)} : la suite part la nuit prochaine" > "$SERVER_DRIVE_STATE"
+    echo "⏸  Envoi sur Google Drive pas fini (${SERVER_SEND_HOURS} h par nuit) : la suite part la nuit prochaine"
+  else
+    f=$(log_reason "$from")
+    echo "échec le $when : $f (la suite part la nuit prochaine)" > "$SERVER_DRIVE_STATE"
+    echo "⚠️  Envoi sur Google Drive raté : $f (la suite part la nuit prochaine)" >&2
+  fi
 }
 
 server_setup() {
@@ -300,23 +437,28 @@ server_setup() {
   echo "   Chaque nuit, tout ce qu'il faut pour reconstruire ce serveur sur une nouvelle machine"
   echo "   (scripts/restaurer-serveur.sh) : réglages (/etc), dossiers des comptes, /opt (Nexus, Jarvis…),"
   echo "   /srv, /usr/local, toutes les bases de données, la liste des paquets, services et disques."
-  echo "   Chiffrée avec ta phrase de passe ; seul ce qui a changé repart les nuits suivantes."
+  echo "   Chiffrée avec ta phrase de passe ; seul ce qui a changé est ajouté les nuits suivantes."
+  echo "   Faite d'abord sur ce serveur ($SERVER_REPO), puis envoyée sur Google Drive,"
+  echo "   $SERVER_SEND_HOURS h par nuit au plus : si la connexion est lente, la suite part la nuit d'après."
   echo "   Pas copiés : les films / séries / mangas eux-mêmes (leur liste oui), ce que les paquets"
   echo "   redonnent, les caches, et tout fichier de plus de $SERVER_MAX_FILE (listés)."
   echo ""
   local est free ans=''
-  if ! restic_ cat config >/dev/null 2>&1 && ! restic_ init >/dev/null 2>&1; then
-    echo "❌ Impossible de créer le dépôt sur Google Drive"; exit 1
+  if [ ! -s "$SERVER_REPO/config" ]; then
+    install -d -m 700 "$SERVER_REPO"
+    restic_local init >/dev/null 2>&1 || { echo "❌ Impossible de créer la copie dans $SERVER_REPO"; exit 1; }
   fi
   echo "📏 Calcul de la taille…"
-  local targets excludes
-  mapfile -t targets < <(server_targets)
-  mapfile -t excludes < <(server_excludes)
-  est=$(restic_ backup --dry-run --one-file-system --exclude-caches --exclude-larger-than "$SERVER_MAX_FILE" \
-          "${excludes[@]}" "${targets[@]}" 2>/dev/null | sed -n 's/^Would add to the repository: \([^(]*\).*/\1/p' | tail -1 | sed 's/ *$//')
+  est=$(server_estimate)
   free=$(rclone_ about "$DRIVE_NAME:" --json 2>/dev/null | sed -n 's/.*"free": *\([0-9]*\).*/\1/p' | head -1)
-  echo "   À envoyer la première fois : ${est:-?} (avant compression)"
-  if [ -n "$free" ]; then echo "   Place libre sur Google Drive : $(numfmt --to=iec-i --suffix=B "$free" 2>/dev/null || echo "$free octets")"; fi
+  echo "   Copie complète : ${est:-?} (avant compression)"
+  echo "   Place libre sur ce serveur : $(human "$(free_bytes)") ($SERVER_MIN_FREE restent toujours libres)"
+  if [ -n "$free" ]; then echo "   Place libre sur Google Drive : $(human "$free")"; fi
+  if ! server_room "$(to_bytes "$est")"; then
+    echo "❌ Pas assez de place sur ce disque pour la copie. Choisis un autre disque :"
+    echo "   ajoute SERVER_REPO=/chemin/sur/l/autre/disque/nexus-serveur dans $CONF, puis relance."
+    exit 1
+  fi
   read -r -p "Continuer ? (O/n) " ans
   if [[ $ans =~ ^[nN] ]]; then echo "Annulé."; exit 0; fi
   set_conf SERVER_BACKUP 1
@@ -335,7 +477,21 @@ server_setup() {
 server_off() {
   need_root "serveur off"
   set_conf SERVER_BACKUP ''
-  echo "Copie du serveur arrêtée : celles déjà sur Google Drive (« $DRIVE_FOLDER/serveur ») y restent."
+  echo "Copie du serveur arrêtée : celles déjà sur Google Drive (« $DRIVE_FOLDER/serveur ») et ici"
+  echo "($SERVER_REPO) restent. Pour libérer la place ici : sudo rm -rf $SERVER_REPO"
+}
+
+# « serveur maintenant »: the nightly job now, in the background (a closed terminal never stops it)
+server_now() {
+  need_root "serveur maintenant"
+  [ "$SERVER_BACKUP" = 1 ] || { echo "❌ La copie du serveur n'est pas en place : sudo bash scripts/backup.sh serveur"; exit 1; }
+  if systemctl is-active --quiet $NAME.service 2>/dev/null; then
+    echo "⏭  Déjà en cours. Suis-la avec : sudo bash scripts/backup.sh status"; exit 0
+  fi
+  write_units
+  systemctl start --no-block $NAME.service
+  echo "✅ Copie du serveur lancée, en arrière-plan : d'abord sur ce serveur, puis l'envoi sur Google Drive"
+  echo "   ($SERVER_SEND_HOURS h au plus, la suite la nuit prochaine). Suis-la avec : sudo bash scripts/backup.sh status"
 }
 
 # ─── Backups ─────────────────────────────────────────────────────────
@@ -442,6 +598,17 @@ do_install() {
   do_backup
 }
 
+# Where the copy running is: its step and its last progress line (restic, or rclone sending)
+server_progress() {
+  local step line
+  step=$(grep '^== ' "$SERVER_LOG" 2>/dev/null | tail -1 | sed -E 's/^== [0-9-]+ [0-9:]+ //; s/ \(.*//')
+  line=$(tail -n 40 "$SERVER_LOG" 2>/dev/null | grep -E '^\[[0-9:]+\]|NOTICE: .*%' | tail -1 \
+    | sed -E 's#^[0-9/]+ [0-9:]+ NOTICE: *##' | cut -c1-120 || true)
+  if [ -n "$step" ]; then echo "$step${line:+ — $line}"
+  else journalctl -u $NAME.service -n 1 -o cat --no-pager 2>/dev/null | cut -c1-150
+  fi
+}
+
 do_status() {
   systemctl list-timers $NAME.timer --no-pager 2>/dev/null | head -3 || true
   echo ""
@@ -460,11 +627,13 @@ do_status() {
   echo ""
   if [ "$SERVER_BACKUP" = 1 ]; then
     echo "Copie du serveur : dernière $(cat "$SERVER_STATE" 2>/dev/null || echo 'pas encore faite')"
+    echo "  sur Google Drive : $(cat "$SERVER_DRIVE_STATE" 2>/dev/null || echo 'pas encore envoyée')"
     if systemctl is-active --quiet $NAME.service 2>/dev/null; then
-      echo "  en cours : $(journalctl -u $NAME.service -n 1 -o cat --no-pager 2>/dev/null | cut -c1-150)"
-    elif drive_ready && command -v restic >/dev/null; then
-      restic_ snapshots --tag $SERVER_TAG --compact 2>/dev/null | grep -E '^[0-9a-f]{8} ' | tail -3 | sed 's/^/  /' || true
+      echo "  en cours : $(server_progress)"
+    elif [ -s "$SERVER_REPO/config" ] && [ -r "$PASSFILE" ] && command -v restic >/dev/null; then
+      restic_local snapshots --tag $SERVER_TAG --compact 2>/dev/null | grep -E '^[0-9a-f]{8} ' | tail -3 | sed 's/^/  /' || true
     fi
+    if [ -s "$SERVER_LOG" ]; then echo "  journal détaillé : sudo tail -n 30 $SERVER_LOG"; fi
   else
     echo "Copie du serveur : non (pour pouvoir le reconstruire : sudo bash scripts/backup.sh serveur)"
   fi
@@ -745,7 +914,8 @@ case "${1:-}" in
     case "${2:-}" in
       '')  server_setup ;;
       off) server_off ;;
-      *)   echo "Usage : sudo bash scripts/backup.sh serveur [off]"; exit 1 ;;
+      maintenant|now) server_now ;;
+      *)   echo "Usage : sudo bash scripts/backup.sh serveur [off | maintenant]"; exit 1 ;;
     esac ;;
   *) sed -n '3,40p' "$0" | sed 's/^# \{0,2\}//'; exit 1 ;;
 esac
