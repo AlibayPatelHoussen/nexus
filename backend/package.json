@@ -53,7 +53,7 @@
     "@types/multer": "^1.4.11",
     "@types/node": "^20.14.9",
     "@types/pg": "^8.11.6",
-    "@types/supertest": "^6.0.2",
+    "@types/supertest": "^7.2.1",
     "@types/web-push": "^3.6.4",
     "@types/yazl": "^3.3.1",
     "@typescript-eslint/eslint-plugin": "^7.15.0",
