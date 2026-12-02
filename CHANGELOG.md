@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — The development tools
+- **TypeScript 6**, **ESLint 10** (its new configuration format, `eslint.config.mjs`, with the same rules), typescript-eslint 8, eslint-plugin-react-hooks 7, concurrently 10, and the CI's GitHub Actions (checkout, setup-node, upload-artifact 7). Five values written and never read, found by ESLint 10, removed
+- Held back on purpose (Dependabot leaves them alone): TypeScript 7, not yet supported by the linter and the test runner; undici and the Node.js types, which follow the server's Node.js version
+
 ### Changed — Tailwind CSS 4
 - The interface is built with **Tailwind CSS 4** (and tailwind-merge 3): the pages look exactly as before — 68 screenshots (every page, iPhone and desktop, light and dark) compared pixel by pixel with Tailwind 3, the only differences being live numbers — and the 79 end-to-end tests pass
 - The theme lives in `index.css` (`@theme inline`): each class uses the design token itself, so light text over an image or a sheet stays as it was (read once for the whole page, it turned dark over the artwork in light mode)

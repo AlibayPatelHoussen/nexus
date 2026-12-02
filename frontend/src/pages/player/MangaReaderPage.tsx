@@ -99,7 +99,7 @@ export default function MangaReaderPage() {
   const [currentPage, setCurrentPage] = useState(0)
   const [fullscreen,  setFullscreen]  = useState(false)
   const [showUI,      setShowUI]      = useState(true)
-  const uiTimer = useRef<NodeJS.Timeout | null>(null)
+  const uiTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [showChapters, setShowChapters] = useState(false)
   const isDesktop   = useMediaQuery('(min-width: 1024px)')
   const lastPointer = useRef<string>('mouse')

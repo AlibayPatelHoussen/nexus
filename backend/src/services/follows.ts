@@ -212,11 +212,11 @@ export async function followTarget(mediaId: string): Promise<FollowTarget> {
   const cached = targets.get(mediaId)
   if (cached && Date.now() - cached.at < 3600_000) return { ...cached.target, follow: await getFollow(cached.target.sourceId) }
 
-  let sourceId: string | null = null
+  let sourceId: string | null
   let lang: string | undefined
   let season: string | undefined
-  let poster: string | null = null
-  let title = media.title
+  let poster: string | null
+  let title: string
   const dl = await query<{ source_id: string; options: { lang?: string; season?: string }; title: string; poster_url: string | null }>(
     `SELECT source_id, options, title, poster_url FROM downloads
      WHERE kind = $1 AND source_script IN ('anisama', 'movix') AND EXISTS (

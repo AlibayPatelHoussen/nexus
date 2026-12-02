@@ -35,7 +35,7 @@ export async function linkImdbIds(limit = 500): Promise<number> {
   for (const r of rows) {
     // An anime film (« Your Name ») is a TMDB film
     const kind = r.type === 'film' || r.tmdb_kind === 'movie' ? 'movie' : 'tv'
-    let imdb: string | null = null
+    let imdb: string | null
     try {
       const { data } = await axios.get(`${TMDB_BASE}/${kind}/${r.tmdb_id}/external_ids`, { params: { api_key: TMDB_KEY }, timeout: 10_000 })
       imdb = typeof data?.imdb_id === 'string' && /^tt\d+$/.test(data.imdb_id) ? data.imdb_id : null

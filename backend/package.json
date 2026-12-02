@@ -8,8 +8,8 @@
     "start": "node dist/index.js",
     "test": "jest --coverage",
     "test:watch": "jest --watch",
-    "lint": "eslint src --ext .ts",
-    "lint:fix": "eslint src --ext .ts --fix",
+    "lint": "eslint src",
+    "lint:fix": "eslint src --fix",
     "typecheck": "tsc --noEmit",
     "db:migrate": "node -r tsx/cjs src/db/migrate.ts"
   },
@@ -40,6 +40,7 @@
     "yazl": "^3.3.1"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/adm-zip": "^0.5.7",
     "@types/compression": "^1.7.5",
     "@types/cors": "^2.8.17",
@@ -54,14 +55,14 @@
     "@types/supertest": "^7.2.1",
     "@types/web-push": "^3.6.4",
     "@types/yazl": "^3.3.1",
-    "@typescript-eslint/eslint-plugin": "^7.15.0",
-    "@typescript-eslint/parser": "^7.15.0",
-    "eslint": "^8.57.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "jest": "^30.5.2",
     "supertest": "^7.0.0",
     "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "tsx": "^4.16.2",
-    "typescript": "^5.5.3"
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
   }
 }

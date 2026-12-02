@@ -3,6 +3,8 @@
     "target": "ES2022",
     "module": "commonjs",
     "lib": ["ES2022"],
+    // TypeScript ≥ 6 only loads the types listed here
+    "types": ["node"],
     "outDir": "./dist",
     "rootDir": "./src",
     "strict": true,
