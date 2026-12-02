@@ -4,6 +4,13 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — The copy of the whole server never reached the end
+- Every night since it was switched on, the copy stopped after about 15 minutes (« Copie du serveur ratée : unable to save snapshot: 500 Internal Server Error »): restic sent it straight to Google Drive, and as soon as one upload stayed stuck for 15 minutes it gave the whole night up and lost what it had sent — Drive held more and more pieces, but never one whole copy
+- The copy is now made **on the server first** (`/var/backups/nexus-server/depot`, where a connection problem cannot break it), then sent to Google Drive by rclone, which retries each file and only sends what is not there yet: **4 hours a night at most** (`SERVER_SEND_HOURS`), the rest the next night from where it stopped. The order keeps the copy on Drive whole at every moment (the data, then the index, then the snapshot, the clean-up last), so `restaurer-serveur.sh` works as before
+- The pieces left on Drive by the copies that never finished (no snapshot in them) are removed the first time; a copy that could be restored would be kept aside (« serveur-ancien-… »)
+- 5 GB always stay free on the server's disk (`SERVER_MIN_FREE`; the first copy checks its size first) — `SERVER_REPO` puts it on another disk
+- `status` shows the copy on the server, where the sending stands, the progress while it runs (« envoi sur Google Drive — 1.2 GiB / 5 GiB, 24 % ») and why the last one failed in plain words (Drive full, Google connection expired…); everything restic and rclone said is kept in `/var/backups/nexus/serveur-dernier.log`. `sudo bash scripts/backup.sh serveur maintenant` makes one now, in the background
+
 ### Fixed — A manga downloaded from anime-sama is recognised by the names the site gives it
 - anime-sama calls Boruto: Naruto Next Generations just « Boruto », and on MangaDex a fan-coloured one-shot is also called « Boruto ». Downloading a manga now keeps, next to its chapters (`.nexus.json`), the names anime-sama gives the work (« Boruto », « Boruto : Naruto Next Generations »…); the library asks MangaDex for those names too (3 at most) and the best one decides — no need to choose by hand for what comes from anime-sama
 - Without those names (a manga from elsewhere, or downloaded before): a derived work (fan-coloured, one-shot…) never wins a near tie against the work itself any more, and weighs less (the owner's list showed the one-shot first with a tie); the folder's last chapter matching a finished work counts more. « Pas le bon titre ? » stays for the rest

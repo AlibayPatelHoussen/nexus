@@ -351,17 +351,23 @@ connection and the passphrase stay in `/etc/nexus-backup` (root only). **Keep th
 **The whole server** — to rebuild it on a new machine if it is lost, not only Nexus:
 ```
 sudo bash scripts/backup.sh serveur      # once (after « drive »): every night, a copy of the whole server
+sudo bash scripts/backup.sh serveur maintenant   # one now, in the background (follow it with « status »)
 sudo bash scripts/backup.sh serveur off   # stop (the copies on Drive stay)
 ```
-Every night (after the backup above), [restic](https://restic.net) copies to « Sauvegardes Nexus/serveur »
-everything needed to rebuild the server: `/etc` (settings, services, Cloudflare Tunnel, sudo…), the
+Every night (after the backup above), [restic](https://restic.net) copies everything needed to rebuild the
+server: `/etc` (settings, services, Cloudflare Tunnel, sudo…), the
 accounts' folders, `/root`, `/opt` (Nexus with its `.env`, Jarvis…), `/srv`, `/usr/local`, `/var` (its useful
 part), `/media/scripts`, every database (`pg_dumpall`), and a description: installed packages, services
 switched on, disks, global npm tools, the list of the media files. Encrypted with the same passphrase; only
 what changed is sent after the first time; 7 daily, 4 weekly and 6 monthly copies kept. Not copied: what
 the system and its packages give back (`/usr`, `/boot`…), caches, `node_modules` and Python venvs (rebuilt),
 the media files themselves (their list only) and any file over 1 GB (listed; `SERVER_MAX_FILE`).
-`restaurer-serveur.sh` and `LISEZ-MOI.txt` are put next to it on Drive. On a new Ubuntu:
+The copy is made **on the server first** (`/var/backups/nexus-server/depot`, `SERVER_REPO` for another
+disk; 5 GB always left free, `SERVER_MIN_FREE`), then sent to « Sauvegardes Nexus/serveur » on Drive, at most
+4 hours a night (`SERVER_SEND_HOURS`): on a slow connection the rest goes the next night, from where it
+stopped, and the copy on Drive is always whole (the data first, the snapshot last). `status` shows both,
+the progress while it runs, and why the last one failed; the details are in
+`/var/backups/nexus/serveur-dernier.log`. `restaurer-serveur.sh` and `LISEZ-MOI.txt` are put next to it on Drive. On a new Ubuntu:
 `sudo bash restaurer-serveur.sh` — Google Drive, passphrase, then (after « RESTAURER ») the apt sources and
 packages, the accounts (same ids and passwords), the files, the owners, the databases, Nexus rebuilt and
 started by pm2, venvs / node_modules rebuilt, the services switched on, the disks still there mounted

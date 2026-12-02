@@ -3,7 +3,8 @@ RECONSTRUIRE LE SERVEUR NEXUS (si l'ancien est perdu)
 
 Dans ce dossier « Sauvegardes Nexus » :
   - serveur/                    la copie complète du serveur, chiffrée (une par nuit : les 7
-                                derniers jours, 4 semaines, 6 mois)
+                                derniers jours, 4 semaines, 6 mois ; la plus récente peut arriver
+                                une nuit plus tard si la connexion du serveur est lente)
   - nexus-db-….dump.gpg         la base de Nexus seule, chiffrée (les 14 dernières)
   - nexus-settings-….tar.gz.gpg les réglages de Nexus seuls, chiffrés
   - restaurer-serveur.sh        le script qui reconstruit tout
