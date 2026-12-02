@@ -1574,9 +1574,17 @@ test('conversion: HEVC film shows a spinner + "Préparation de la vidéo…", th
   const id = sql(`SELECT id FROM media_items WHERE file_path LIKE '%Hevc Test%'`)
   sql(`DELETE FROM watch_history WHERE media_item_id='${id}'`)
   const page = await newPage(admin)
+  // Every message of the player's status from the first paint (on a fast machine « Préparation de
+  // la vidéo… » is gone before the page's load event)
+  await page.addInitScript(() => {
+    window.__statuses = []
+    new MutationObserver(() => {
+      for (const e of document.querySelectorAll('[role="status"]')) if (e.textContent && !window.__statuses.includes(e.textContent)) window.__statuses.push(e.textContent)
+    }).observe(document, { subtree: true, childList: true, characterData: true })
+  })
   const started = page.waitForResponse((r) => r.url().includes('/api/files/transcode') && r.request().method() === 'POST', { timeout: 15000 })
   await page.goto(`${B}/player/${id}`)
-  await page.waitForSelector('[role="status"] >> text=Préparation de la vidéo…', { timeout: 15000 })
+  await page.waitForFunction(() => window.__statuses.some((t) => t.startsWith('Préparation de la vidéo…')), null, { timeout: 15000 })
   eq((await started).status(), 201, 'transcode started')
   await page.waitForSelector('video')
   await playVideo(page)

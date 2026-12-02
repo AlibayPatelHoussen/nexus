@@ -3,7 +3,7 @@ import { motion } from 'framer-motion'
 import { spring } from '@/design/motion'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, Youtube } from 'lucide-react'
+import { AlertTriangle, SquarePlay } from 'lucide-react'
 import { mediaService } from '@/services/mediaService'
 import type { MediaItem } from '@/types'
 import Page from '@/components/shell/Page'
@@ -124,7 +124,7 @@ export default function YoutubePage() {
   } else if (isLoading) {
     body = <div className={GRID}>{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="aspect-video rounded-card" />)}</div>
   } else if (!videos.length) {
-    body = <EmptyState icon={<Youtube strokeWidth={1.25} />} title="Aucune vidéo"
+    body = <EmptyState icon={<SquarePlay strokeWidth={1.25} />} title="Aucune vidéo"
       message="Les vidéos téléchargées depuis Téléchargements, ou placées dans /media/youtube, apparaîtront ici." />
   } else if (byChannel) {
     body = (

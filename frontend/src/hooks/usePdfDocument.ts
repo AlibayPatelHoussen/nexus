@@ -48,7 +48,6 @@ export function usePdfDocument(url: string | null, chapterId: string | undefined
       if (!kept && url.startsWith('offline:')) throw new Error('Ce chapitre n’est plus sur l’appareil')
       const task = pdfjs.getDocument({
         ...(kept ? { data: new Uint8Array(await kept.arrayBuffer()) } : { url }),
-        isEvalSupported: false,
         disableStream: true,      // no full download in the background…
         disableAutoFetch: true,   // …only the pieces the drawn pages need
         rangeChunkSize: 256 * 1024,
@@ -113,7 +112,7 @@ export function usePdfDocument(url: string | null, chapterId: string | undefined
         canvas.height = Math.ceil(viewport.height)
         const ctx = canvas.getContext('2d')
         if (!ctx) throw new Error('Affichage impossible (canvas)')
-        await page.render({ canvasContext: ctx, viewport }).promise
+        await page.render({ canvas, canvasContext: ctx, viewport }).promise
         page.cleanup()
         blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.88))
         canvas.width = 0; canvas.height = 0   // free the bitmap right away (iOS memory)

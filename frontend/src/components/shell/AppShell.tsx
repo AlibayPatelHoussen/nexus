@@ -136,7 +136,7 @@ export default function AppShell() {
             <div
               className="fixed z-50 transition-transform duration-slow ease-sheet"
               style={{ top: 'var(--sidebar-inset)', bottom: 'var(--sidebar-inset)', left: 'var(--sidebar-inset)', transform: panelOpen ? 'none' : 'translateX(calc(-100% - 16px))' }}
-              {...(panelOpen ? {} : { inert: '' })}
+              inert={!panelOpen}
             >
               <Sidebar onSearch={() => setSearch(true)} onLogout={handleLogout} onNavigate={() => setPanelOpen(false)} />
             </div>
