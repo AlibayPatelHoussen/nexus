@@ -109,7 +109,7 @@ export default function Hero({ items }: { items: MediaItem[] }) {
           >
             {image
               ? <img src={image} alt="" draggable={false} className="w-full h-full object-cover" style={{ objectPosition: phone ? 'center top' : 'center 25%' }} />
-              : <div className="w-full h-full bg-gradient-to-br from-[#2c2c2e] to-black" />}
+              : <div className="w-full h-full bg-linear-to-br from-[#2c2c2e] to-black" />}
           </motion.div>
         </AnimatePresence>
       </div>
@@ -128,7 +128,7 @@ export default function Hero({ items }: { items: MediaItem[] }) {
           transition={spring.soft}
         >
           <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-white/70">À la une</p>
-          <h2 className={cn('font-bold leading-[1.05] tracking-[-0.025em] text-white [text-wrap:balance]', phone ? 'text-[34px]' : 'text-[52px]')}>
+          <h2 className={cn('font-bold leading-[1.05] tracking-tight text-white text-balance', phone ? 'text-[34px]' : 'text-[52px]')}>
             <TitleLogo title={item.title} logo={item.logoPath} className="line-clamp-2"
               logoClassName={cn('block', phone ? 'mx-auto max-h-[104px] max-w-[78vw]' : 'max-h-[150px] max-w-[min(440px,34vw)] object-left')} />
           </h2>
@@ -140,7 +140,7 @@ export default function Hero({ items }: { items: MediaItem[] }) {
             <button
               type="button"
               onClick={() => navigate(reading ? `/media/${item.id}` : `/player/${item.id}`)}
-              className="inline-flex items-center gap-[7px] h-10 px-[30px] min-w-[100px] rounded-pill bg-white/[0.92] text-black/[0.88] text-[15px] font-semibold"
+              className="inline-flex items-center gap-[7px] h-10 px-[30px] min-w-[100px] rounded-pill bg-white/92 text-black/88 text-[15px] font-semibold"
             >
               <Play size={15} strokeWidth={0} fill="currentColor" aria-hidden="true" />
               {reading ? 'Lire' : 'Lecture'}

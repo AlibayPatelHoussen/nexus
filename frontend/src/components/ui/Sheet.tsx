@@ -59,7 +59,7 @@ export default function Sheet({
   )
 
   return createPortal(
-    <div className="fixed inset-0 z-[100]" aria-hidden={false}>
+    <div className="fixed inset-0 z-100" aria-hidden={false}>
       <div
         className="absolute inset-0"
         style={{ background: 'var(--overlay)', animation: `nx-fade-in ${closing ? '200ms reverse' : '200ms'} var(--ease-out) both` }}
@@ -81,7 +81,7 @@ export default function Sheet({
           }}
         >
           <div
-            className="flex-shrink-0 pt-2 pb-1 touch-none"
+            className="shrink-0 pt-2 pb-1 touch-none"
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
           >
             <div className="mx-auto w-9 h-[5px] rounded-full bg-label3 opacity-60" aria-hidden="true" />

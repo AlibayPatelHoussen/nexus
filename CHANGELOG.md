@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Tailwind CSS 4
+- The interface is built with **Tailwind CSS 4** (and tailwind-merge 3): the pages look exactly as before — 68 screenshots (every page, iPhone and desktop, light and dark) compared pixel by pixel with Tailwind 3, the only differences being live numbers — and the 79 end-to-end tests pass
+- The theme lives in `index.css` (`@theme inline`): each class uses the design token itself, so light text over an image or a sheet stays as it was (read once for the whole page, it turned dark over the artwork in light mode)
+- Tailwind 4 needs Safari 16.4 / Chrome 111 or newer
+
 ### Changed — New major versions of the interface's packages
 - **React 19** (and zustand 5, framer-motion 14, Lucide 1, date-fns 4, pdf.js 6, xterm 6): every page works as before (126 interface tests, 79 end-to-end tests, screenshots on iPhone and desktop)
 - Lucide 1 no longer draws brand logos: the YouTube section's icon is now a play button in a rounded square

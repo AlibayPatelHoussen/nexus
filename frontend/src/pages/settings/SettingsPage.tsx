@@ -75,7 +75,7 @@ export default function SettingsPage() {
         {/* Account */}
         <Group>
           <div role="listitem" className="nx-row relative flex items-center gap-3.5 px-4 py-3">
-            <span className="w-12 h-12 rounded-full bg-fill grid place-items-center text-[20px] font-semibold text-label2 flex-shrink-0" aria-hidden="true">
+            <span className="w-12 h-12 rounded-full bg-fill grid place-items-center text-[20px] font-semibold text-label2 shrink-0" aria-hidden="true">
               {user?.username?.[0]?.toUpperCase() ?? '?'}
             </span>
             <span className="min-w-0">
@@ -167,13 +167,13 @@ function UsernameGroup() {
   }
 
   const row = 'nx-row relative flex items-center gap-3 px-4 min-h-row'
-  const input = 'flex-1 min-w-0 bg-transparent outline-none text-label placeholder:text-label3 py-2'
+  const input = 'flex-1 min-w-0 bg-transparent outline-hidden text-label placeholder:text-label3 py-2'
   const described = error ? 'username-error' : undefined
   return (
     <form onSubmit={submit} aria-labelledby="username-h">
       <Group id="username" header="Nom d’utilisateur" footer="Sert à te connecter. Ton mot de passe est demandé pour le changer.">
         <div role="listitem" className={row}>
-          <label htmlFor="user-name" className="w-[120px] max-md:w-[110px] flex-shrink-0 text-label">Nom</label>
+          <label htmlFor="user-name" className="w-[120px] max-md:w-[110px] shrink-0 text-label">Nom</label>
           <input
             id="user-name" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
             value={name} onChange={(e) => { setName(e.target.value); setError(null) }} required maxLength={50}
@@ -182,7 +182,7 @@ function UsernameGroup() {
         </div>
         {changed && (
           <div role="listitem" className={row}>
-            <label htmlFor="user-pwd" className="w-[120px] max-md:w-[110px] flex-shrink-0 text-label">Mot de passe</label>
+            <label htmlFor="user-pwd" className="w-[120px] max-md:w-[110px] shrink-0 text-label">Mot de passe</label>
             <input
               id="user-pwd" type="password" autoComplete="current-password"
               value={password} onChange={(e) => { setPassword(e.target.value); setError(null) }} required
@@ -229,7 +229,7 @@ function PasswordGroup() {
 
   const field = (id: string, label: string, value: string, set: (v: string) => void, auto: string) => (
     <div role="listitem" className="nx-row relative flex items-center gap-3 px-4 min-h-row">
-      <label htmlFor={id} className="w-[120px] max-md:w-[110px] flex-shrink-0 text-label">{label}</label>
+      <label htmlFor={id} className="w-[120px] max-md:w-[110px] shrink-0 text-label">{label}</label>
       <input
         id={id}
         type="password"
@@ -237,7 +237,7 @@ function PasswordGroup() {
         value={value}
         onChange={(e) => { set(e.target.value); setError(null) }}
         required
-        className="flex-1 min-w-0 bg-transparent outline-none text-label placeholder:text-label3 py-2"
+        className="flex-1 min-w-0 bg-transparent outline-hidden text-label placeholder:text-label3 py-2"
         placeholder="Requis"
         aria-invalid={!!error || undefined}
         aria-describedby={error ? 'password-error' : undefined}

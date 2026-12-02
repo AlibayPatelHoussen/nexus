@@ -171,7 +171,7 @@ export default function PlayerPage() {
   const r = rating(media?.rating)
 
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-bg">
+    <div className="min-h-dvh flex flex-col bg-bg">
       {/* Player area: always dark */}
       <div className="bg-black">
         <div className="flex items-center gap-2 min-h-[44px] px-2 text-white" style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}>
@@ -181,7 +181,7 @@ export default function PlayerPage() {
           <span className="flex-1 min-w-0 text-center text-subhead text-white/70 truncate">
             {media && <>{media.title}{currentEpisode && ` · S${currentEpisode.season ?? 1}, É${currentEpisode.episodeNumber}`}</>}
           </span>
-          <div ref={setToolbarSlot} className="flex-shrink-0 flex justify-end min-w-[88px]" />
+          <div ref={setToolbarSlot} className="shrink-0 flex justify-end min-w-[88px]" />
         </div>
 
         <div className="relative">
@@ -250,9 +250,9 @@ export default function PlayerPage() {
       {media && (
         <div className="w-full max-w-[1100px] mx-auto gutter safe-x py-6 flex flex-col gap-8" style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}>
           <div className="flex items-start gap-4">
-            <Artwork src={media.posterPath} alt="" type={media.type} className="w-16 flex-shrink-0 rounded-[6px]" />
+            <Artwork src={media.posterPath} alt="" type={media.type} className="w-16 shrink-0 rounded-[6px]" />
             <div className="flex-1 min-w-0">
-              <h1 className="text-title text-label break-words">{media.title}</h1>
+              <h1 className="text-title text-label wrap-break-word">{media.title}</h1>
               <p className="text-subhead text-label2 mt-0.5 tabular">
                 {[media.year, r && `${r} / 10`, ...(media.genres?.slice(0, 3) ?? [])].filter(Boolean).join(' · ')}
               </p>

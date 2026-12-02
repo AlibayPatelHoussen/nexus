@@ -90,7 +90,7 @@ export default function IptvPage() {
 
 function DesktopNav({ view }: { view: View }) {
   return (
-    <nav aria-label="Sections IPTV" className="w-60 flex-shrink-0 sticky top-[calc(var(--toolbar-h)+16px)]">
+    <nav aria-label="Sections IPTV" className="w-60 shrink-0 sticky top-[calc(var(--toolbar-h)+16px)]">
       <ul className="flex flex-col gap-0.5">
         {VIEWS.map((v) => {
           const on = v.id === view
@@ -231,7 +231,7 @@ function SectionTitle({ id, title, to, lead }: { id: string; title: string; to?:
   return (
     <h2 id={id} className="mb-3 text-[17px] md:text-[19px] font-bold leading-[22px] text-label">
       {to ? (
-        <Link to={to} title={`Tout voir : ${title}`} className="inline-flex items-center gap-0.5 rounded-control hover:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <Link to={to} title={`Tout voir : ${title}`} className="inline-flex items-center gap-0.5 rounded-control hover:opacity-70 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent">
           {text}
           <ChevronRight size={20} strokeWidth={2.5} className="text-label2 translate-y-px" aria-hidden="true" />
         </Link>
@@ -745,7 +745,7 @@ function ImportMyChannelsSheet({ open, onClose }: { open: boolean; onClose: () =
               onChange={(e) => { setText(e.target.value); setError(null) }}
               className={cn(
                 'w-full px-3 py-2 rounded-control bg-surface text-label placeholder:text-label3 font-mono text-[13px] leading-5 resize-y',
-                'border-[0.5px] border-separator outline-none transition-[box-shadow,border-color] duration-fast',
+                'border-[0.5px] border-separator outline-hidden transition-[box-shadow,border-color] duration-fast',
                 'focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_35%,transparent)]',
               )} />
             <p className="text-subhead text-label2">Chaque chaîne : une ligne #EXTINF avec son nom, puis son lien. Les films à la demande et les séparateurs sont laissés de côté.</p>

@@ -71,13 +71,13 @@ function DesktopPage({ title, subtitle, actions, accessory, back, bleed, narrow,
       )}
       <header
         className={cn(
-          'sticky top-0 z-30 flex-shrink-0 transition-[background-color,box-shadow,color] duration-300',
-          hero ? 'order-1 -mb-[var(--hero-bar-h)] h-[var(--hero-bar-h)]' : 'edge-bar',
+          'sticky top-0 z-30 shrink-0 transition-[background-color,box-shadow,color] duration-300',
+          hero ? 'order-1 -mb-(--hero-bar-h) h-(--hero-bar-h)' : 'edge-bar',
           hero && (onMedia ? 'scheme-dark bg-transparent' : 'edge-bar'),
         )}
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)', ['--hero-bar-h' as string]: accessory ? '96px' : '52px' }}
       >
-        <div className="flex items-center gap-2 min-h-[var(--toolbar-h)] px-4">
+        <div className="flex items-center gap-2 min-h-(--toolbar-h) px-4">
           {(device === 'tablet' || !sidebarOpen) && (
             <button
               type="button"
@@ -99,11 +99,11 @@ function DesktopPage({ title, subtitle, actions, accessory, back, bleed, narrow,
             <h1 className="text-headline text-label truncate">{title}</h1>
             {subtitle && <div className="text-caption text-label2 truncate">{subtitle}</div>}
           </div>
-          {actions && <div className="flex items-center gap-1.5 flex-shrink-0">{actions}</div>}
+          {actions && <div className="flex items-center gap-1.5 shrink-0">{actions}</div>}
         </div>
         {accessory && <div className="px-4 pb-2.5">{accessory}</div>}
       </header>
-      <div className={cn('flex-1 min-h-0 order-3', !bleed && 'px-[var(--page-x)] py-5', hero && 'pt-8', className)}
+      <div className={cn('flex-1 min-h-0 order-3', !bleed && 'px-(--page-x) py-5', hero && 'pt-8', className)}
         style={hero ? { ['--page-x' as string]: 'var(--shelf-x)' } : undefined}>
         {narrow && !bleed ? <div className="max-w-[880px] mx-auto">{children}</div> : children}
       </div>
@@ -139,13 +139,13 @@ function PhonePage({ title, actions, accessory, back, bleed, largeTitle = true, 
             barSolid ? 'edge-bar' : 'scheme-dark bg-transparent')}
           style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
         >
-          {barOverride ? <div className="flex items-center gap-2 h-[var(--navbar-h)] safe-x" style={{ ['--gutter' as string]: '12px' }}>{barOverride}</div> : (
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center h-[var(--navbar-h)] safe-x" style={{ ['--gutter' as string]: '8px' }}>
+          {barOverride ? <div className="flex items-center gap-2 h-(--navbar-h) safe-x" style={{ ['--gutter' as string]: '12px' }}>{barOverride}</div> : (
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center h-(--navbar-h) safe-x" style={{ ['--gutter' as string]: '8px' }}>
             <div className="justify-self-start min-w-0">
               {parent ? (
                 <Link to={parent.to} aria-label={`Retour : ${parent.label}`}
                   className={cn('flex items-center h-11 ml-1 pl-1.5 pr-4 max-w-[40vw] rounded-pill text-label text-[17px]', barSolid ? 'glass-bar' : 'glass-over-art')}>
-                  <ChevronLeft size={26} strokeWidth={2.25} className="flex-shrink-0" aria-hidden="true" />
+                  <ChevronLeft size={26} strokeWidth={2.25} className="shrink-0" aria-hidden="true" />
                   <span className="truncate">{parent.label}</span>
                 </Link>
               ) : leading && <div className={cn('ml-1 rounded-pill', barSolid ? 'glass-bar' : 'glass-over-art')}>{leading}</div>}
@@ -179,14 +179,14 @@ function PhonePage({ title, actions, accessory, back, bleed, largeTitle = true, 
         className={cn('sticky top-0 z-30 transition-[background-color,box-shadow] duration-fast', compact ? 'edge-bar' : 'bg-bg')}
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
-        {barOverride ? <div className="flex items-center gap-2 h-[var(--navbar-h)] safe-x" style={{ ['--gutter' as string]: '12px' }}>{barOverride}</div> : (
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center h-[var(--navbar-h)] safe-x" style={{ ['--gutter' as string]: '8px' }}>
+        {barOverride ? <div className="flex items-center gap-2 h-(--navbar-h) safe-x" style={{ ['--gutter' as string]: '12px' }}>{barOverride}</div> : (
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center h-(--navbar-h) safe-x" style={{ ['--gutter' as string]: '8px' }}>
           <div className="justify-self-start min-w-0">
             {parent ? (
               // iOS 26: the back button is a Liquid Glass capsule with the parent's name (like the player's « Retour »)
               <Link to={parent.to} aria-label={`Retour : ${parent.label}`}
                 className="flex items-center h-11 ml-1 pl-1.5 pr-4 max-w-[40vw] rounded-pill text-label text-[17px] glass-bar">
-                <ChevronLeft size={26} strokeWidth={2.25} className="flex-shrink-0" aria-hidden="true" />
+                <ChevronLeft size={26} strokeWidth={2.25} className="shrink-0" aria-hidden="true" />
                 <span className="truncate">{parent.label}</span>
               </Link>
             ) : leading && <div className="ml-1 rounded-pill glass-bar">{leading}</div>}

@@ -294,9 +294,9 @@ export default function TerminalPage() {
   )
 
   const surface = (
-    <div className={cn('flex flex-col min-h-0', fullscreen ? 'fixed inset-0 z-[60]' : 'flex-1')} style={{ background: 'var(--term-bg)' }}>
+    <div className={cn('flex flex-col min-h-0', fullscreen ? 'fixed inset-0 z-60' : 'flex-1')} style={{ background: 'var(--term-bg)' }}>
       {fullscreen && (
-        <div className="flex items-center justify-between gap-2 px-3 material-bar hairline-b flex-shrink-0" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', minHeight: 'calc(44px + env(safe-area-inset-top, 0px))' }}>
+        <div className="flex items-center justify-between gap-2 px-3 material-bar hairline-b shrink-0" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', minHeight: 'calc(44px + env(safe-area-inset-top, 0px))' }}>
           <span className="text-subhead text-label2 font-mono truncate" data-testid="terminal-title">{where}</span>
           <Button variant="plain" onClick={toggleFullscreen}>Terminé</Button>
         </div>
@@ -308,14 +308,14 @@ export default function TerminalPage() {
             <div className="glass glass-float pointer-events-auto flex items-center max-w-full min-w-0 rounded-pill p-1" data-testid="terminal-link">
               <a href={link} target="_blank" rel="noopener noreferrer"
                 className={cn('flex items-center gap-2 min-w-0 min-h-hit pl-3 pr-2 rounded-pill font-medium text-accent-text pressable', phone ? 'text-subhead' : 'text-body')}>
-                <Link2 size={18} strokeWidth={1.75} className="flex-shrink-0" aria-hidden="true" />
+                <Link2 size={18} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
                 <span className="truncate">Ouvrir {new URL(link).host}</span>
               </a>
-              <button type="button" className="min-w-hit min-h-hit grid place-items-center rounded-full text-label2 pressable flex-shrink-0" aria-label="Copier le lien"
+              <button type="button" className="min-w-hit min-h-hit grid place-items-center rounded-full text-label2 pressable shrink-0" aria-label="Copier le lien"
                 onClick={async () => { if (await copyText(link)) toast.success('Lien copié') }}>
                 <Copy size={17} strokeWidth={1.75} />
               </button>
-              <button type="button" className="min-w-hit min-h-hit grid place-items-center rounded-full text-label2 pressable flex-shrink-0" aria-label="Masquer"
+              <button type="button" className="min-w-hit min-h-hit grid place-items-center rounded-full text-label2 pressable shrink-0" aria-label="Masquer"
                 onClick={() => setHidden(link)}>
                 <X size={17} strokeWidth={1.75} />
               </button>
@@ -335,12 +335,12 @@ export default function TerminalPage() {
       </div>
       {/* Keys missing from touch keyboards (keyboard accessory bar) */}
       {coarse && (
-        <div className="flex gap-1.5 px-2 py-1.5 overflow-x-auto scrollbar-none material-bar hairline-t flex-shrink-0" style={{ paddingBottom: fullscreen ? 'max(6px, env(safe-area-inset-bottom, 0px))' : 6 }}>
+        <div className="flex gap-1.5 px-2 py-1.5 overflow-x-auto scrollbar-none material-bar hairline-t shrink-0" style={{ paddingBottom: fullscreen ? 'max(6px, env(safe-area-inset-bottom, 0px))' : 6 }}>
           {MOBILE_KEYS.map((k) => (
             <button
               key={k.label}
               type="button"
-              className="px-3 min-w-[44px] h-[38px] rounded-[6px] text-[15px] font-mono text-label flex-shrink-0 active:opacity-60"
+              className="px-3 min-w-[44px] h-[38px] rounded-[6px] text-[15px] font-mono text-label shrink-0 active:opacity-60"
               style={{ background: 'var(--seg-on)', boxShadow: '0 1px 0 rgba(0,0,0,.25)' }}
               // Never opens the soft keyboard (owner's request); if it is already open, it stays
               // open (the button does not take the focus from the terminal)

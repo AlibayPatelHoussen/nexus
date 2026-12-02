@@ -196,13 +196,13 @@ export default function ChaptersSection({ media, chapters, reading, onRead, onMa
                 aria-pressed={selecting ? on : undefined}
                 {...menu.bind(itemsFor(c, name), name)}>
                 {selecting && (
-                  <span className={cn('w-[22px] h-[22px] rounded-full grid place-items-center flex-shrink-0', on ? 'bg-accent text-white' : 'border-[1.5px] border-label3')} aria-hidden="true">
+                  <span className={cn('w-[22px] h-[22px] rounded-full grid place-items-center shrink-0', on ? 'bg-accent text-white' : 'border-[1.5px] border-label3')} aria-hidden="true">
                     {on && <Check size={14} strokeWidth={3} />}
                   </span>
                 )}
                 <span className={cn('flex-1 min-w-0 truncate py-[7px] max-md:py-[11px]', read ? 'text-label2' : 'text-label')}>{name}</span>
                 {read ? (
-                  <span className="flex items-center gap-1 text-label2 flex-shrink-0" aria-label="Lu">
+                  <span className="flex items-center gap-1 text-label2 shrink-0" aria-label="Lu">
                     <Check size={phone ? 16 : 14} strokeWidth={2.25} aria-hidden="true" />Lu
                   </span>
                 ) : detail ? (
@@ -323,7 +323,7 @@ function OfflineGroup({ offline, onSwitch, phone }: { offline: ReturnType<typeof
  * the grey arrow, kept by the switch (tap: keeps it after reading too); a ring while it downloads.
  */
 function OfflineButton({ name, state, onKeep, onRelease }: { name: string; state: MarkState; onKeep: () => void; onRelease: () => void }) {
-  const btn = 'w-11 h-11 mr-1 flex-shrink-0 grid place-items-center rounded-full hoverable pressable'
+  const btn = 'w-11 h-11 mr-1 shrink-0 grid place-items-center rounded-full hoverable pressable'
   if (!state) {
     return (
       <button type="button" className={cn(btn, 'text-accent-text')} onClick={onKeep} aria-label={`Garder « ${name} » hors ligne`} title="Garder hors ligne">

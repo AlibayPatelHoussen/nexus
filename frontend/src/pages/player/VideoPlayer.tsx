@@ -727,7 +727,7 @@ export default function VideoPlayer({
     )
   }
   const actions = (glass: 'media' | 'bar') => (
-    <div className={`flex items-center rounded-pill p-0.5 flex-shrink-0 ${glass === 'media' ? 'glass-media' : 'glass-clear text-white'}`}>
+    <div className={`flex items-center rounded-pill p-0.5 shrink-0 ${glass === 'media' ? 'glass-media' : 'glass-clear text-white'}`}>
       <button type="button" className={glass === 'media' ? iconBtn : iconBtnBar} onClick={openCast} aria-label={HAS_AIRPLAY ? 'AirPlay' : 'Diffuser sur un écran'} title={HAS_AIRPLAY ? 'AirPlay' : 'Diffuser'}>
         <CastIcon size={glass === 'media' ? 20 : 19} strokeWidth={1.75} />
       </button>
@@ -838,7 +838,7 @@ export default function VideoPlayer({
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {fullscreen && !locked && (
-            <button type="button" className="w-11 h-11 grid place-items-center rounded-full glass-media flex-shrink-0 active:scale-95 transition-transform" onClick={toggleFullscreen} aria-label="Quitter le plein écran">
+            <button type="button" className="w-11 h-11 grid place-items-center rounded-full glass-media shrink-0 active:scale-95 transition-transform" onClick={toggleFullscreen} aria-label="Quitter le plein écran">
               <X size={20} strokeWidth={2} />
             </button>
           )}

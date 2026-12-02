@@ -23,10 +23,10 @@ export function showError(title: string, message: string) {
       className="flex items-start gap-3 p-3 pr-2.5 rounded-[22px] glass-strong w-[min(92vw,380px)] text-body"
       style={{ opacity: t.visible ? 1 : 0, transition: 'opacity 200ms var(--ease-out)' }}
     >
-      <XCircle size={18} strokeWidth={1.75} className="flex-shrink-0 mt-px text-danger" aria-hidden="true" />
+      <XCircle size={18} strokeWidth={1.75} className="shrink-0 mt-px text-danger" aria-hidden="true" />
       <div className="flex-1 min-w-0">
         <p className="font-semibold text-label">{title}</p>
-        <p className="text-label2 mt-0.5 break-words">{text}</p>
+        <p className="text-label2 mt-0.5 wrap-break-word">{text}</p>
         {command && (
           <>
             <p className="text-caption text-label2 mt-2.5 mb-1">À lancer sur le serveur :</p>

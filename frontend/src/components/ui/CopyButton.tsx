@@ -15,7 +15,7 @@ export default function CopyButton({ command }: { command: string }) {
     setDone(true); setTimeout(() => setDone(false), 2000)
   }
   return (
-    <button type="button" className="inline-flex items-center gap-1 px-2 min-h-[24px] rounded-[6px] bg-fill text-subhead text-label hoverable flex-shrink-0" onClick={copy}>
+    <button type="button" className="inline-flex items-center gap-1 px-2 min-h-[24px] rounded-[6px] bg-fill text-subhead text-label hoverable shrink-0" onClick={copy}>
       {done ? <><Check size={12} strokeWidth={1.75} /> Copié</> : <><Copy size={12} strokeWidth={1.75} /> Copier</>}
     </button>
   )

@@ -615,12 +615,12 @@ export default function IptvPlayerPage() {
 
       {/* Top: back, channel identity, live badge, favourite */}
       <div className="absolute inset-x-0 top-0 flex items-center gap-3 px-3 sm:px-5" style={{ paddingTop: 'max(12px, env(safe-area-inset-top, 0px))', ...fade(show) }}>
-        <button type="button" className="h-11 min-w-11 px-2.5 sm:pl-2 sm:pr-4 rounded-pill glass-media flex items-center justify-center gap-1 text-[15px] font-semibold flex-shrink-0" onClick={() => navigate(-1)} aria-label="Retour">
+        <button type="button" className="h-11 min-w-11 px-2.5 sm:pl-2 sm:pr-4 rounded-pill glass-media flex items-center justify-center gap-1 text-[15px] font-semibold shrink-0" onClick={() => navigate(-1)} aria-label="Retour">
           <ChevronLeft size={22} aria-hidden="true" /> <span className="hidden sm:inline">Retour</span>
         </button>
         {channel && (
           <div className="flex items-center gap-3 min-w-0 flex-1">
-            <ChannelLogo channel={channel} className="w-14 h-9 rounded-[10px] flex-shrink-0 hidden sm:grid" />
+            <ChannelLogo channel={channel} className="w-14 h-9 rounded-[10px] shrink-0 hidden sm:grid" />
             <div className="min-w-0">
               <p className="text-[17px] font-semibold truncate" style={{ textShadow: '0 1px 6px rgba(0,0,0,.6)' }}>{channel.name}</p>
               <p className="text-[12px] text-white/75 truncate">
@@ -630,7 +630,7 @@ export default function IptvPlayerPage() {
           </div>
         )}
         {/* Three quick taps: the playback details (what the browser really plays), to report a problem */}
-        <span className="flex items-center gap-1.5 h-7 px-2.5 rounded-pill bg-danger text-[11px] font-bold tracking-wide flex-shrink-0"
+        <span className="flex items-center gap-1.5 h-7 px-2.5 rounded-pill bg-danger text-[11px] font-bold tracking-wide shrink-0"
           onClick={() => {
             const now = Date.now()
             taps.current = [...taps.current.filter((t) => now - t < 1200), now]
@@ -639,7 +639,7 @@ export default function IptvPlayerPage() {
           <span className="w-1.5 h-1.5 rounded-full bg-white" aria-hidden="true" /> EN DIRECT
         </span>
         {channel && (
-          <button type="button" className={cn(btn, 'glass-media flex-shrink-0')} onClick={() => fav.mutate(channel as IptvChannel)}
+          <button type="button" className={cn(btn, 'glass-media shrink-0')} onClick={() => fav.mutate(channel as IptvChannel)}
             aria-label={channel.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris'} aria-pressed={channel.favorite}>
             <Heart size={19} className={channel.favorite ? 'fill-white' : ''} />
           </button>

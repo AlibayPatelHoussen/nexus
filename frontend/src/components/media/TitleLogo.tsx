@@ -18,7 +18,7 @@ export default function TitleLogo({ title, logo, className, logoClassName }: {
         alt={title}
         draggable={false}
         onError={() => setFailed(true)}
-        className={cn('object-contain [filter:drop-shadow(0_2px_14px_rgba(0,0,0,0.35))]', logoClassName)}
+        className={cn('object-contain filter-[drop-shadow(0_2px_14px_rgba(0,0,0,0.35))]', logoClassName)}
       />
     )
   }

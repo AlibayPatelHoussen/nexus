@@ -60,7 +60,7 @@ export default function FilmsSiteRows() {
           <input
             id="films-site" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus
             value={link} onChange={(e) => { setLink(e.target.value); setError(null) }} placeholder={site.url} maxLength={500}
-            className="w-full min-w-0 bg-transparent outline-none text-label placeholder:text-label3 py-2"
+            className="w-full min-w-0 bg-transparent outline-hidden text-label placeholder:text-label3 py-2"
             aria-invalid={!!error || undefined} aria-describedby={error ? 'films-site-error' : undefined}
           />
           {error && <p id="films-site-error" role="alert" className="text-subhead text-danger-text">{error}</p>}

@@ -136,7 +136,7 @@ export default function SearchView({ socket }: { socket: Socket | null }) {
     <div className="-mx-4 px-4 flex gap-2 overflow-x-auto scrollbar-none" role="radiogroup" aria-label="Type">
       {FILTERS.map((f) => (
         <button key={f.value} type="button" role="radio" aria-checked={filter === f.value} onClick={() => setFilter(f.value)}
-          className={cn('h-8 px-3.5 rounded-full text-subhead font-medium whitespace-nowrap flex-shrink-0',
+          className={cn('h-8 px-3.5 rounded-full text-subhead font-medium whitespace-nowrap shrink-0',
             filter === f.value ? 'bg-label text-bg' : 'bg-fill text-label')}>
           {f.label}{counts[f.value] ? <span className="ml-1 opacity-60 tabular">{counts[f.value]}</span> : null}
         </button>
@@ -159,7 +159,7 @@ export default function SearchView({ socket }: { socket: Socket | null }) {
   } else if (shown.length === 0 && pending.length) {
     body = phone
       ? <div className="flex flex-col gap-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[108px] rounded-[12px]" />)}</div>
-      : <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="aspect-[2/3] rounded-[8px]" />)}</div>
+      : <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="aspect-2/3 rounded-[8px]" />)}</div>
   } else if (shown.length === 0) {
     body = <EmptyState icon={<Search strokeWidth={1.25} />} title="Aucun résultat"
       message={filter === 'all' ? 'Essaie un autre titre ou une autre orthographe.' : 'Rien dans ce type. Choisis « Tout » pour voir les autres résultats.'} />
@@ -242,7 +242,7 @@ function VideoCard({ r, onOpen }: { r: SearchResult; onOpen: () => void }) {
     <button type="button" onClick={onOpen} className="group flex flex-col self-start text-left min-w-0 press-soft rounded-[10px]" aria-label={r.title}>
       <Artwork src={r.thumbnail_url ?? r.poster_url} alt="" ratio="16 / 9" type="youtube" title={r.title} cover
         className="w-full rounded-[8px] transition-transform duration ease-out lg:group-hover:scale-[1.02]">
-        {r.duration ? <span className="absolute right-1.5 bottom-1.5 px-1.5 py-[1px] rounded-[4px] text-[11px] font-semibold text-white tabular" style={{ background: 'rgba(0,0,0,.75)' }}>{formatDuration(r.duration)}</span> : null}
+        {r.duration ? <span className="absolute right-1.5 bottom-1.5 px-1.5 py-px rounded-[4px] text-[11px] font-semibold text-white tabular" style={{ background: 'rgba(0,0,0,.75)' }}>{formatDuration(r.duration)}</span> : null}
       </Artwork>
       <span className="block mt-2 text-subhead font-medium text-label line-clamp-2">{r.title}</span>
       <span className="flex items-center gap-1.5 mt-0.5 text-caption text-label2 min-w-0"><KindBadge kind="youtube" /><span className="truncate">{r.channel}</span></span>
@@ -256,7 +256,7 @@ function ResultRow({ r, onOpen }: { r: SearchResult; onOpen: () => void }) {
     <button type="button" role="listitem" onClick={onOpen}
       className="nx-row nx-row-inset relative w-full flex items-center gap-3 px-4 py-2.5 text-left pressable">
       <Artwork src={video ? r.thumbnail_url ?? r.poster_url : r.poster_url} alt="" ratio={video ? '16 / 9' : '2 / 3'} type={r.kind} cover={video}
-        className={cn('flex-shrink-0 rounded-[6px]', video ? 'w-[128px]' : 'w-[60px]')}>
+        className={cn('shrink-0 rounded-[6px]', video ? 'w-[128px]' : 'w-[60px]')}>
         {video && r.duration ? <span className="absolute right-1 bottom-1 px-1 rounded-[3px] text-[10px] font-semibold text-white tabular" style={{ background: 'rgba(0,0,0,.75)' }}>{formatDuration(r.duration)}</span> : null}
       </Artwork>
       <span className="flex-1 min-w-0">

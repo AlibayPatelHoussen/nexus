@@ -30,17 +30,17 @@ export default function Toggle({ checked, onChange, label, disabled, id }: Toggl
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn('group relative flex-shrink-0 rounded-pill transition-colors duration ease-out disabled:opacity-40 no-press')}
+      className={cn('group relative shrink-0 rounded-pill transition-colors duration ease-out disabled:opacity-40 no-press')}
       style={{ width: w, height: h, background: checked ? 'var(--green)' : 'var(--fill)' }}
     >
       <span
         className={cn(
           'absolute top-[2px] left-[2px] rounded-pill bg-white',
           'transition-[transform,background-color,box-shadow,scale] duration-slow',
-          '[transform:translateX(var(--x))] [transition-timing-function:var(--ease-spring)]',
+          'transform-[translateX(var(--x))] ease-(--ease-spring)',
           // Pressed: clear glass, larger, overflowing the track
-          'group-enabled:group-active:scale-x-[1.5] group-enabled:group-active:scale-y-[1.58] group-enabled:group-active:bg-white/10',
-          'group-enabled:group-active:shadow-[0_0_0_0.5px_#ccc,inset_0_1px_0_rgba(255,255,255,0.7),0_4px_10px_rgba(0,0,0,0.18)]',
+          'group-active:group-enabled:scale-x-[1.5] group-active:group-enabled:scale-y-[1.58] group-active:group-enabled:bg-white/10',
+          'group-active:group-enabled:shadow-[0_0_0_0.5px_#ccc,inset_0_1px_0_rgba(255,255,255,0.7),0_4px_10px_rgba(0,0,0,0.18)]',
         )}
         style={{
           width: kw, height: kh, boxShadow: 'var(--shadow-thumb)',

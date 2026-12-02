@@ -199,7 +199,7 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
       <select
         value={genre}
         onChange={(e) => { setGenre(e.target.value); setPage(1) }}
-        className="appearance-none h-7 pl-2.5 pr-7 rounded-[7px] bg-fill text-body text-label outline-none hoverable"
+        className="appearance-none h-7 pl-2.5 pr-7 rounded-[7px] bg-fill text-body text-label outline-hidden hoverable"
         aria-label="Genre"
       >
         <option value="">Tous les genres</option>
@@ -210,7 +210,7 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
   )
   const yearField = yearFilter && (
     <input
-      className="h-7 w-[84px] px-2.5 rounded-[7px] bg-fill text-body text-label placeholder:text-label2 outline-none tabular"
+      className="h-7 w-[84px] px-2.5 rounded-[7px] bg-fill text-body text-label placeholder:text-label2 outline-hidden tabular"
       type="number" inputMode="numeric" placeholder="Année" min="1900" max="2100"
       value={year} onChange={(e) => { setYear(e.target.value); setPage(1) }} aria-label="Année"
     />
@@ -297,7 +297,7 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
           {filtered ? `${filtered.total} résultat${filtered.total > 1 ? 's' : ''}` : 'Recherche…'}
         </p>
         {loadFiltered ? (
-          <div className={MEDIA_GRID}>{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-[2/3] rounded-[8px]" />)}</div>
+          <div className={MEDIA_GRID}>{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-2/3 rounded-[8px]" />)}</div>
         ) : filtered && filtered.items.length > 0 ? (
           <>
             {view === 'list' ? <MediaList items={filtered.items} /> : (
@@ -354,7 +354,7 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
     >
       {tmdbStatus && !tmdbStatus.tmdb && (
         <div className="flex items-start gap-2.5 mb-6 px-4 py-3 rounded-group bg-surface text-subhead" role="note">
-          <AlertTriangle size={16} strokeWidth={1.75} className="text-warn flex-shrink-0 mt-px" aria-hidden="true" />
+          <AlertTriangle size={16} strokeWidth={1.75} className="text-warn shrink-0 mt-px" aria-hidden="true" />
           <p className="text-label2">
             Les affiches et les synopsis ne peuvent pas être récupérés : la clé TMDB manque sur le serveur.
             Ajoute <span className="font-mono">TMDB_API_KEY</span> dans <span className="font-mono">backend/.env</span>, puis relance une analyse.
@@ -373,7 +373,7 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
           {yearFilter && (
             <Group header="Année">
               <div className="nx-row relative flex items-center px-4 min-h-row" role="listitem">
-                <input className="flex-1 bg-transparent outline-none text-[17px] text-label placeholder:text-label3 tabular" type="number" inputMode="numeric" placeholder="Toutes les années"
+                <input className="flex-1 bg-transparent outline-hidden text-[17px] text-label placeholder:text-label3 tabular" type="number" inputMode="numeric" placeholder="Toutes les années"
                   value={year} onChange={(e) => { setYear(e.target.value); setPage(1) }} aria-label="Année" />
               </div>
             </Group>

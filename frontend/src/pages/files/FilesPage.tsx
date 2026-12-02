@@ -38,7 +38,7 @@ const VIDEO_EXTS = ['.mp4', '.mkv', '.avi', '.mov', '.webm']
 /** Folders in the accent colour (like Finder), files in grey whatever their type. */
 function FileIcon({ entry, size = 16 }: { entry: FileEntry; size?: number }) {
   if (entry.type === 'directory') {
-    return <Folder size={size} strokeWidth={1.5} className="text-accent flex-shrink-0" fill="var(--accent-soft)" aria-hidden="true" />
+    return <Folder size={size} strokeWidth={1.5} className="text-accent shrink-0" fill="var(--accent-soft)" aria-hidden="true" />
   }
   const ext = (entry.extension || '').replace('.', '')
   const Icon = ['mp4', 'mkv', 'avi', 'mov', 'webm'].includes(ext) ? FileVideo
@@ -46,7 +46,7 @@ function FileIcon({ entry, size = 16 }: { entry: FileEntry; size?: number }) {
     : ['ts', 'tsx', 'js', 'jsx', 'py', 'sh', 'json', 'yaml', 'yml', 'conf', 'service', 'env', 'toml', 'ini', 'cfg'].includes(ext) ? FileCode2
     : ['zip', 'tar', 'gz', 'rar', '7z', 'cbz'].includes(ext) ? FileArchive
     : FileText
-  return <Icon size={size} strokeWidth={1.5} className="text-label2 flex-shrink-0" aria-hidden="true" />
+  return <Icon size={size} strokeWidth={1.5} className="text-label2 shrink-0" aria-hidden="true" />
 }
 
 const parentOf = (p: string) => p.split('/').slice(0, -1).join('/') || '/'
@@ -264,7 +264,7 @@ export default function FilesPage() {
               aria-pressed={selecting ? on : undefined}
             >
               {selecting && (
-                <span className={cn('w-[22px] h-[22px] rounded-full grid place-items-center flex-shrink-0', on ? 'bg-accent text-white' : 'border-[1.5px] border-label3')} aria-hidden="true">
+                <span className={cn('w-[22px] h-[22px] rounded-full grid place-items-center shrink-0', on ? 'bg-accent text-white' : 'border-[1.5px] border-label3')} aria-hidden="true">
                   {on && <span className="text-[13px] font-bold">✓</span>}
                 </span>
               )}
@@ -273,7 +273,7 @@ export default function FilesPage() {
                 <span className="block text-[17px] text-label truncate">{entry.name}</span>
                 <span className="block text-[13px] text-label2 truncate tabular">{formatDate(entry.modified)}{entry.size != null ? ` · ${formatBytes(entry.size)}` : ''}</span>
               </span>
-              {entry.type === 'directory' && !selecting && <ChevronRight size={16} strokeWidth={2} className="text-label3 flex-shrink-0" aria-hidden="true" />}
+              {entry.type === 'directory' && !selecting && <ChevronRight size={16} strokeWidth={2} className="text-label3 shrink-0" aria-hidden="true" />}
             </button>
           )
         })}
@@ -289,7 +289,7 @@ export default function FilesPage() {
               key={entry.path}
               type="button"
               role="listitem"
-              className="flex flex-col items-center gap-1.5 p-2 rounded-[8px] text-center outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="flex flex-col items-center gap-1.5 p-2 rounded-[8px] text-center outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
               onClick={(e) => select(entry, e)}
               onDoubleClick={() => open(entry)}
               {...menu.bind(itemsFor(entry), entry.name)}
@@ -325,7 +325,7 @@ export default function FilesPage() {
                   key={entry.path}
                   aria-selected={on}
                   tabIndex={0}
-                  className={cn('h-[30px] outline-none', on ? 'bg-accent text-white' : n % 2 ? 'bg-fill2' : '', 'focus-visible:shadow-[inset_0_0_0_2px_var(--accent)]')}
+                  className={cn('h-[30px] outline-hidden', on ? 'bg-accent text-white' : n % 2 ? 'bg-fill2' : '', 'focus-visible:shadow-[inset_0_0_0_2px_var(--accent)]')}
                   onClick={(e) => select(entry, e)}
                   onDoubleClick={() => open(entry)}
                   onKeyDown={(e) => { if (e.key === 'Enter') open(entry) }}
@@ -333,7 +333,7 @@ export default function FilesPage() {
                 >
                   <td className="pl-4 pr-2">
                     <span className="flex items-center gap-2 min-w-0">
-                      {on && entry.type === 'directory' ? <Folder size={16} strokeWidth={1.5} className="text-white flex-shrink-0" aria-hidden="true" /> : <FileIcon entry={entry} />}
+                      {on && entry.type === 'directory' ? <Folder size={16} strokeWidth={1.5} className="text-white shrink-0" aria-hidden="true" /> : <FileIcon entry={entry} />}
                       <span className="truncate">{entry.name}</span>
                     </span>
                   </td>
@@ -384,7 +384,7 @@ export default function FilesPage() {
           <div className="flex items-center justify-between gap-4 px-1 text-caption text-label2">
             <nav aria-label="Chemin" className="flex items-center gap-0.5 min-w-0 overflow-x-auto scrollbar-none">
               {breadcrumbs.map((c, i) => (
-                <span key={c.path} className="flex items-center gap-0.5 flex-shrink-0">
+                <span key={c.path} className="flex items-center gap-0.5 shrink-0">
                   {i > 0 && <ChevronRight size={11} strokeWidth={2} aria-hidden="true" />}
                   <Link to={`/files?path=${encodeURIComponent(c.path)}`} className={cn('flex items-center gap-1 px-1 rounded-[4px] hover:bg-fill', i === breadcrumbs.length - 1 && 'text-label')}>
                     <Folder size={11} strokeWidth={1.75} className="text-accent" aria-hidden="true" />
@@ -393,7 +393,7 @@ export default function FilesPage() {
                 </span>
               ))}
             </nav>
-            <span className="flex-shrink-0 tabular" aria-live="polite">{status}</span>
+            <span className="shrink-0 tabular" aria-live="polite">{status}</span>
           </div>
         )}
         {phone && !isLoading && <p className="text-center text-subhead text-label2 tabular">{status}</p>}
@@ -521,7 +521,7 @@ function Editor({ entry, onClose }: { entry: FileEntry; onClose: () => void }) {
     >
       {loading ? <div className="grid place-items-center h-full min-h-[200px]"><Spinner /></div> : (
         <textarea
-          className="w-full h-full min-h-[50vh] p-3 rounded-[8px] resize-none outline-none font-mono text-[13px] leading-relaxed text-label bg-surface2"
+          className="w-full h-full min-h-[50vh] p-3 rounded-[8px] resize-none outline-hidden font-mono text-[13px] leading-relaxed text-label bg-surface2"
           style={{ boxShadow: 'inset 0 0 0 .5px var(--separator)' }}
           value={content}
           onChange={(e) => setContent(e.target.value)}

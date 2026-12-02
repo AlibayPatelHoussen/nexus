@@ -23,11 +23,11 @@ export default function DownloadToasts() {
           className="flex items-start gap-3 p-3 pr-2.5 rounded-[22px] glass-strong w-[min(92vw,380px)] text-body"
           style={{ opacity: t.visible ? 1 : 0, transition: 'opacity 200ms var(--ease-out)' }}>
           {e.ok
-            ? <CheckCircle2 size={18} strokeWidth={1.75} className="flex-shrink-0 mt-px text-ok-text" aria-hidden="true" />
-            : <XCircle size={18} strokeWidth={1.75} className="flex-shrink-0 mt-px text-danger" aria-hidden="true" />}
+            ? <CheckCircle2 size={18} strokeWidth={1.75} className="shrink-0 mt-px text-ok-text" aria-hidden="true" />
+            : <XCircle size={18} strokeWidth={1.75} className="shrink-0 mt-px text-danger" aria-hidden="true" />}
           <button type="button" className="flex-1 min-w-0 text-left" onClick={() => { toast.dismiss(t.id); navigate(e.url) }}>
             <span className="block font-semibold text-label">{e.title}</span>
-            <span className="block text-label2 mt-0.5 break-words">{e.body}</span>
+            <span className="block text-label2 mt-0.5 wrap-break-word">{e.body}</span>
           </button>
           <button className="p-1 -m-0.5 rounded-[6px] text-label2 hoverable" onClick={() => toast.dismiss(t.id)} aria-label="Fermer">
             <X size={14} strokeWidth={1.75} />

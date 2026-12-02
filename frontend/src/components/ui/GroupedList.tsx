@@ -72,13 +72,13 @@ export function ListRow({
   const interactive = !!(to || onClick)
   const content = (
     <>
-      {status && <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: DOT[status] }} aria-hidden="true" />}
+      {status && <span className="w-2 h-2 rounded-full shrink-0" style={{ background: DOT[status] }} aria-hidden="true" />}
       {icon && (
         iconTone === 'none'
-          ? <span className="flex-shrink-0 text-accent flex [&_svg]:w-[18px] [&_svg]:h-[18px]" aria-hidden="true">{icon}</span>
+          ? <span className="shrink-0 text-accent flex [&_svg]:w-[18px] [&_svg]:h-[18px]" aria-hidden="true">{icon}</span>
           : (
             <span
-              className="flex-shrink-0 w-[26px] h-[26px] max-md:w-[29px] max-md:h-[29px] rounded-[6px] max-md:rounded-[7px] grid place-items-center text-white [&_svg]:w-[15px] [&_svg]:h-[15px] max-md:[&_svg]:w-[17px] max-md:[&_svg]:h-[17px]"
+              className="shrink-0 w-[26px] h-[26px] max-md:w-[29px] max-md:h-[29px] rounded-[6px] max-md:rounded-[7px] grid place-items-center text-white [&_svg]:w-[15px] [&_svg]:h-[15px] max-md:[&_svg]:w-[17px] max-md:[&_svg]:h-[17px]"
               style={{ background: TONE[iconTone] }}
               aria-hidden="true"
             >
@@ -93,7 +93,7 @@ export function ListRow({
       {detail != null && detail !== '' && <span className="text-label2 tabular truncate max-w-[45%] text-right">{detail}</span>}
       {children}
       {accessory === 'chevron'
-        ? <ChevronRight className="flex-shrink-0 text-label3 -mr-1" size={16} strokeWidth={2} aria-hidden="true" />
+        ? <ChevronRight className="shrink-0 text-label3 -mr-1" size={16} strokeWidth={2} aria-hidden="true" />
         : accessory}
     </>
   )

@@ -1,7 +1,7 @@
 import { clsx, type ClassValue } from 'clsx'
 import { extendTailwindMerge } from 'tailwind-merge'
 
-// Our type scale (tailwind.config fontSize) must be known as font sizes,
+// Our type scale (the @theme of index.css) must be known as font sizes,
 // otherwise `text-body` is taken for a colour and drops `text-label`.
 const twMerge = extendTailwindMerge({
   extend: {

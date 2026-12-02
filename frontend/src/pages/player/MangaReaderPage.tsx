@@ -354,7 +354,7 @@ export default function MangaReaderPage() {
   return (
     <div
       ref={containerRef}
-      className={`${fullscreen ? 'fixed inset-0 z-50 overflow-y-auto' : 'min-h-[100dvh]'} flex flex-col select-none bg-black`}
+      className={`${fullscreen ? 'fixed inset-0 z-50 overflow-y-auto' : 'min-h-dvh'} flex flex-col select-none bg-black`}
       onMouseMove={handleMouseMove}
       onPointerDown={(e) => { lastPointer.current = e.pointerType }}
       onPointerDownCapture={(e) => taps.current.down(e)}
@@ -375,11 +375,11 @@ export default function MangaReaderPage() {
         onClick={(e) => e.stopPropagation()}
       >
         <button type="button" className="flex items-center min-h-[44px] pr-2 text-[17px] md:text-body text-white/90 hover:text-white min-w-0" onClick={() => navigate(`/media/${id}`)} aria-label="Retour">
-          <ChevronLeft size={24} strokeWidth={2} className="flex-shrink-0" aria-hidden="true" />
+          <ChevronLeft size={24} strokeWidth={2} className="shrink-0" aria-hidden="true" />
           <span className="truncate max-w-[30vw] md:max-w-[240px]">{media?.title ?? 'Retour'}</span>
         </button>
         <span className="flex-1 min-w-0 text-center text-subhead text-white/70 truncate max-md:text-right max-md:pr-1">{current ? chapterLabel(current) : ''}</span>
-        <div className="flex items-center gap-1 flex-shrink-0 [&_[role=radiogroup]]:bg-white/10 [--seg-on:rgba(255,255,255,.28)] [&_[role=radio]]:text-white">
+        <div className="flex items-center gap-1 shrink-0 **:[[role=radiogroup]]:bg-white/10 [--seg-on:rgba(255,255,255,.28)] **:[[role=radio]]:text-white">
           {isDesktop && (
             <SegmentedControl
               label="Mode de lecture"
@@ -390,7 +390,7 @@ export default function MangaReaderPage() {
                 { value: 'page', label: 'Page', title: 'Page par page' },
                 { value: 'page-rtl', label: '← Manga', title: 'Page par page, de droite à gauche' },
               ]}
-              className="max-sm:[&_[role=radio]]:px-2"
+              className="max-sm:**:[[role=radio]]:px-2"
             />
           )}
           {isDesktop && (
@@ -411,17 +411,17 @@ export default function MangaReaderPage() {
 
       {/* Content */}
       {isLoading || (pdfUrl && !pdf.error && pdf.numPages === 0) ? (
-        <div className="flex-1 flex flex-col items-center justify-center gap-3 min-h-[100dvh] text-white/80" role="status">
+        <div className="flex-1 flex flex-col items-center justify-center gap-3 min-h-dvh text-white/80" role="status">
           <Spinner size={32} color="rgba(255,255,255,.85)" />
           {pdfUrl && <span className="text-[13px]">Ouverture du chapitre…</span>}
         </div>
       ) : pdfUrl && pdf.error ? (
-        <div className="flex-1 grid place-items-center min-h-[100dvh] text-white [--label:#f5f5f7] [--label-2:#98989d] [--label-3:#636366]">
+        <div className="flex-1 grid place-items-center min-h-dvh text-white [--label:#f5f5f7] [--label-2:#98989d] [--label-3:#636366]">
           <EmptyState tone="error" title="Ce PDF ne peut pas être affiché" message={`${pdf.error}. Tu peux le télécharger pour le lire ailleurs.`}
             action={pdfUrl === OFFLINE_PDF ? undefined : <a className="inline-flex items-center px-4 min-h-[32px] rounded-full bg-white text-black text-[13px] font-medium" href={pdfUrl} target="_blank" rel="noopener noreferrer">Ouvrir le PDF</a>} />
         </div>
       ) : pages.length === 0 ? (
-        <div className="flex-1 grid place-items-center min-h-[100dvh] text-white [--label:#f5f5f7] [--label-2:#98989d] [--label-3:#636366]">
+        <div className="flex-1 grid place-items-center min-h-dvh text-white [--label:#f5f5f7] [--label-2:#98989d] [--label-3:#636366]">
           <EmptyState title="Ce chapitre est vide" message="Aucune page n’a été trouvée. Lance une analyse depuis la page du manga." action={<Button onClick={() => navigate(`/media/${id}`)}>Retour à la fiche</Button>} />
         </div>
       ) : mode === 'vertical' ? (

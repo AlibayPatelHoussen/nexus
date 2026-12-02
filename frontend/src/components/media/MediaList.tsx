@@ -97,11 +97,11 @@ function Table({ items }: { items: MediaItem[] }) {
                 onDoubleClick={() => navigate(`/media/${i.id}`)}
                 onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/media/${i.id}`) }}
                 {...menu.bind(actions(i), i.title)}
-                className={cn('h-8 outline-none', sel ? 'bg-accent text-white' : n % 2 ? 'bg-fill2' : '', 'focus-visible:bg-accent-soft')}
+                className={cn('h-8 outline-hidden', sel ? 'bg-accent text-white' : n % 2 ? 'bg-fill2' : '', 'focus-visible:bg-accent-soft')}
               >
                 <td className="pl-4 pr-2 truncate">
                   <span className="flex items-center gap-2 min-w-0">
-                    <Artwork src={i.posterPath} alt="" type={i.type} className="w-4 rounded-[2px] flex-shrink-0" />
+                    <Artwork src={i.posterPath} alt="" type={i.type} className="w-4 rounded-[2px] shrink-0" />
                     <span className="truncate">{i.title}</span>
                   </span>
                 </td>

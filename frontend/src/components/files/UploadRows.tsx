@@ -23,7 +23,7 @@ export default function UploadRows({ jobs, onCancel }: { jobs: UploadJob[]; onCa
               </span>
               <span className="block mt-1 text-caption text-label2 tabular truncate" aria-live="polite">{text}</span>
             </span>
-            <button type="button" className="w-11 h-11 flex-shrink-0 grid place-items-center rounded-full text-label2 hoverable pressable"
+            <button type="button" className="w-11 h-11 shrink-0 grid place-items-center rounded-full text-label2 hoverable pressable"
               onClick={() => onCancel(job.id)} aria-label={`Annuler l’envoi de ${job.label}`} title="Annuler">
               <X size={17} strokeWidth={1.75} />
             </button>

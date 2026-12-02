@@ -28,7 +28,7 @@
 
 | Layer     | Tech |
 |-----------|------|
-| Frontend  | React 18, Vite, TypeScript, TailwindCSS, Zustand, React Query |
+| Frontend  | React 19, Vite, TypeScript, Tailwind CSS 4, Zustand, React Query |
 | Backend   | Node.js, Express, TypeScript, Socket.io |
 | Database  | PostgreSQL 16 |
 | Auth      | JWT + bcrypt |

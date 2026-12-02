@@ -46,7 +46,7 @@ export default function MyListPage() {
     >
       {isLoading ? (
         <div className={MEDIA_GRID}>
-          {Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="w-full aspect-[2/3] rounded-card" />)}
+          {Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="w-full aspect-2/3 rounded-card" />)}
         </div>
       ) : items.length === 0 ? (
         <EmptyState

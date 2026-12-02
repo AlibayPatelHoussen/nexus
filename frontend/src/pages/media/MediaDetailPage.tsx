@@ -311,13 +311,13 @@ export default function MediaDetailPage() {
           title={media.title}
           subtitle={media.year}
           loading="eager"
-          className={cn('flex-shrink-0 rounded-[6px] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.45)]', media.posterPath || !media.backdropPath
+          className={cn('shrink-0 rounded-[6px] shadow-[0_14px_34px_-10px_rgba(0,0,0,0.45)]', media.posterPath || !media.backdropPath
             ? 'w-[52vw] max-w-[220px] md:w-[200px] lg:w-[240px] md:max-w-none'
             : 'w-full max-w-[420px] md:w-[360px]')}
         />
         <div className={cn('min-w-0 flex-1 flex flex-col gap-2', phone && 'items-center w-full')}>
           <p className="text-subhead text-label2">{metaBits.join(' · ')}</p>
-          <h2 className="text-[28px] md:text-[34px] font-bold tracking-[-0.022em] leading-tight text-label break-words text-balance">{media.title}</h2>
+          <h2 className="text-[28px] md:text-[34px] font-bold tracking-[-0.022em] leading-tight text-label wrap-break-word text-balance">{media.title}</h2>
           {media.originalTitle && media.originalTitle !== media.title && <p className="text-subhead text-label2">{media.originalTitle}</p>}
           {r && (
             <p className="flex items-center gap-1 text-subhead text-label2 tabular">

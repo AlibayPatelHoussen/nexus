@@ -51,7 +51,7 @@ function VersionRow({ v, selected, best, onSelect, name }: { v: TorrentVersion; 
   return (
     <label className={cn('flex items-center gap-3 px-3 py-2 rounded-[8px] cursor-pointer', selected ? 'bg-accent-soft' : 'hover:bg-fill', dead && 'opacity-50')}
       title={v.release}>
-      <input type="radio" name={name} checked={selected} onChange={onSelect} className="accent-[var(--accent-fill)]" />
+      <input type="radio" name={name} checked={selected} onChange={onSelect} className="accent-(--accent-fill)" />
       <span className="flex-1 min-w-0">
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="text-body font-medium text-label tabular">{versionLabel(v)}</span>
@@ -191,7 +191,7 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
       <div className="flex flex-col gap-5">
         <div className="flex gap-4">
           <Artwork src={r.poster_url} alt="" ratio="2 / 3" type={r.kind} title={r.title} loading="eager"
-            className="flex-shrink-0 rounded-[8px] w-[96px] max-sm:w-[76px]" />
+            className="shrink-0 rounded-[8px] w-[96px] max-sm:w-[76px]" />
           <div className="min-w-0 flex flex-col gap-1.5">
             {phone && <h2 className="text-headline text-label">{r.title}</h2>}
             <div className="flex flex-wrap items-center gap-2 text-subhead text-label2">
@@ -221,7 +221,7 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
                 <label className="relative inline-flex items-center">
                   <span className="sr-only">Saison</span>
                   <select value={season.number} onChange={(e) => setSeasonNo(Number(e.target.value))}
-                    className="h-8 pl-3.5 pr-8 rounded-pill bg-fill text-label text-body appearance-none outline-none">
+                    className="h-8 pl-3.5 pr-8 rounded-pill bg-fill text-label text-body appearance-none outline-hidden">
                     {seasons.map((s) => <option key={s.number} value={s.number}>Saison {s.number}</option>)}
                   </select>
                   <span className="pointer-events-none absolute right-2.5 text-label2 text-caption" aria-hidden="true">▾</span>
@@ -275,7 +275,7 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
                         <div className="flex items-center gap-2">
                           <input type="checkbox" checked={checked.has(e.number)} aria-label={`Épisode ${e.number}`}
                             onChange={() => setChecked((s) => { const n = new Set(s); if (n.has(e.number)) n.delete(e.number); else n.add(e.number); return n })}
-                            className="accent-[var(--accent-fill)] w-4 h-4" />
+                            className="accent-(--accent-fill) w-4 h-4" />
                           <span className="flex-1 min-w-0">
                             <span className="block text-body text-label truncate">
                               <span className="tabular">E{pad(e.number)}</span>{e.title ? ` · ${e.title}` : ''}

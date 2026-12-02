@@ -53,7 +53,7 @@ export function PanelRow({ icon, title, subtitle, selected, disabled, onClick }:
       aria-current={selected || undefined}
       className={`w-full min-h-[48px] flex items-center gap-3 px-3 py-2 rounded-[18px] text-left transition-colors disabled:opacity-45 ${selected ? 'bg-white/20' : 'hover:bg-white/10 active:bg-white/20'}`}
     >
-      {icon && <span className="w-8 h-8 grid place-items-center flex-shrink-0 text-white/90">{icon}</span>}
+      {icon && <span className="w-8 h-8 grid place-items-center shrink-0 text-white/90">{icon}</span>}
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-medium truncate">{title}</span>
         {subtitle && <span className="block text-[12px] text-white/60 truncate">{subtitle}</span>}

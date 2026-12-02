@@ -156,9 +156,9 @@ function PlanRow({ t }: { t: RenameTitle }) {
     <div role="listitem" className="nx-row relative px-4 py-2.5">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-label font-medium truncate">{t.title}</span>
-        <span className="text-subhead text-label2 tabular flex-shrink-0">{t.merge ? 'rejoint son dossier' : files(t.files)}</span>
+        <span className="text-subhead text-label2 tabular shrink-0">{t.merge ? 'rejoint son dossier' : files(t.files)}</span>
       </div>
-      <p className="mt-1 text-subhead text-label2 [overflow-wrap:anywhere]">
+      <p className="mt-1 text-subhead text-label2 wrap-anywhere">
         <span className="line-through decoration-label3">{t.from}</span>
         <ArrowRight size={12} strokeWidth={2} className="inline mx-1 -mt-0.5 text-label3" aria-label="devient" />
         <span className="text-label">{t.to}</span>
