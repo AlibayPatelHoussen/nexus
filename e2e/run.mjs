@@ -877,12 +877,26 @@ test('IPTV: sound without a picture — sound-only variant left out, MPEG-2 conv
   await shows(0.5)
   assert((await page.textContent('body')).includes('image convertie par le serveur'), 'played from the server’s conversion')
   await page.screenshot({ path: `${SHOTS}/iptv-player-converted.png` })
-  // Opened again: this browser asks for the conversion at once
+  // Opened again: this browser asks for the conversion at once, never the stream as it is first
+  // (what the player asks, not its message: on a fast server it shows for a split second)
   await page.goto(`${B}/iptv/watch/Radio.it`, { waitUntil: 'domcontentloaded' })
+  const asked = []
+  const kind = (u) => {
+    const p = new URL(u).pathname
+    return p.endsWith('/Old.it/0/convert') ? 'convert' : p.endsWith('/Old.it/0/converted/index.m3u8') ? 'converted'
+      : p.endsWith('/Old.it/0/index.m3u8') ? 'direct' : null
+  }
+  const onRequest = (r) => { const k = kind(r.url()); if (k) asked.push(k) }
+  page.on('request', onRequest)
+  const converted = page.waitForResponse((r) => kind(r.url()) === 'converted', { timeout: 60000 })
   await page.goto(`${B}/iptv/watch/Old.it`, { waitUntil: 'domcontentloaded' })
-  await page.waitForSelector('text=/Le serveur regarde/', { timeout: 15000 })
+  await converted
+  page.off('request', onRequest)
+  eq(asked.slice(0, 2), ['convert', 'converted'], 'the conversion asked at once, then played')
+  assert(!asked.includes('direct'), 'never the stream as it is')
   await playVideo(page)
   await shows(0.5)
+  assert((await page.textContent('body')).includes('image convertie par le serveur'), 'played from the server’s conversion again')
   // A radio: no picture to convert; the sound goes on, the player says so
   const radio = await api('/api/iptv/play/Radio.it/0/convert', { token: admin.accessToken, method: 'POST' })
   eq([radio.json.data.video, radio.json.data.convert, radio.json.data.reason], [null, false, 'audio'], 'a radio has nothing to convert')
@@ -1422,6 +1436,8 @@ test('accounts: what each opens — « IPTV seulement » at the IPTV address, «
     // Created « IPTV seulement » in Réglages › Utilisateurs
     const page = await newPage(admin, { width: 1280, height: 860 })
     await page.goto(`${B}/settings`, { waitUntil: 'networkidle' })
+    // (the accounts there: the page has settled before the form is filled)
+    await page.waitForSelector('section[aria-labelledby="utilisateurs-h"] >> text=alice')
     await page.click('text=Ajouter un utilisateur…')
     const sheet = page.locator('[role="dialog"]')
     await sheet.locator('input[maxlength="50"]').fill('tele')
