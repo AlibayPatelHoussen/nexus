@@ -44,7 +44,8 @@ echo "▶ build"
 # ── 2. Database, installed like a real deploy ───────
 echo "▶ database"
 mkdir -p "$PGDIR"; [ "$(id -u)" = 0 ] && chown postgres "$PGDIR"
-"${RUN_AS[@]}" "$PGBIN/initdb" -D "$PGDIR/data" -A trust -E UTF8 --locale=C >/dev/null   # UTF-8, like a real install
+# (superuser « postgres » whoever runs it: root here, the runner's account in the CI)
+"${RUN_AS[@]}" "$PGBIN/initdb" -D "$PGDIR/data" -U postgres -A trust -E UTF8 --locale=C >/dev/null   # UTF-8, like a real install
 "${RUN_AS[@]}" "$PGBIN/pg_ctl" -D "$PGDIR/data" -o "-p $PGPORT -k $PGDIR" -l "$PGDIR/log" start >/dev/null 2>&1 < /dev/null
 for _ in $(seq 1 30); do "$PGBIN/pg_isready" -h "$PGDIR" -p "$PGPORT" -q && break; sleep 0.5; done
 psql -h "$PGDIR" -p "$PGPORT" -U postgres -qc "CREATE ROLE nexus_user LOGIN PASSWORD 'e2e_password'" \
@@ -54,7 +55,7 @@ mkdir -p "$E2E/bin"
 cat > "$E2E/bin/sudo" <<EOF
 #!/bin/bash
 shift 2
-exec ${RUN_AS[*]} env PGHOST=$PGDIR PGPORT=$PGPORT "\$@"
+exec ${RUN_AS[*]} env PGHOST=$PGDIR PGPORT=$PGPORT PGUSER=postgres "\$@"
 EOF
 chmod +x "$E2E/bin/sudo"
 PATH="$E2E/bin:$PATH" bash "$ROOT/scripts/migrate-db.sh" nexus >/dev/null
