@@ -1,6 +1,6 @@
 import fs from 'fs'
 import path from 'path'
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 import { query } from '../config/database'
 import { logger } from '../utils/logger'
 import { ValidationError } from '../utils/errors'

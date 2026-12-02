@@ -1,5 +1,6 @@
 import crypto from 'crypto'
-import { Router, Request, Response, NextFunction } from 'express'
+import { Router, Response, NextFunction } from 'express'
+import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import { authenticate, requireAdmin } from '../middleware/auth'
 import { AppError, UnauthorizedError, ValidationError } from '../utils/errors'

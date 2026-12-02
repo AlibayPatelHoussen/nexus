@@ -1,7 +1,7 @@
 import os from 'os'
 import path from 'path'
 import request from 'supertest'
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { sendPush, vapidSubject } from '../../src/services/push'

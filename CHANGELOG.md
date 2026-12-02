@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — New major versions of the server's packages
+- **Express 5** (and helmet 8, express-rate-limit 8, bcryptjs 3, dotenv 18, mime-types 3, web-push 4, Jest 30): every page, stream, download, sign-in, notification and test works as before (454 server tests, 79 end-to-end tests). What Express 5 changed is kept as it was for Nexus: query strings with lists, an empty body, files sent from a hidden folder
+- chokidar removed (no longer used); undici stays on 6.x until the server's Node.js is known (its next versions need Node 20.18 / 22.19)
+
 ### Changed — Updates by themselves, tests on every change, no known vulnerability
 - **Automatic updates**: every Monday Dependabot proposes the new versions of the packages (and of the CI's actions); patches and minor versions come together in one pull request that merges itself once the whole CI is green, then the server deploys it like any change. A new major version waits in its own pull request (it may need code changes)
 - **The end-to-end tests run in the CI** on every change (79 Playwright tests on the production build, a throw-away database, real media files): a regression only they catch no longer reaches the server. Two tests that depended on timing made reliable (the IPTV player asking the conversion at once, the « IPTV seulement » account)

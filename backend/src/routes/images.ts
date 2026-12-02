@@ -1,4 +1,5 @@
-import { Router, Request, Response } from 'express'
+import { Router, Response } from 'express'
+import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import { query } from '../config/database'
 import path from 'path'
@@ -15,7 +16,7 @@ async function sendLocal(res: Response, file: string) {
   for (const root of libraryRoots()) {
     if (await isInsideDir(root, file)) {
       res.setHeader('Cache-Control', 'public, max-age=604800, immutable')
-      res.sendFile(file, (err) => { if (err && !res.headersSent) res.status(404).end() })
+      res.sendFile(file, { dotfiles: 'allow' }, (err) => { if (err && !res.headersSent) res.status(404).end() })
       return
     }
   }
@@ -36,7 +37,7 @@ async function send(res: Response, url: string | null | undefined, trusted = fal
     res.setHeader('Content-Type', type)
     // The ?v= parameter changes with the source URL, so the response can be cached long
     res.setHeader('Cache-Control', 'public, max-age=604800, immutable')
-    res.sendFile(file)
+    res.sendFile(file, { dotfiles: 'allow' })
   } catch {
     res.status(404).end()
   }
@@ -45,8 +46,8 @@ async function send(res: Response, url: string | null | undefined, trusted = fal
 const MEDIA_FIELDS: Record<string, string> = {
   poster: 'poster_path', backdrop: 'backdrop_path', keyart: 'key_art_path', logo: 'logo_path', herobackdrop: 'hero_backdrop_path',
 }
-router.get('/media/:id/:field(poster|backdrop|keyart|logo|herobackdrop)', asyncHandler(async (req: Request, res: Response) => {
-  if (!UUID.test(req.params.id)) { res.status(404).end(); return }
+router.get('/media/:id/:field', asyncHandler(async (req: Request, res: Response) => {
+  if (!UUID.test(req.params.id) || !Object.hasOwn(MEDIA_FIELDS, req.params.field)) { res.status(404).end(); return }
   const col = MEDIA_FIELDS[req.params.field]
   const { rows } = await query(`SELECT ${col} AS url FROM media_items WHERE id = $1`, [req.params.id])
   await send(res, rows[0]?.url as string | undefined)

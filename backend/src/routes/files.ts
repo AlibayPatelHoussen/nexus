@@ -1,4 +1,5 @@
-import { Router, Request, Response } from 'express'
+import { Router, Response } from 'express'
+import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import multer from 'multer'
 import path from 'path'

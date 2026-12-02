@@ -1,4 +1,4 @@
-import 'dotenv/config'
+import './config/env'
 import path from 'path'
 import fs from 'fs'
 import express from 'express'
@@ -53,6 +53,8 @@ const BUILD_INFO: { commit: string; builtAt: string | null } = (() => {
 })()
 
 const app    = express()
+// Query strings read as before Express 5 (« a[]=1&a[]=2 », « a[b]=1 »)
+app.set('query parser', 'extended')
 // Only the Cloudflare tunnel (cloudflared, on this machine) may say who the visitor is:
 // a device on the local network cannot fake its address (rate limits, journal) with X-Forwarded-For
 app.set('trust proxy', 'loopback')
@@ -101,6 +103,9 @@ const jsonLarge = express.json({ limit: '11mb' })
 const LARGE_BODIES = new Set(['/api/files/write', '/api/iptv/my-channels/import'])
 app.use((req, res, next) => (LARGE_BODIES.has(req.path) ? jsonLarge : jsonSmall)(req, res, next))
 app.use(express.urlencoded({ extended: true, limit: '100kb' }))
+// Express 5 leaves req.body undefined when nothing was parsed (a POST without a body): an empty
+// object, as before, so a handler reading one of its fields never throws
+app.use((req, _res, next) => { req.body ??= {}; next() })
 // Never write tokens passed in query strings (media URLs) to the logs
 morgan.token('safe-url', (req) =>
   ((req as express.Request).originalUrl || req.url || '').replace(/([?&]token=)[^&]*/gi, '$1[REDACTED]'))
@@ -164,7 +169,7 @@ if (fs.existsSync(frontendDist)) {
   }))
   app.use((_req, res) => {
     noCache(res)
-    res.sendFile(path.join(frontendDist, 'index.html'))
+    res.sendFile(path.join(frontendDist, 'index.html'), { dotfiles: 'allow' })
   })
 }
 
