@@ -108,20 +108,22 @@ nexus/
 
 ## CI/CD
 
-Every push to `main` or `develop`:
-1. **Lint** — ESLint on both workspaces
-2. **Typecheck** — TypeScript strict mode
-3. **Tests** — Jest (backend) + Vitest (frontend) with PostgreSQL service
-4. **Build** — compile both workspaces
-5. **Deploy** — SSH deploy to server (main branch only)
+Every pull request and every push to `main` (`.github/workflows/ci.yml`):
+1. **Lint & typecheck** — ESLint and TypeScript (strict) on both workspaces
+2. **Tests** — Jest (backend, with PostgreSQL) + the Python downloaders' tests, Vitest (frontend)
+3. **E2E** — `npm run e2e`: the production build on a throw-away database, real media files and fake
+   metadata servers, driven by Playwright
+4. **Build** — both workspaces
 
-### Required GitHub Secrets
+No deploy job: the server deploys itself once the CI of `main` is green (`scripts/auto-deploy.sh`, below).
 
-| Secret | Description |
-|--------|-------------|
-| `SERVER_HOST` | Your server IP or domain |
-| `SERVER_USER` | SSH username |
-| `SERVER_SSH_KEY` | Private SSH key |
+### Automatic updates
+
+Every Monday Dependabot (`.github/dependabot.yml`) proposes the new versions of the npm packages and of
+the GitHub Actions. Patches and minor versions come in one pull request that **merges itself** once the
+whole CI (E2E included) is green, then deploys like any change. A new major version (React, Tailwind,
+Express…, which may need code changes) gets its own pull request and waits. yt-dlp updates itself on
+the server (`services/ytdlp.ts`, and at each deploy).
 
 ## API Endpoints
 

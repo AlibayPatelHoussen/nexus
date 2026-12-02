@@ -23,8 +23,14 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   built backend on :3101 serving `frontend/dist`) then `node e2e/run.mjs` (API + Playwright tests, phone
   viewport by default). Users admin/Admin1234, alice/User12345. `bash e2e/setup.sh restart-backend`
   after backend changes, `npm run e2e:stop` to stop. Rebuild the frontend before E2E or screenshots.
+  `E2E_CHROMIUM=/opt/pw-browsers/chromium` when Playwright's browser build for its version is not installed.
 - CI (`.github/workflows/ci.yml`): lint + typecheck, backend tests with PostgreSQL + Python tests, frontend
-  tests, build. A green `main` triggers the deploy webhook (below).
+  tests, E2E (`npm run e2e`, `E2E_VERBOSE=1`), build. A green `main` triggers the deploy webhook (below).
+- Dependencies: Dependabot every Monday (`.github/dependabot.yml`); the patch / minor group merges itself
+  once the CI is green (job `automerge`, which then starts the CI of `main` by `workflow_dispatch`, since a
+  merge by `GITHUB_TOKEN` starts no workflow); a major version waits in its own PR — update the code it
+  needs on that PR. `npm audit` stays at 0 (`overrides` in the root `package.json` for fixes a dependency
+  has not taken yet).
 
 ## Architecture
 

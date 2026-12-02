@@ -1,0 +1,48 @@
+# Automatic updates: every Monday Dependabot opens pull requests for the new versions of the
+# npm packages (backend + frontend, one lockfile at the root) and of the GitHub Actions used by
+# the CI. Patches and minor versions come together in one pull request, merged by the CI itself
+# once every job is green (.github/workflows/ci.yml, « automerge »), then deployed by the server
+# like any change. A new major version (which may need code changes) gets its own pull request,
+# left open for a person.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Paris
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "Mises à jour"
+    groups:
+      # Released together, moved together
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+        update-types: [major]
+      vite:
+        patterns: ["vite", "vitest", "@vitest/*", "@vitejs/*"]
+        update-types: [major]
+      eslint:
+        patterns: ["eslint", "@eslint/*", "eslint-*", "@typescript-eslint/*", "typescript-eslint"]
+        update-types: [major]
+      jest:
+        patterns: ["jest", "ts-jest", "@types/jest"]
+        update-types: [major]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Paris
+    commit-message:
+      prefix: "Mises à jour (CI)"
+    groups:
+      actions:
+        patterns: ["*"]

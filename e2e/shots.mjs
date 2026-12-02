@@ -49,7 +49,7 @@ const res = await fetch(`${cfg.base}/api/auth/login`, {
 })
 const session = (await res.json()).data
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || undefined })
 for (const vp of VIEWPORTS) {
   for (const theme of themes) {
     const ctx = await browser.newContext({ ...vp.options, colorScheme: theme })
