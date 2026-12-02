@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Updates by themselves, tests on every change, no known vulnerability
+- **Automatic updates**: every Monday Dependabot proposes the new versions of the packages (and of the CI's actions); patches and minor versions come together in one pull request that merges itself once the whole CI is green, then the server deploys it like any change. A new major version waits in its own pull request (it may need code changes)
+- **The end-to-end tests run in the CI** on every change (79 Playwright tests on the production build, a throw-away database, real media files): a regression only they catch no longer reaches the server. Two tests that depended on timing made reliable (the IPTV player asking the conversion at once, the « IPTV seulement » account)
+- **Dependencies brought up to date, `npm audit` at 0**: socket.io / engine.io / ws (a denial of service through the live statistics and download sockets), Vite 5 → 8 (Rolldown: the interface builds in under 2 s), Vitest 1 → 5, the React plugin 4 → 6, and every patch / minor version; Node 20.19+ or 22.12+ is needed to build
+
 ### Fixed — The copy of the whole server never reached the end
 - Every night since it was switched on, the copy stopped after about 15 minutes (« Copie du serveur ratée : unable to save snapshot: 500 Internal Server Error »): restic sent it straight to Google Drive, and as soon as one upload stayed stuck for 15 minutes it gave the whole night up and lost what it had sent — Drive held more and more pieces, but never one whole copy
 - The copy is now made **on the server first** (`/var/backups/nexus-server/depot`, where a connection problem cannot break it), then sent to Google Drive by rclone, which retries each file and only sends what is not there yet: **4 hours a night at most** (`SERVER_SEND_HOURS`), the rest the next night from where it stopped. The order keeps the copy on Drive whole at every moment (the data, then the index, then the snapshot, the clean-up last), so `restaurer-serveur.sh` works as before

@@ -1981,7 +1981,8 @@ test('UI: logout', async () => {
 
 // ── run ──────────────────────────────────────────────
 // A UTF-8 locale, like a real computer: without one Chrome names every accented download « download »
-browser = await chromium.launch({ env: { ...process.env, LANG: process.env.LANG || 'C.UTF-8' } })
+// E2E_CHROMIUM: a Chromium already on this machine (when Playwright's own build for this version is not)
+browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || undefined, env: { ...process.env, LANG: process.env.LANG || 'C.UTF-8' } })
 for (const t of tests) {
   if (filter && !t.name.toLowerCase().includes(filter.toLowerCase()) && !t.name.startsWith('login')) continue
   const start = Date.now()

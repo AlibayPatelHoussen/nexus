@@ -14,8 +14,9 @@ npm run e2e                       # build + environment + tests
 npm run e2e:stop                  # stop and clean up
 ```
 
-Requirements: Node 20+, ffmpeg, python3 with Pillow, PostgreSQL server
-binaries (`initdb`, `pg_ctl`). Environment files live in `/tmp/nexus-e2e`
+Requirements: Node 22.12+ (or 20.19+), ffmpeg, python3 with Pillow, PostgreSQL server
+binaries (`initdb`, `pg_ctl`); `E2E_CHROMIUM=/path/to/chrome` uses a Chromium already installed when
+Playwright's own build for its version is missing. The CI runs them on every change. Environment files live in `/tmp/nexus-e2e`
 (`E2E_DIR`), screenshots in `/tmp/nexus-e2e/shots`.
 
 `node e2e/run.mjs <filter>` runs only the tests whose name contains `<filter>`;
