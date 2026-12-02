@@ -29,7 +29,7 @@ export default function SearchField({ value, onChange, label, className, placeho
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         className={cn(
-          'w-full rounded-pill bg-fill text-label placeholder:text-label2 outline-none',
+          'w-full rounded-pill bg-fill text-label placeholder:text-label2 outline-hidden',
           'focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_35%,transparent)] [&::-webkit-search-cancel-button]:appearance-none',
           phone ? 'h-9 pl-9 pr-9 text-[17px]' : 'h-[28px] pl-[28px] pr-[26px] text-body',
         )}

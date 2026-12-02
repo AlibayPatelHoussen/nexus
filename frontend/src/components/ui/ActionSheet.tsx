@@ -39,7 +39,7 @@ export default function ActionSheet({ open, onClose, title, message, actions, ca
   const pick = (a: SheetAction) => { onClose(); a.onSelect() }
 
   return createPortal(
-    <div className="fixed inset-0 z-[110]">
+    <div className="fixed inset-0 z-110">
       <div className="absolute inset-0" style={{ background: 'var(--overlay)', animation: `nx-fade-in 200ms var(--ease-out) ${closing ? 'reverse' : ''} both` }} onClick={onClose} />
       {phone ? (
         <div

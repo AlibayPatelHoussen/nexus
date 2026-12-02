@@ -44,10 +44,10 @@ function ItemPicker({ items, selected, onChange, noun }: { items: Item[]; select
         <span className="flex items-center gap-1.5 text-subhead text-label2 ml-auto">
           De
           <input inputMode="decimal" value={from} onChange={(e) => setFrom(e.target.value.replace(/[^\d.]/g, ''))} placeholder={String(all[0] ?? '')}
-            aria-label={`Premier ${noun}`} className="w-16 h-7 px-2 rounded-[6px] bg-fill text-label text-center tabular outline-none" />
+            aria-label={`Premier ${noun}`} className="w-16 h-7 px-2 rounded-[6px] bg-fill text-label text-center tabular outline-hidden" />
           à
           <input inputMode="decimal" value={to} onChange={(e) => setTo(e.target.value.replace(/[^\d.]/g, ''))} placeholder={String(all[all.length - 1] ?? '')}
-            aria-label={`Dernier ${noun}`} className="w-16 h-7 px-2 rounded-[6px] bg-fill text-label text-center tabular outline-none" />
+            aria-label={`Dernier ${noun}`} className="w-16 h-7 px-2 rounded-[6px] bg-fill text-label text-center tabular outline-hidden" />
           <Button size="small" onClick={applyRange}>Choisir</Button>
         </span>
       </div>
@@ -231,7 +231,7 @@ function StandardSheet({ result, onClose }: { result: SearchResult | null; onClo
         <div className="flex gap-4">
           <Artwork src={video ? r.thumbnail_url ?? r.poster_url : details?.poster_url ?? r.poster_url} alt="" ratio={video ? '16 / 9' : '2 / 3'}
             type={r.kind} title={r.title} cover={video} loading="eager"
-            className={cn('flex-shrink-0 rounded-[8px]', video ? 'w-[200px] max-sm:w-[140px]' : 'w-[96px] max-sm:w-[76px]')} />
+            className={cn('shrink-0 rounded-[8px]', video ? 'w-[200px] max-sm:w-[140px]' : 'w-[96px] max-sm:w-[76px]')} />
           <div className="min-w-0 flex flex-col gap-1.5">
             {phone && <h2 className="text-headline text-label">{r.title}</h2>}
             <div className="flex flex-wrap items-center gap-2 text-subhead text-label2">
@@ -267,7 +267,7 @@ function StandardSheet({ result, onClose }: { result: SearchResult | null; onClo
                 <label className="relative inline-flex items-center">
                   <span className="sr-only">Saison</span>
                   <select value={season} onChange={(e) => setSeason(e.target.value)}
-                    className="h-8 pl-3.5 pr-8 rounded-pill bg-fill text-label text-body appearance-none outline-none">
+                    className="h-8 pl-3.5 pr-8 rounded-pill bg-fill text-label text-body appearance-none outline-hidden">
                     {seasonIds.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                   </select>
                   <span className="pointer-events-none absolute right-2.5 text-label2 text-caption" aria-hidden="true">▾</span>

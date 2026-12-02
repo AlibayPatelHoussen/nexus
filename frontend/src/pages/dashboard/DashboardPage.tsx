@@ -200,9 +200,9 @@ function PhoneOverview({ stats, history, services, servicesError }: OverviewProp
 function PhoneMeter({ label, value, children }: { label: string; value: string | null; children: React.ReactNode }) {
   return (
     <div role="listitem" className="nx-row relative flex items-center gap-3 px-4 min-h-row">
-      <span className="w-[92px] flex-shrink-0 text-label">{label}</span>
-      <span className="flex-1 min-w-0 flex items-center [&>*]:w-full">{children}</span>
-      <span className="w-[86px] flex-shrink-0 text-right text-label2 tabular">{value ?? '—'}</span>
+      <span className="w-[92px] shrink-0 text-label">{label}</span>
+      <span className="flex-1 min-w-0 flex items-center *:w-full">{children}</span>
+      <span className="w-[86px] shrink-0 text-right text-label2 tabular">{value ?? '—'}</span>
     </div>
   )
 }

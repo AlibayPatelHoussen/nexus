@@ -106,7 +106,7 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
       aria-pressed={isFav === true}
       whileTap={{ scale: 0.9 }}
       transition={spring.press}
-      className={cn(size, 'flex-shrink-0 grid place-items-center rounded-full glass-clear')}
+      className={cn(size, 'shrink-0 grid place-items-center rounded-full glass-clear')}
       aria-label={isFav ? 'Retirer de ma liste' : 'Ajouter à ma liste'}
       title={isFav ? 'Retirer de ma liste' : 'Ajouter à ma liste'}
     >
@@ -121,7 +121,7 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
       aria-busy={downloadBusy || undefined}
       whileTap={{ scale: 0.9 }}
       transition={spring.press}
-      className={cn(size, 'flex-shrink-0 grid place-items-center rounded-full glass-clear')}
+      className={cn(size, 'shrink-0 grid place-items-center rounded-full glass-clear')}
       aria-label="Télécharger d’autres épisodes"
       title="Télécharger d’autres épisodes"
     >
@@ -153,7 +153,7 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
       <div ref={art} className="absolute inset-0 will-change-transform">
         {image && !failed
           ? <img src={image} alt="" onError={() => setFailed(true)} className="w-full h-full object-cover" style={{ viewTransitionName: 'media-art', objectPosition: phone ? 'center top' : 'center 25%' }} />
-          : <div role="img" aria-label={media.title} className="w-full h-full bg-gradient-to-br from-[#3a3a3c] via-[#1c1c1e] to-black" style={{ viewTransitionName: 'media-art' }} />}
+          : <div role="img" aria-label={media.title} className="w-full h-full bg-linear-to-br from-[#3a3a3c] via-[#1c1c1e] to-black" style={{ viewTransitionName: 'media-art' }} />}
       </div>
       {/* iPhone (Apple TV): under the text the artwork goes progressively blurred and dark */}
       {phone && <div className="absolute inset-0 pointer-events-none backdrop-blur-2xl" style={{ maskImage: BLUR_MASK, WebkitMaskImage: BLUR_MASK }} aria-hidden="true" />}
@@ -161,10 +161,10 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
 
       {phone ? (
         <motion.div
-          className="absolute inset-x-0 bottom-6 px-[var(--shelf-x)] flex flex-col"
+          className="absolute inset-x-0 bottom-6 px-(--shelf-x) flex flex-col"
           initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring.soft, delay: 0.08 }}
         >
-          <h1 className="self-center text-center text-[36px] font-extrabold leading-[1.02] tracking-[-0.03em] [text-wrap:balance]">
+          <h1 className="self-center text-center text-[36px] font-extrabold leading-[1.02] tracking-[-0.03em] text-balance">
             <TitleLogo title={media.title} logo={media.logoPath} className="line-clamp-3" logoClassName="block mx-auto max-h-[112px] max-w-[80vw]" />
           </h1>
           {kinds.length > 0 && <p className="self-center text-center text-[17px] text-white/85 mt-2">{kinds.join(' · ')}</p>}
@@ -173,9 +173,9 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
               type="button"
               onClick={onPlay}
               disabled={!canPlay}
-              className="flex-1 inline-flex items-center justify-center gap-2 h-[50px] px-5 rounded-pill bg-white/[0.94] text-black/[0.9] text-[17px] font-semibold disabled:opacity-50 min-w-0"
+              className="flex-1 inline-flex items-center justify-center gap-2 h-[50px] px-5 rounded-pill bg-white/94 text-black/90 text-[17px] font-semibold disabled:opacity-50 min-w-0"
             >
-              <Play size={18} strokeWidth={0} fill="currentColor" aria-hidden="true" className="flex-shrink-0" />
+              <Play size={18} strokeWidth={0} fill="currentColor" aria-hidden="true" className="shrink-0" />
               <span className="truncate">{playLabel}</span>
             </button>
             {favButton('w-[50px] h-[50px]')}
@@ -201,13 +201,13 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
           className={cn(
             'absolute flex',
             phone ? 'inset-x-0 bottom-7 px-[25px] flex-col items-center text-center gap-2.5'
-              : 'right-[var(--shelf-x)] bottom-12 items-end gap-12',
+              : 'right-(--shelf-x) bottom-12 items-end gap-12',
           )}
           style={phone ? undefined : { left: 'calc(var(--content-left) + var(--shelf-x))' }}
           initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring.soft, delay: 0.08 }}
         >
           <div className={cn('flex flex-col gap-2.5 min-w-0', phone ? 'items-center' : 'flex-[0_1_560px]')}>
-            <h1 className={cn('font-bold leading-[1.04] tracking-[-0.025em] [text-wrap:balance]', phone ? 'text-[34px]' : 'text-[56px]')}>
+            <h1 className={cn('font-bold leading-[1.04] tracking-tight text-balance', phone ? 'text-[34px]' : 'text-[56px]')}>
               <TitleLogo title={media.title} logo={media.logoPath} logoClassName="block max-h-[160px] max-w-[min(480px,36vw)] object-left" />
             </h1>
             <p className="flex flex-wrap items-center justify-center gap-x-1.5 text-[15px] text-white/70 tabular" style={phone ? undefined : { justifyContent: 'flex-start' }}>
@@ -219,7 +219,7 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
                 type="button"
                 onClick={onPlay}
                 disabled={!canPlay}
-                className="inline-flex items-center gap-[7px] h-11 px-[30px] min-w-[120px] rounded-pill bg-white/[0.92] text-black/[0.88] text-[15px] font-semibold disabled:opacity-50"
+                className="inline-flex items-center gap-[7px] h-11 px-[30px] min-w-[120px] rounded-pill bg-white/92 text-black/88 text-[15px] font-semibold disabled:opacity-50"
               >
                 <Play size={15} strokeWidth={0} fill="currentColor" aria-hidden="true" />
                 {playLabel}

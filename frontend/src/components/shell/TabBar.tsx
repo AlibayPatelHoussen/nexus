@@ -231,7 +231,7 @@ export default function TabBar() {
     >
       <ul
         ref={bar}
-        className="glass glass-float relative pointer-events-auto flex w-full max-w-[460px] h-[var(--tabbar-h)] p-1 rounded-pill touch-none select-none"
+        className="glass glass-float relative pointer-events-auto flex w-full max-w-[460px] h-(--tabbar-h) p-1 rounded-pill touch-none select-none"
         style={{
           opacity: compact ? 0 : 1,
           // Touched, the whole bar swells a little (never past the lens) and turns clearer
@@ -262,7 +262,7 @@ export default function TabBar() {
               <motion.span
                 aria-hidden="true"
                 data-tab-pill={pill}
-                className="absolute z-0 left-0 rounded-pill pointer-events-none bg-[color:var(--glass-select)]"
+                className="absolute z-0 left-0 rounded-pill pointer-events-none bg-(--glass-select)"
                 style={{ top: PAD, bottom: PAD, width: tabW }}
                 initial={false}
                 // Hidden under the lens while touching; comes back as the lens shrinks into it
@@ -313,7 +313,7 @@ export default function TabBar() {
           tabIndex={compact ? 0 : -1}
           aria-hidden={!compact || undefined}
           aria-label={`Afficher les onglets (${tabs[active].label})`}
-          className="glass glass-float absolute pointer-events-auto grid place-items-center rounded-pill w-[var(--tabbar-h)] h-[var(--tabbar-h)]"
+          className="glass glass-float absolute pointer-events-auto grid place-items-center rounded-pill w-(--tabbar-h) h-(--tabbar-h)"
           style={{
             left: 'max(21px, env(safe-area-inset-left, 0px))',
             top: 0,
@@ -365,7 +365,7 @@ function Tab({ to, label, Icon, on, centre, reach, lensCenter, touch }: {
         className="no-press relative flex-1 grid place-items-center rounded-pill text-[10px] leading-3 font-[590]"
       >
         <motion.span className="relative grid place-items-center max-w-full" style={{ scale }}>
-          <motion.span aria-hidden="true" className="col-start-1 row-start-1 flex flex-col items-center gap-px max-w-full text-[color:var(--glass-label)]" style={{ opacity: plain }}>{body(2)}</motion.span>
+          <motion.span aria-hidden="true" className="col-start-1 row-start-1 flex flex-col items-center gap-px max-w-full text-(--glass-label)" style={{ opacity: plain }}>{body(2)}</motion.span>
           <motion.span className="col-start-1 row-start-1 flex flex-col items-center gap-px max-w-full text-accent" style={{ opacity: accent }}>{body(2.5)}</motion.span>
         </motion.span>
       </Link>

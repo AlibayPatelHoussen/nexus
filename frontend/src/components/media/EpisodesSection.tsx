@@ -153,7 +153,7 @@ export default function EpisodesSection({ episodes, seasons, activeSeason, onSea
       </div>
 
       {/* Apple TV: episodes side by side, 16:9 still with its progress, text underneath */}
-      <ol className="shelf shelf--wide !mb-0 list-none">
+      <ol className="shelf shelf--wide mb-0! list-none">
         <li className="contents">
           <div className="shelf__scroller scrollbar-none">
             {list.map((ep) => {

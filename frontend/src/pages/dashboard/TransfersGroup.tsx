@@ -158,9 +158,9 @@ function TransferRow({ t, preview, href, onDownload, bind, onMore }: {
   return (
     <div role="listitem" className="nx-row relative flex items-center gap-3 pl-4 pr-2 min-h-row" {...bind}>
       {/* A real link (keyboard, « Copier le lien »…); the tap itself goes through saveFile */}
-      <a href={href} download={t.name} onClick={(e) => { e.preventDefault(); onDownload() }} className={cn('flex-1 min-w-0 flex items-center gap-3 py-[7px] max-md:py-[9px] rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-accent', !href && 'pointer-events-none')}
+      <a href={href} download={t.name} onClick={(e) => { e.preventDefault(); onDownload() }} className={cn('flex-1 min-w-0 flex items-center gap-3 py-[7px] max-md:py-[9px] rounded-[10px] outline-hidden focus-visible:ring-2 focus-visible:ring-accent', !href && 'pointer-events-none')}
         aria-label={`Télécharger ${t.name}, ${detail}`}>
-        <span className="w-9 h-9 flex-shrink-0 rounded-[8px] bg-fill overflow-hidden grid place-items-center text-label2" aria-hidden="true">
+        <span className="w-9 h-9 shrink-0 rounded-[8px] bg-fill overflow-hidden grid place-items-center text-label2" aria-hidden="true">
           {preview && !broken
             ? <img src={preview} alt="" loading="lazy" className="w-full h-full object-cover" onError={() => setBroken(true)} />
             : <Icon size={18} strokeWidth={1.5} />}
@@ -169,9 +169,9 @@ function TransferRow({ t, preview, href, onDownload, bind, onMore }: {
           <span className="block truncate text-label">{t.name}</span>
           <span className="block truncate text-subhead text-label2 tabular mt-px">{detail}</span>
         </span>
-        <ArrowDownToLine size={18} strokeWidth={1.75} className="flex-shrink-0 text-accent-text" aria-hidden="true" />
+        <ArrowDownToLine size={18} strokeWidth={1.75} className="shrink-0 text-accent-text" aria-hidden="true" />
       </a>
-      <button type="button" className="w-11 h-11 flex-shrink-0 grid place-items-center rounded-full text-label2 hoverable"
+      <button type="button" className="w-11 h-11 shrink-0 grid place-items-center rounded-full text-label2 hoverable"
         onClick={(e) => onMore(e.currentTarget)} aria-haspopup="menu" aria-label={`Options pour ${t.name}`}>
         <Ellipsis size={18} strokeWidth={1.75} />
       </button>

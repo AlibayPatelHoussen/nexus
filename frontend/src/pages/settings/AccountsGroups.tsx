@@ -405,7 +405,7 @@ function DeviceRow({ s, withName = true }: { s: DeviceSession; withName?: boolea
       aria-label={`${withName ? `${s.username}, ` : ''}${s.device}, ${placeOf(s)}`}
     >
       {s.current
-        ? <span className="text-subhead text-label2 flex-shrink-0">Cet appareil</span>
+        ? <span className="text-subhead text-label2 shrink-0">Cet appareil</span>
         : <Button size="small" variant="destructive" loading={busy} onClick={() => void revoke()} aria-label={`Déconnecter ${s.device}`}>Déconnecter</Button>}
     </ListRow>
   )
@@ -463,7 +463,7 @@ function SignInRow({ e, withName = true, menu, trash }: { e: SignInEvent; withNa
     >
       {trash && (
         <button type="button" onClick={() => void remove(e.id)} aria-label="Supprimer cette entrée du journal"
-          className="flex-shrink-0 -mr-2 w-11 h-11 grid place-items-center rounded-full text-danger-text active:opacity-50">
+          className="shrink-0 -mr-2 w-11 h-11 grid place-items-center rounded-full text-danger-text active:opacity-50">
           <Trash2 size={18} strokeWidth={1.75} />
         </button>
       )}

@@ -104,7 +104,7 @@ function ConfirmView({ pending, pw, setPw, pwError, busy, onCancel, onAccept }: 
         onChange={(e) => setPw(e.target.value)}
         aria-invalid={!!pwError}
         aria-describedby={pwError ? 'confirm-password-error' : undefined}
-        className="w-full min-h-control max-md:min-h-[40px] px-2.5 rounded-[7px] bg-surface text-label border-[0.5px] border-separator outline-none focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_35%,transparent)] max-md:text-[17px]"
+        className="w-full min-h-control max-md:min-h-[40px] px-2.5 rounded-[7px] bg-surface text-label border-[0.5px] border-separator outline-hidden focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_35%,transparent)] max-md:text-[17px]"
       />
       {pwError && <p id="confirm-password-error" role="alert" className="text-subhead text-danger-text mt-1.5">{pwError}</p>}
       {/* Enter submits */}
@@ -119,7 +119,7 @@ function ConfirmView({ pending, pw, setPw, pwError, busy, onCancel, onAccept }: 
   // ── iPhone, destructive: action sheet ─────────────────
   if (actionSheet) {
     return createPortal(
-      <div className="fixed inset-0 z-[130]">
+      <div className="fixed inset-0 z-130">
         {backdrop}
         <div
           ref={ref} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={p.message ? msgId : undefined}
@@ -144,7 +144,7 @@ function ConfirmView({ pending, pw, setPw, pwError, busy, onCancel, onAccept }: 
   // ── iPhone, other: centered alert ─────────────────────
   if (phone) {
     return createPortal(
-      <div className="fixed inset-0 z-[130] grid place-items-center px-10">
+      <div className="fixed inset-0 z-130 grid place-items-center px-10">
         {backdrop}
         <div
           ref={ref} role="alertdialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={p.message ? msgId : undefined}
@@ -174,7 +174,7 @@ function ConfirmView({ pending, pw, setPw, pwError, busy, onCancel, onAccept }: 
 
   // ── Desktop / tablet: alert sheet from the top ────────
   return createPortal(
-    <div className="fixed inset-0 z-[130]">
+    <div className="fixed inset-0 z-130">
       {backdrop}
       <div className="absolute inset-x-0 top-0 flex justify-center px-4 pointer-events-none" style={{ paddingTop: 'calc(var(--toolbar-h) + 8px)' }}>
         <div
@@ -182,8 +182,8 @@ function ConfirmView({ pending, pw, setPw, pwError, busy, onCancel, onAccept }: 
           className="pointer-events-auto w-full max-w-[420px] bg-surface rounded-sheet p-5"
           style={{ boxShadow: 'var(--shadow-sheet)', animation: closing ? 'nx-sheet-down 180ms var(--ease-out) reverse both' : 'nx-sheet-down 250ms var(--ease-sheet) both' }}
         >
-          <h2 id={titleId} className="text-headline text-label break-words">{p.title}</h2>
-          {p.message && <div id={msgId} className="text-body text-label2 mt-1.5 break-words">{p.message}</div>}
+          <h2 id={titleId} className="text-headline text-label wrap-break-word">{p.title}</h2>
+          {p.message && <div id={msgId} className="text-body text-label2 mt-1.5 wrap-break-word">{p.message}</div>}
           {details}
           {password}
           <div className="flex justify-end gap-2 mt-5">

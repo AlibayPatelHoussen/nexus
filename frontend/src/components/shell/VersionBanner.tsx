@@ -14,7 +14,7 @@ export default function VersionBanner() {
 
   return (
     <div role="alert" className="flex items-start gap-2.5 px-4 py-2.5 text-subhead bg-surface hairline-b">
-      <AlertTriangle size={16} strokeWidth={1.75} className="flex-shrink-0 mt-px text-warn" aria-hidden="true" />
+      <AlertTriangle size={16} strokeWidth={1.75} className="shrink-0 mt-px text-warn" aria-hidden="true" />
       <p className="text-label2">
         <strong className="font-semibold text-label">Le serveur n’est pas à jour.</strong>{' '}
         L’interface est en version <span className="font-mono">{FRONTEND_COMMIT}</span>, le serveur {data?.build?.commit

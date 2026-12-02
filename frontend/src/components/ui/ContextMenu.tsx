@@ -114,7 +114,7 @@ function Popover({ x, y, items, title, above, alignEnd, onClose }: Omit<ContextM
       onKeyDown={onKey}
       onContextMenu={(e) => e.preventDefault()}
       className={cn(
-        'fixed z-[120] glass-strong outline-none overflow-y-auto overscroll-contain max-h-[70vh]',
+        'fixed z-120 glass-strong outline-hidden overflow-y-auto overscroll-contain max-h-[70vh]',
         phone ? 'w-max min-w-[250px] max-w-[calc(100vw-24px)] p-2 rounded-[26px] text-[17px]' : 'min-w-[200px] max-w-[300px] p-[6px] rounded-[16px] text-body',
       )}
       style={{ ...pos, animation: 'nx-menu-in 260ms var(--ease-spring) both', transformOrigin: origin }}
@@ -135,7 +135,7 @@ function Popover({ x, y, items, title, above, alignEnd, onClose }: Omit<ContextM
             className={cn(
               'w-full flex items-center text-left disabled:opacity-40',
               phone
-                ? cn('min-h-[44px] gap-3 px-4 rounded-[18px] active:bg-[var(--glass-hover)]', active === i && 'bg-[var(--glass-hover)]',
+                ? cn('min-h-[44px] gap-3 px-4 rounded-[18px] active:bg-(--glass-hover)', active === i && 'bg-(--glass-hover)',
                     it.destructive ? 'text-danger-text' : 'text-label')
                 : cn('gap-2 px-2.5 py-[5px] rounded-[10px]', active === i ? 'bg-accent text-white' : it.destructive ? 'text-danger-text' : 'text-label'),
             )}

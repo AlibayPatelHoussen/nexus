@@ -66,7 +66,7 @@ export function SearchBarOpen({ value, onChange, onClose, placeholder }: {
   return (
     <>
       <motion.label layoutId="phone-search" transition={spring.sheet} className="flex-1 min-w-0 flex items-center gap-2 h-11 pl-3.5 pr-2 rounded-pill glass-bar text-label" role="search">
-        <motion.span layoutId="phone-search-icon" transition={spring.sheet} className="grid place-items-center flex-shrink-0 text-label2">
+        <motion.span layoutId="phone-search-icon" transition={spring.sheet} className="grid place-items-center shrink-0 text-label2">
           <Search size={18} strokeWidth={2} />
         </motion.span>
         <span className="sr-only">{placeholder}</span>
@@ -78,10 +78,10 @@ export function SearchBarOpen({ value, onChange, onClose, placeholder }: {
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}
           placeholder={placeholder}
-          className="flex-1 min-w-0 bg-transparent outline-none text-[17px] text-label placeholder:text-label2 [&::-webkit-search-cancel-button]:appearance-none"
+          className="flex-1 min-w-0 bg-transparent outline-hidden text-[17px] text-label placeholder:text-label2 [&::-webkit-search-cancel-button]:appearance-none"
         />
         {value && (
-          <button type="button" onClick={() => { onChange(''); input.current?.focus() }} className="w-6 h-6 grid place-items-center rounded-full bg-label3 text-surface flex-shrink-0" aria-label="Effacer la recherche">
+          <button type="button" onClick={() => { onChange(''); input.current?.focus() }} className="w-6 h-6 grid place-items-center rounded-full bg-label3 text-surface shrink-0" aria-label="Effacer la recherche">
             <X size={13} strokeWidth={2.75} />
           </button>
         )}
@@ -89,7 +89,7 @@ export function SearchBarOpen({ value, onChange, onClose, placeholder }: {
       <motion.button
         type="button"
         onClick={onClose}
-        className="w-11 h-11 flex-shrink-0 grid place-items-center rounded-full glass-bar text-label"
+        className="w-11 h-11 shrink-0 grid place-items-center rounded-full glass-bar text-label"
         aria-label="Fermer la recherche"
         initial={{ opacity: 0, scale: 0.4 }}
         animate={{ opacity: 1, scale: 1 }}

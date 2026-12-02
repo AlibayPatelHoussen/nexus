@@ -104,7 +104,7 @@ export default function AppShell() {
       <ShellContext.Provider value={shell}>
         {/* clip: a sliding page must not make the document scroll sideways */}
         {/* Content clears the floating tab bar (bar + its gap + 16) */}
-        <div ref={phoneRef} className="min-h-[100dvh] bg-bg overflow-x-clip" style={{ paddingBottom: 'calc(var(--tabbar-h) + var(--tabbar-bottom) + 16px)' }}>
+        <div ref={phoneRef} className="min-h-dvh bg-bg overflow-x-clip" style={{ paddingBottom: 'calc(var(--tabbar-h) + var(--tabbar-bottom) + 16px)' }}>
           <VersionBanner />
           <TabKeepAlive />
         </div>
@@ -118,7 +118,7 @@ export default function AppShell() {
     <ShellContext.Provider value={shell}>
       {/* The content takes the whole window; the glass sidebar floats above it, 8 px inside
           the window (macOS 26). Pages leave --content-left free; heroes may bleed under the glass. */}
-      <div className="relative h-[100dvh] overflow-hidden bg-bg"
+      <div className="relative h-dvh overflow-hidden bg-bg"
         style={{ '--content-left': device === 'desktop' && sidebarOpen ? 'calc(var(--sidebar-w) + var(--sidebar-inset))' : '0px' } as React.CSSProperties}>
         {device === 'desktop' && sidebarOpen && (
           <div className="absolute z-30" style={{ top: 'var(--sidebar-inset)', bottom: 'var(--sidebar-inset)', left: 'var(--sidebar-inset)' }}>
@@ -155,7 +155,7 @@ export default function AppShell() {
 /** The IPTV's address, opened by an account that has no IPTV. */
 function NoIptvAccess({ onLogout }: { onLogout: () => void }) {
   return (
-    <main className="min-h-[100dvh] grid place-items-center bg-bg px-4">
+    <main className="min-h-dvh grid place-items-center bg-bg px-4">
       <EmptyState
         icon={<RadioTower strokeWidth={1.25} />}
         title="Pas d’accès à l’IPTV"

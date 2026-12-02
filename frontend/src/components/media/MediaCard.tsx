@@ -138,7 +138,7 @@ export default function MediaCard({ item, progress, duration, subtitle, shape = 
             <span className="absolute left-2.5 top-1 text-[40px] font-bold leading-none text-white tabular [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]" aria-hidden="true">{rank}</span>
           )}
           {(caption || wide) && (
-            <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/70 to-transparent pointer-events-none" aria-hidden="true" />
+            <span className="absolute inset-x-0 bottom-0 h-1/2 bg-linear-to-t from-black/70 to-transparent pointer-events-none" aria-hidden="true" />
           )}
           {caption && !wide && (
             <span className="absolute inset-x-0 bottom-5 text-center text-[13px] text-white/70 truncate px-2">{caption}</span>
@@ -147,7 +147,7 @@ export default function MediaCard({ item, progress, duration, subtitle, shape = 
             <span className="absolute inset-x-0 bottom-0 flex items-center gap-2 px-3 pb-2.5 text-[13px] font-semibold text-white">
               <Play size={11} strokeWidth={0} fill="currentColor" aria-hidden="true" />
               {pct > 0 && pct < 100 && (
-                <span className="w-8 h-[3px] rounded-full bg-white/35 overflow-hidden flex-shrink-0">
+                <span className="w-8 h-[3px] rounded-full bg-white/35 overflow-hidden shrink-0">
                   <span className="block h-full rounded-full bg-white" style={{ width: `${pct}%` }} />
                 </span>
               )}
@@ -173,7 +173,7 @@ export default function MediaCard({ item, progress, duration, subtitle, shape = 
           type="button"
           aria-haspopup="menu"
           aria-label={`Options de « ${item.title} »`}
-          className="absolute top-0 right-0 w-11 h-11 grid place-items-center outline-none
+          className="absolute top-0 right-0 w-11 h-11 grid place-items-center outline-hidden
             [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity duration-fast"
           onClick={(e) => menu.openFrom(e.currentTarget, menuItems(), item.title)}
         >

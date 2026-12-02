@@ -67,10 +67,10 @@ export default function LoginPage() {
     }
   }
 
-  const field = 'w-full bg-transparent outline-none text-label placeholder:text-label3 px-4 min-h-[44px] text-[17px] md:text-[15px]'
+  const field = 'w-full bg-transparent outline-hidden text-label placeholder:text-label3 px-4 min-h-[44px] text-[17px] md:text-[15px]'
 
   return (
-    <main className="min-h-[100dvh] grid place-items-center bg-bg px-4 safe-x" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+    <main className="min-h-dvh grid place-items-center bg-bg px-4 safe-x" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
       <div className="w-full max-w-[340px] flex flex-col items-center" style={{ animation: 'nx-fade-in 250ms var(--ease-out) both' }}>
         <img src="/icons/icon-192.png" alt="" width={72} height={72} className="rounded-[16px] mb-5" />
         <h1 className="text-[26px] font-semibold tracking-[-0.02em] text-label text-center">{iptv ? 'Se connecter à l’IPTV' : 'Se connecter à Nexus'}</h1>

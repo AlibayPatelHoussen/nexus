@@ -55,7 +55,7 @@ export default function MediaRow({ title, items, onSeeAll, isLoading, kind = 'po
         <div ref={scroller} className="shelf__scroller scrollbar-none">
           {isLoading
             ? Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} className={cn('w-full rounded-card', kind === 'wide' ? 'aspect-video' : 'aspect-[2/3]')} />
+                <Skeleton key={i} className={cn('w-full rounded-card', kind === 'wide' ? 'aspect-video' : 'aspect-2/3')} />
               ))
             : items.map((x, i) => {
                 const r = isRowItem(x) ? x : { item: x }

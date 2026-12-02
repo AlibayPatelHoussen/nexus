@@ -85,7 +85,7 @@ function RichText({ text }: { text: string }) {
           <span key={i}>
             {part.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g).map((piece, j) => {
               if (piece.startsWith('`') && piece.endsWith('`') && piece.length > 2) {
-                return <code key={j} className="font-mono text-[0.92em] px-1 rounded bg-fill">{piece.slice(1, -1)}</code>
+                return <code key={j} className="font-mono text-[0.92em] px-1 rounded-sm bg-fill">{piece.slice(1, -1)}</code>
               }
               if (piece.startsWith('**') && piece.endsWith('**') && piece.length > 4) {
                 return <strong key={j} className="font-semibold">{piece.slice(2, -2)}</strong>
@@ -385,7 +385,7 @@ export default function JarvisPage() {
         placeholder={listening ? 'Je t’écoute…' : 'Écrire à Jarvis…'}
         aria-label="Message pour Jarvis"
         enterKeyHint="send"
-        className="flex-1 min-w-0 resize-none bg-transparent outline-none text-body text-label placeholder:text-label3 py-2 px-2 max-h-40 max-md:text-[17px]"
+        className="flex-1 min-w-0 resize-none bg-transparent outline-hidden text-body text-label placeholder:text-label3 py-2 px-2 max-h-40 max-md:text-[17px]"
       />
       <button type="submit" disabled={busy || !input.trim()} aria-label="Envoyer" title="Envoyer"
         className="w-10 h-10 flex-none grid place-items-center rounded-full bg-accent-fill text-white disabled:opacity-40 active:opacity-80 transition-opacity duration-fast">
@@ -415,13 +415,13 @@ function Line({ item, onConfirm }: {
   switch (item.kind) {
     case 'user':
       return (
-        <motion.div {...appear} className="self-end max-w-[85%] px-4 py-2.5 rounded-[20px] rounded-br-md bg-accent-fill text-white text-body whitespace-pre-wrap break-words">
+        <motion.div {...appear} className="self-end max-w-[85%] px-4 py-2.5 rounded-[20px] rounded-br-md bg-accent-fill text-white text-body whitespace-pre-wrap wrap-break-word">
           {item.text}
         </motion.div>
       )
     case 'assistant':
       return (
-        <motion.div {...appear} className="self-start max-w-[85%] px-4 py-2.5 rounded-[20px] rounded-bl-md bg-surface text-label text-body whitespace-pre-wrap break-words">
+        <motion.div {...appear} className="self-start max-w-[85%] px-4 py-2.5 rounded-[20px] rounded-bl-md bg-surface text-label text-body whitespace-pre-wrap wrap-break-word">
           <RichText text={item.text} />
           {item.streaming && <span className="inline-block w-[2px] h-[1em] align-[-0.15em] ml-0.5 bg-label2 animate-pulse motion-reduce:animate-none" aria-hidden="true" />}
         </motion.div>

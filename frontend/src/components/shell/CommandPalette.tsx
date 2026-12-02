@@ -52,7 +52,7 @@ export default function CommandPalette({ open, onClose, onLogout }: { open: bool
 
   let lastGroup = ''
   return createPortal(
-    <div className="fixed inset-0 z-[140]">
+    <div className="fixed inset-0 z-140">
       <div className="absolute inset-0" onClick={onClose} style={{ background: 'rgba(0,0,0,.12)', animation: `nx-fade-in 150ms ${closing ? 'reverse' : ''} both` }} />
       <div
         ref={ref}
@@ -63,7 +63,7 @@ export default function CommandPalette({ open, onClose, onLogout }: { open: bool
         style={{ boxShadow: 'var(--shadow-sheet)', animation: closing ? 'nx-pop 120ms var(--ease-out) reverse both' : 'nx-pop 180ms var(--ease-out) both' }}
       >
         <div className="flex items-center gap-2.5 px-4 h-[52px]">
-          <Search size={20} strokeWidth={1.5} className="text-label2 flex-shrink-0" aria-hidden="true" />
+          <Search size={20} strokeWidth={1.5} className="text-label2 shrink-0" aria-hidden="true" />
           <input
             ref={input}
             value={q}
@@ -79,7 +79,7 @@ export default function CommandPalette({ open, onClose, onLogout }: { open: bool
             aria-expanded="true"
             aria-controls="palette-results"
             aria-activedescendant={results[index] ? `palette-${results[index].id}` : undefined}
-            className="flex-1 bg-transparent outline-none text-[20px] font-light text-label placeholder:text-label3"
+            className="flex-1 bg-transparent outline-hidden text-[20px] font-light text-label placeholder:text-label3"
             autoComplete="off"
             spellCheck={false}
           />

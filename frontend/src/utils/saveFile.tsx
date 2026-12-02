@@ -84,7 +84,7 @@ async function fetchAndShare(t: SaveTarget, type: string) {
     toast.custom((tt) => (
       <div role="status" className="flex items-center gap-3 p-3 pr-2 rounded-[22px] glass-strong w-[min(92vw,380px)] text-body"
         style={{ opacity: tt.visible ? 1 : 0, transition: 'opacity 200ms var(--ease-out)' }}>
-        <ArrowDownToLine size={18} strokeWidth={1.75} className="flex-shrink-0 text-accent" aria-hidden="true" />
+        <ArrowDownToLine size={18} strokeWidth={1.75} className="shrink-0 text-accent" aria-hidden="true" />
         <span className="flex-1 min-w-0">
           <span className="block font-semibold text-label truncate">{t.name}</span>
           <span className="block mt-1.5 h-[4px] rounded-full bg-fill overflow-hidden" role="progressbar" aria-label={`Préparation de ${t.name}`}
@@ -95,7 +95,7 @@ async function fetchAndShare(t: SaveTarget, type: string) {
             {pct == null ? 'Préparation…' : `${pct} % · ${formatBytes(loaded)} sur ${formatBytes(total)}`}
           </span>
         </span>
-        <button type="button" className="w-11 h-11 flex-shrink-0 grid place-items-center rounded-full text-label2 hoverable"
+        <button type="button" className="w-11 h-11 shrink-0 grid place-items-center rounded-full text-label2 hoverable"
           onClick={() => { cancelled = true; xhr.abort(); toast.dismiss(id) }} aria-label={`Annuler ${t.name}`} title="Annuler">
           <X size={16} strokeWidth={1.75} />
         </button>
@@ -138,7 +138,7 @@ async function share(file: File): Promise<void> {
     toast.custom((tt) => (
       <div role="status" className="flex items-center gap-3 p-3 pr-2.5 rounded-[22px] glass-strong w-[min(92vw,380px)] text-body"
         style={{ opacity: tt.visible ? 1 : 0, transition: 'opacity 200ms var(--ease-out)' }}>
-        <ArrowDownToLine size={18} strokeWidth={1.75} className="flex-shrink-0 text-accent" aria-hidden="true" />
+        <ArrowDownToLine size={18} strokeWidth={1.75} className="shrink-0 text-accent" aria-hidden="true" />
         <span className="flex-1 min-w-0">
           <span className="block font-semibold text-label truncate">{file.name}</span>
           <span className="block text-label2">Prêt · {formatBytes(file.size)}</span>

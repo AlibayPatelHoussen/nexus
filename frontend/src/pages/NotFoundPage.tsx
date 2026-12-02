@@ -6,7 +6,7 @@ import EmptyState from '@/components/ui/EmptyState'
 export default function NotFoundPage() {
   const navigate = useNavigate()
   return (
-    <main className="min-h-[100dvh] grid place-items-center bg-bg gutter safe-x">
+    <main className="min-h-dvh grid place-items-center bg-bg gutter safe-x">
       <EmptyState
         icon={<Compass strokeWidth={1.25} />}
         title="Page introuvable"

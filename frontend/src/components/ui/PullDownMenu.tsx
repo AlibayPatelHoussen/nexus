@@ -74,7 +74,7 @@ export default function PullDownMenu<T extends string | number>({ value, options
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${label} : ${options.find((o) => o.value === value)?.label ?? ''}`}
-        className={cn('inline-flex items-center gap-1.5 rounded-pill outline-none focus-visible:ring-2 focus-visible:ring-accent', className)}
+        className={cn('inline-flex items-center gap-1.5 rounded-pill outline-hidden focus-visible:ring-2 focus-visible:ring-accent', className)}
         onClick={() => setOpen((o) => !o)}
       >
         {children}
@@ -89,7 +89,7 @@ export default function PullDownMenu<T extends string | number>({ value, options
               tabIndex={-1}
               onKeyDown={onKey}
               className={cn(
-                'fixed z-[120] glass-strong outline-none overflow-y-auto overscroll-contain',
+                'fixed z-120 glass-strong outline-hidden overflow-y-auto overscroll-contain',
                 phone ? 'w-[250px] p-2 rounded-[26px] max-h-[60vh]' : 'min-w-[200px] max-w-[260px] p-[6px] rounded-[16px] max-h-[60vh]',
               )}
               style={{ left: pos.left, top: pos.top, bottom: pos.bottom, transformOrigin: pos.up ? 'bottom left' : 'top left' }}
@@ -108,12 +108,12 @@ export default function PullDownMenu<T extends string | number>({ value, options
                   onClick={() => choose(o.value)}
                   className={cn(
                     'w-full flex items-center gap-2 text-left text-label',
-                    phone ? 'min-h-[44px] px-4 rounded-[18px] text-[17px] active:bg-[var(--glass-hover)]' : 'px-2.5 py-[5px] rounded-[10px] text-body',
+                    phone ? 'min-h-[44px] px-4 rounded-[18px] text-[17px] active:bg-(--glass-hover)' : 'px-2.5 py-[5px] rounded-[10px] text-body',
                     !phone && active === i && 'bg-accent text-white',
-                    phone && active === i && 'bg-[var(--glass-hover)]',
+                    phone && active === i && 'bg-(--glass-hover)',
                   )}
                 >
-                  <span className="w-4 flex justify-center flex-shrink-0" aria-hidden="true">
+                  <span className="w-4 flex justify-center shrink-0" aria-hidden="true">
                     {o.value === value && <Check size={phone ? 16 : 13} strokeWidth={2.5} />}
                   </span>
                   <span className="flex-1 truncate">{o.label}</span>

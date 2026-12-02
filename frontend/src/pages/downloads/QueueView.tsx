@@ -154,17 +154,17 @@ function Row({ d, onAction }: { d: Download; onAction: (d: Download, a: Action) 
   const content = (
     <div role="listitem" className="nx-row nx-row-inset relative flex items-center gap-3 px-4 py-2.5" {...(!phone ? menu.bind(items, d.title) : {})}>
       <Artwork src={d.poster_url} alt="" ratio={video ? '16 / 9' : '2 / 3'} type={d.kind} cover={video}
-        className={cn('flex-shrink-0 rounded-[5px]', video ? 'w-[72px]' : 'w-[40px]')} />
+        className={cn('shrink-0 rounded-[5px]', video ? 'w-[72px]' : 'w-[40px]')} />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className={cn('truncate text-label', phone ? 'text-[17px]' : 'text-body font-medium')}>{d.title}</span>
-          <KindBadge kind={d.kind} className="flex-shrink-0" />
+          <KindBadge kind={d.kind} className="shrink-0" />
         </div>
         <p className="text-subhead text-label2 truncate">{[describe(d) || (video ? 'Vidéo' : 'Film'), SOURCE_INFO[d.source_script]?.site].filter(Boolean).join(' · ')}</p>
         {d.status === 'running' ? <ProgressLine d={d} /> : <p className="text-caption text-label2 truncate mt-0.5">{statusText(d)}</p>}
       </div>
       {!phone && (
-        <div className="flex items-center gap-1 flex-shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {d.status === 'done' && <Button size="small" variant="secondary" onClick={() => onAction(d, 'open')}>Ouvrir</Button>}
           {d.status === 'running' && <IconButton label="Pause" onClick={() => onAction(d, 'pause')}><Pause size={15} /></IconButton>}
           {d.status === 'paused' && <IconButton label="Reprendre" onClick={() => onAction(d, 'resume')}><Play size={15} /></IconButton>}
@@ -173,7 +173,7 @@ function Row({ d, onAction }: { d: Download; onAction: (d: Download, a: Action) 
         </div>
       )}
       {phone && d.status === 'done' && (
-        <button type="button" className="flex-shrink-0 h-8 px-3 rounded-full bg-fill text-accent-text text-subhead font-semibold" onClick={() => onAction(d, 'open')}>Ouvrir</button>
+        <button type="button" className="shrink-0 h-8 px-3 rounded-full bg-fill text-accent-text text-subhead font-semibold" onClick={() => onAction(d, 'open')}>Ouvrir</button>
       )}
       {menu.element}
     </div>

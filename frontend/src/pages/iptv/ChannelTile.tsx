@@ -68,7 +68,7 @@ export function StatusDot({ channel }: { channel: Pick<IptvChannel, 'status' | '
   const on = channel.status === 'online'
   return (
     <span
-      className={cn('inline-block w-2 h-2 rounded-full flex-shrink-0', on ? 'bg-ok' : 'bg-label3')}
+      className={cn('inline-block w-2 h-2 rounded-full shrink-0', on ? 'bg-ok' : 'bg-label3')}
       role="img"
       aria-label={on ? 'Disponible (vérifiée)' : `Indisponible${channel.statusReason ? ` : ${channel.statusReason}` : ''}`}
       title={on ? 'Disponible (vérifiée)' : `Indisponible${channel.statusReason ? ` — ${channel.statusReason}` : ''}`}
@@ -88,10 +88,10 @@ export const ChannelTile = memo(function ChannelTile({ channel, onOpen, compact 
       <button
         type="button"
         onClick={() => onOpen(channel)}
-        className="block w-full text-left rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        className="block w-full text-left rounded-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
         aria-label={`Regarder ${channel.name}`}
       >
-        <ChannelLogo channel={channel} className={cn('w-full aspect-video rounded-card transition-transform duration-fast ease-out group-active:scale-[0.97]', compact && 'aspect-[16/10]')} />
+        <ChannelLogo channel={channel} className={cn('w-full aspect-video rounded-card transition-transform duration-fast ease-out group-active:scale-[0.97]', compact && 'aspect-16/10')} />
         <span className="mt-2 flex items-center gap-1.5 min-w-0">
           <StatusDot channel={channel} />
           <span className="text-subhead font-semibold text-label truncate">{channel.name}</span>

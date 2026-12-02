@@ -1,8 +1,273 @@
-@import './design/tokens.css';
+@import './design/tokens.css' layer(base);
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+/*
+  Tailwind's names for the design tokens (src/design/tokens.css): every colour, radius, font and
+  size comes from there. « inline »: a class uses the token itself (`.text-label { color:
+  var(--label) }`), so a token changed in one place (light text over an image, a sheet, dark
+  mode) changes the classes there too — not a value read once for the whole page.
+*/
+@theme inline {
+  --font-sans: var(--font);
+  --font-mono: var(--font-mono);
+
+  --color-bg: var(--bg);
+  --color-grouped: var(--bg-grouped);
+  --color-surface: var(--surface);
+  --color-surface2: var(--surface-2);
+  --color-fill: var(--fill);
+  --color-fill2: var(--fill-2);
+  --color-separator: var(--separator);
+  --color-label: var(--label);
+  --color-label2: var(--label-2);
+  --color-label3: var(--label-3);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--green);
+  --color-ok-text: var(--green-text);
+  --color-warn: var(--orange);
+  --color-warn-text: var(--orange-text);
+  --color-danger: var(--red);
+  --color-danger-text: var(--red-text);
+
+  --text-largetitle: var(--text-largetitle);
+  --text-largetitle--line-height: 1.12;
+  --text-largetitle--letter-spacing: var(--track-largetitle);
+  --text-largetitle--font-weight: 700;
+  --text-title: var(--text-title);
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: var(--track-title);
+  --text-title--font-weight: 700;
+  --text-headline: var(--text-headline);
+  --text-headline--line-height: 1.3;
+  --text-headline--font-weight: 600;
+  --text-body: var(--text-body);
+  --text-body--line-height: 1.38;
+  --text-callout: var(--text-callout);
+  --text-callout--line-height: 1.47;
+  --text-subhead: var(--text-subhead);
+  --text-subhead--line-height: 1.33;
+  --text-caption: var(--text-caption);
+  --text-caption--line-height: 1.3;
+
+  --radius-card: var(--r-card);
+  --radius-group: var(--r-group);
+  --radius-control: var(--r-control);
+  --radius-sheet: var(--r-sheet);
+  --radius-glass: var(--r-glass);
+  --radius-sidebar: var(--r-sidebar);
+  --radius-pill: var(--r-pill);
+
+  --transition-duration-fast: 150ms;
+  --default-transition-duration: 200ms;
+  --transition-duration-slow: 250ms;
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --min-height-row: var(--row-h);
+  --min-height-control: var(--control-h);
+  --min-height-hit: var(--hit);
+
+  --min-width-hit: var(--hit);
+
+  --height-toolbar: var(--toolbar-h);
+  --height-control: var(--control-h);
+}
+
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility text-balance {
+  text-wrap: balance;
+}
+
+@utility material-bar {
+  background: var(--material-bar);
+  backdrop-filter: var(--material-blur);
+  -webkit-backdrop-filter: var(--material-blur);
+}
+
+@utility material-sidebar {
+  background: var(--material-sidebar);
+  backdrop-filter: var(--material-blur);
+  -webkit-backdrop-filter: var(--material-blur);
+}
+
+@utility glass {
+  /* Liquid Glass (navigation layer only, see CLAUDE.md). Small UI: bars, buttons. */
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-rim), var(--glass-shadow);
+  color: var(--glass-label);
+}
+
+@utility glass-float {
+  /* Floating tab bar (iPhone): the glass plus the light on its thick edge and a deeper
+     shadow, so it reads as an object floating above the content */
+  box-shadow:
+    var(--glass-rim), var(--glass-specular), var(--glass-float-shadow);
+}
+
+@utility glass-strong {
+  /* Large UI: sidebar, sheets, menus, popovers */
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: var(--glass-filter-strong);
+  backdrop-filter: var(--glass-filter-strong);
+  box-shadow: var(--glass-rim-strong), var(--glass-shadow-strong);
+  color: var(--glass-label);
+}
+
+@utility glass-clear {
+  /* Clear: controls floating over media (player, hero); always on dark imagery */
+  background: var(--glass-clear);
+  -webkit-backdrop-filter: blur(10px) saturate(180%);
+  backdrop-filter: blur(10px) saturate(180%);
+  box-shadow:
+    var(--glass-clear-rim),
+    0 4px 18px rgba(0, 0, 0, 0.18);
+  color: #fff;
+}
+
+@utility glass-over-art {
+  /* Bar buttons floating over the billboard (owner's request): the clear-glass
+     rim and a light tint, but no backdrop blur, so the artwork stays sharp */
+  background: rgba(0, 0, 0, 0.18);
+  box-shadow: var(--glass-clear-rim);
+  color: #fff;
+}
+
+@utility glass-bar {
+  /* Bar buttons at the top of every page (owner's request: nothing blurred at the top):
+     the glass fill and rim, no backdrop blur, no soft shadow halo */
+  background: var(--glass-fill);
+  box-shadow: var(--glass-rim);
+}
+
+@utility glass-media {
+  /* Clear glass over video (player): clear variant + the HIG's ~35 % dimming for bright media */
+  background: rgba(20, 20, 22, 0.42);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  box-shadow:
+    var(--glass-clear-rim),
+    0 8px 28px rgba(0, 0, 0, 0.32);
+  color: #fff;
+  /* Panels over video (« Épisodes », « Diffuser »): same glass, denser, so lists stay
+     readable over bright frames */
+  &.glass-media-dense {
+    background: rgba(18, 18, 20, 0.7);
+  }
+}
+
+@utility glass-media-dense {
+  /* Panels over video (« Épisodes », « Diffuser »): same glass, denser, so lists stay
+     readable over bright frames */
+  &.glass-media {
+    background: rgba(18, 18, 20, 0.7);
+  }
+}
+
+@utility edge-bar {
+  /* iOS 26 / macOS 26 bars: no background of their own and no hairline; the content
+     scrolling under them dissolves (blur + fade, the kit's "Scroll Edge Effect – Soft") */
+  isolation: isolate;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 -22px 0;
+    z-index: -1;
+    pointer-events: none;
+    /* No blur at the top of the screen (owner's request): the bar is the page colour,
+       then the content fades in sharply below it */
+    background: linear-gradient(
+      to bottom,
+      var(--bg) 0%,
+      var(--bg) 72%,
+      transparent 100%
+    );
+  }
+}
+
+@utility edge-fade-b {
+  /* Scroll edge effect under a floating bar: content dissolves instead of a hard line */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - 28px),
+    transparent
+  );
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+@utility hairline-b {
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+}
+
+@utility hairline-t {
+  box-shadow: inset 0 0.5px 0 var(--separator);
+}
+
+@utility hairline-r {
+  box-shadow: inset -0.5px 0 0 var(--separator);
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility safe-b {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@utility safe-t {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+@utility safe-x {
+  /* Side gutter that also clears the notch in landscape */
+  padding-left: max(var(--gutter, 0px), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--gutter, 0px), env(safe-area-inset-right, 0px));
+}
+
+@utility gutter {
+  --gutter: 16px;
+}
+
+@utility pressable {
+  /* Touch feedback instead of hover on phones: the highlight appears at once
+     and fades out when the finger lifts (UITableView) */
+  transition:
+    background-color 350ms var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out);
+  @media (hover: none) {
+    &:active {
+      background: var(--fill);
+      transition-duration: 0s;
+    }
+  }
+}
+
+@utility hoverable {
+  @media (hover: hover) {
+    &:hover {
+      background: var(--fill-2);
+    }
+  }
+}
+
+@utility press-soft {
+  /* Cards: lighter press than buttons (big surfaces) */
+  --press-scale: 0.975;
+}
 
 @layer base {
   html {
@@ -70,92 +335,6 @@
       scroll-behavior: auto !important;
     }
   }
-}
-
-@layer utilities {
-  .tabular { font-variant-numeric: tabular-nums; }
-  .text-balance { text-wrap: balance; }
-  .material-bar { background: var(--material-bar); backdrop-filter: var(--material-blur); -webkit-backdrop-filter: var(--material-blur); }
-  .material-sidebar { background: var(--material-sidebar); backdrop-filter: var(--material-blur); -webkit-backdrop-filter: var(--material-blur); }
-  /* Liquid Glass (navigation layer only, see CLAUDE.md). Small UI: bars, buttons. */
-  .glass {
-    background: var(--glass-fill);
-    -webkit-backdrop-filter: var(--glass-filter);
-    backdrop-filter: var(--glass-filter);
-    box-shadow: var(--glass-rim), var(--glass-shadow);
-    color: var(--glass-label);
-  }
-  /* Floating tab bar (iPhone): the glass plus the light on its thick edge and a deeper
-     shadow, so it reads as an object floating above the content */
-  .glass-float { box-shadow: var(--glass-rim), var(--glass-specular), var(--glass-float-shadow); }
-  /* Large UI: sidebar, sheets, menus, popovers */
-  .glass-strong {
-    background: var(--glass-fill-strong);
-    -webkit-backdrop-filter: var(--glass-filter-strong);
-    backdrop-filter: var(--glass-filter-strong);
-    box-shadow: var(--glass-rim-strong), var(--glass-shadow-strong);
-    color: var(--glass-label);
-  }
-  /* Clear: controls floating over media (player, hero); always on dark imagery */
-  .glass-clear {
-    background: var(--glass-clear);
-    -webkit-backdrop-filter: blur(10px) saturate(180%);
-    backdrop-filter: blur(10px) saturate(180%);
-    box-shadow: var(--glass-clear-rim), 0 4px 18px rgba(0, 0, 0, 0.18);
-    color: #fff;
-  }
-  /* Bar buttons floating over the billboard (owner's request): the clear-glass
-     rim and a light tint, but no backdrop blur, so the artwork stays sharp */
-  .glass-over-art {
-    background: rgba(0, 0, 0, 0.18);
-    box-shadow: var(--glass-clear-rim);
-    color: #fff;
-  }
-  /* Bar buttons at the top of every page (owner's request: nothing blurred at the top):
-     the glass fill and rim, no backdrop blur, no soft shadow halo */
-  .glass-bar {
-    background: var(--glass-fill);
-    box-shadow: var(--glass-rim);
-  }
-  /* Clear glass over video (player): clear variant + the HIG's ~35 % dimming for bright media */
-  .glass-media {
-    background: rgba(20, 20, 22, 0.42);
-    -webkit-backdrop-filter: blur(18px) saturate(180%);
-    backdrop-filter: blur(18px) saturate(180%);
-    box-shadow: var(--glass-clear-rim), 0 8px 28px rgba(0, 0, 0, 0.32);
-    color: #fff;
-  }
-  /* Panels over video (« Épisodes », « Diffuser »): same glass, denser, so lists stay
-     readable over bright frames */
-  .glass-media.glass-media-dense { background: rgba(18, 18, 20, 0.7); }
-  /* iOS 26 / macOS 26 bars: no background of their own and no hairline; the content
-     scrolling under them dissolves (blur + fade, the kit's "Scroll Edge Effect – Soft") */
-  .edge-bar { isolation: isolate; }
-  .edge-bar::before {
-    content: ""; position: absolute; inset: 0 0 -22px 0; z-index: -1; pointer-events: none;
-    /* No blur at the top of the screen (owner's request): the bar is the page colour,
-       then the content fades in sharply below it */
-    background: linear-gradient(to bottom, var(--bg) 0%, var(--bg) 72%, transparent 100%);
-  }
-  /* Scroll edge effect under a floating bar: content dissolves instead of a hard line */
-  .edge-fade-b { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
-  .hairline-b { box-shadow: inset 0 -0.5px 0 var(--separator); }
-  .hairline-t { box-shadow: inset 0 0.5px 0 var(--separator); }
-  .hairline-r { box-shadow: inset -0.5px 0 0 var(--separator); }
-  .scrollbar-none { scrollbar-width: none; }
-  .scrollbar-none::-webkit-scrollbar { display: none; }
-  .safe-b { padding-bottom: env(safe-area-inset-bottom, 0px); }
-  .safe-t { padding-top: env(safe-area-inset-top, 0px); }
-  /* Side gutter that also clears the notch in landscape */
-  .safe-x { padding-left: max(var(--gutter, 0px), env(safe-area-inset-left, 0px)); padding-right: max(var(--gutter, 0px), env(safe-area-inset-right, 0px)); }
-  .gutter { --gutter: 16px; }
-  /* Touch feedback instead of hover on phones: the highlight appears at once
-     and fades out when the finger lifts (UITableView) */
-  .pressable { transition: background-color 350ms var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
-  @media (hover: hover) { .hoverable:hover { background: var(--fill-2); } }
-  @media (hover: none) { .pressable:active { background: var(--fill); transition-duration: 0s; } }
-  /* Cards: lighter press than buttons (big surfaces) */
-  .press-soft { --press-scale: 0.975; }
 }
 
 /* ── Press: controls shrink a little under the finger / click and spring back
