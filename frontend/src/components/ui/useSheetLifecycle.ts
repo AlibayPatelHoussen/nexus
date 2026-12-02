@@ -20,7 +20,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  * Modal behaviour: Escape closes, Tab stays inside, page behind does not
  * scroll, focus goes back where it was on close.
  */
-export function useModal(open: boolean, onClose: () => void, initialFocus?: React.RefObject<HTMLElement>) {
+export function useModal(open: boolean, onClose: () => void, initialFocus?: React.RefObject<HTMLElement | null>) {
   const ref = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
   close.current = onClose

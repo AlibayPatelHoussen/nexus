@@ -15,7 +15,7 @@ interface SheetProps {
   role?:     'dialog' | 'alertdialog'
   /** False while an action runs: no dismiss by Escape / backdrop / swipe */
   dismissible?: boolean
-  initialFocus?: React.RefObject<HTMLElement>
+  initialFocus?: React.RefObject<HTMLElement | null>
   className?: string
   /** Phone: header with "Annuler" / action buttons like a UIKit modal */
   phoneHeader?: { left?: React.ReactNode; right?: React.ReactNode }

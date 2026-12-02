@@ -1,5 +1,5 @@
 import {
-  Activity, BookOpen, Bot, Download, Film, Folder, Gauge, ListPlus, RadioTower, Settings, SquareTerminal, Tv, Wifi, Youtube,
+  Activity, BookOpen, Bot, Download, Film, Folder, Gauge, ListPlus, RadioTower, Settings, SquarePlay, SquareTerminal, Tv, Wifi,
   type LucideIcon,
 } from 'lucide-react'
 import { canSee, iptvTab, type Access } from './access'
@@ -29,7 +29,7 @@ export const NAV: NavItem[] = [
   { to: '/ma-liste',  label: 'Ma liste',       icon: ListPlus,       section: 'media',  need: 'media', keywords: 'favoris à voir plus tard' },
   { to: '/cinema',    label: 'Films et séries', icon: Film,          section: 'media',  need: 'media', keywords: 'cinéma vidéo' },
   { to: '/animes',    label: 'Animes',         icon: Tv,             section: 'media',  need: 'media' },
-  { to: '/youtube',   label: 'YouTube',        icon: Youtube,        section: 'media',  need: 'media', keywords: 'vidéos chaînes' },
+  { to: '/youtube',   label: 'YouTube',        icon: SquarePlay,     section: 'media',  need: 'media', keywords: 'vidéos chaînes' },
   { to: '/iptv',      label: 'IPTV',           icon: RadioTower,     section: 'media',  need: 'iptv', keywords: 'télévision tv direct live chaînes m3u iptv-org' },
   { to: '/manga',     label: 'Manga',          icon: BookOpen,       section: 'media',  need: 'media', keywords: 'scans webtoon lecture' },
   { to: '/downloads', label: 'Téléchargements', icon: Download,      section: 'media',  need: 'media', keywords: 'télécharger anime-sama movix youtube file d’attente' },

@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — New major versions of the interface's packages
+- **React 19** (and zustand 5, framer-motion 14, Lucide 1, date-fns 4, pdf.js 6, xterm 6): every page works as before (126 interface tests, 79 end-to-end tests, screenshots on iPhone and desktop)
+- Lucide 1 no longer draws brand logos: the YouTube section's icon is now a play button in a rounded square
+- The manga reader's PDF pages are drawn the way pdf.js 6 asks (the canvas itself)
+
 ### Changed — New major versions of the server's packages
 - **Express 5** (and helmet 8, express-rate-limit 8, bcryptjs 3, dotenv 18, mime-types 3, web-push 4, Jest 30): every page, stream, download, sign-in, notification and test works as before (454 server tests, 79 end-to-end tests). What Express 5 changed is kept as it was for Nexus: query strings with lists, an empty body, files sent from a hidden folder
 - chokidar removed (no longer used); undici stays on 6.x until the server's Node.js is known (its next versions need Node 20.18 / 22.19)

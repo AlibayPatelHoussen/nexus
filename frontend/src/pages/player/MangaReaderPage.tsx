@@ -109,7 +109,7 @@ export default function MangaReaderPage() {
   // Touch screens: the reader's own zoom (two fingers, double tap), see components/media/readerZoom
   const coarse = useCoarsePointer()
   const taps = useRef(tapTracker())
-  const tapTimer = useRef<ReturnType<typeof setTimeout>>()
+  const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const lastDoubleTap = useRef(0)
   const hscrollRef = useRef<HTMLDivElement>(null)
   const columnRef = useRef<HTMLDivElement>(null)
@@ -244,7 +244,7 @@ export default function MangaReaderPage() {
   const readPage = mode === 'vertical' ? vPage : currentPage
   const pendingSave = useRef<{ ch: string; page: number; total: number } | null>(null)
   const lastSaved = useRef('')
-  const saveTimer = useRef<ReturnType<typeof setTimeout>>()
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const flushSave = useCallback(() => {
     clearTimeout(saveTimer.current)
     const p = pendingSave.current
