@@ -167,7 +167,14 @@ jobs:
           ls -d /usr/lib/postgresql/*/bin
 
       - name: Run E2E tests
+        env:
+          # Playwright's whole message when a step fails (what it was waiting for)
+          E2E_VERBOSE: '1'
         run: npm run e2e
+
+      - name: Server log (on failure)
+        if: failure()
+        run: tail -n 120 /tmp/nexus-e2e/backend.log || true
 
       - name: Logs and screenshots (on failure)
         if: failure()
