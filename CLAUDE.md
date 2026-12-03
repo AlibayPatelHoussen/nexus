@@ -124,7 +124,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   PDF; the reader uses them first (`getChapterPages`, `usePdfDocument`), `mediaService.getById` falls back to them, the
   Manga library shows « Sur cet appareil » without a connection. `public/sw.js` keeps the app shell (`app-files.json`
   from the Vite plugin, cache `nexus-app-<version>`, matched with `ignoreVary`) and the kept titles' artwork, only
-  while a title is kept (page → SW message `offline`). A failed refresh without a server answer never signs out.
+  while a title is kept (page → SW message `offline`). Only Nexus refusing the session (401 on the refresh, `sessionRefused` in `services/api.ts`) signs out: no connection, a server restarting (500 / 502 / Cloudflare 52x) or 429 never does.
 - **Names for Jellyfin** (`services/renamer.ts`, `routes/rename.ts` → `/api/library/rename`, admins; UI
   `pages/settings/RenameRows.tsx`): films `Titre (Année) [tmdbid-N]/Titre (Année).ext`, shows `Titre (Année) [tmdbid-N]/Season NN/Titre
   SNNEMM.ext`. `planRenames` (preview) / `applyRenames` (under `MediaScanner.exclusive('rename')`): files moved (sudo fallback),
@@ -145,7 +145,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   → snapshots → deletions, 4 h a night at most, going on the next night; rebuilt on a new machine by `scripts/restaurer-serveur.sh`).
 - **Deploy**: GitHub webhook `routes/deploy.ts` only writes a request file; `scripts/auto-deploy.sh`
   (systemd path unit) runs `scripts/deploy.sh` outside the app (build, `scripts/migrate-db.sh`, restart).
-  Node.js: 26 LTS on the server and in the CI (`scripts/node-upgrade.sh [major]`: NodeSource, `pm2 update`, deploy.sh);
+  Node.js: 26 LTS on the server and in the CI (`scripts/node-upgrade.sh [major]`: runs as its own systemd unit `nexus-node-upgrade` —
+  Nexus, hence its Terminal, restarts during it —, NodeSource, `pm2 update`, deploy.sh under the auto-deploy lock);
   the server's Node bounds undici and @types/node (Dependabot ignores their majors until it moves).
   Settings › Version compares interface and server commits.
 - **Frontend** (`frontend/src`): React Router pages in `pages/`, React Query for server state,

@@ -1979,6 +1979,33 @@ test('downloads: one search over the five scripts, choose chapters, queue runs w
   await page.context().close()
 })
 
+test('session: the server restarting (refresh answering 502 / 500) never signs out; Nexus refusing it does', async () => {
+  const s = await login('admin', 'Admin1234')
+  const page = await newPage(s)
+  await page.goto(`${B}/dashboard`, { waitUntil: 'networkidle' })
+  // The server starting again behind Cloudflare: the token is no longer good, the refresh gets Cloudflare's
+  // page (502) or a server not quite up (500) — this device stays signed in, its session kept
+  for (const status of [502, 500]) {
+    await page.route('**/api/auth/refresh', (r) => r.fulfill({ status, contentType: 'text/html', body: '<h1>Bad gateway</h1>' }))
+    await page.route('**/api/auth/me', (r) => r.fulfill({ status: 401, contentType: 'application/json', body: '{"success":false}' }))
+    await page.reload({ waitUntil: 'networkidle' })
+    await sleep(1500)
+    assert(!page.url().includes('/login'), `${status}: still signed in (${page.url()})`)
+    eq(await page.evaluate(() => !!localStorage.getItem('nexus_refresh_token')), true, `${status}: the session kept on this device`)
+    await page.unroute('**/api/auth/refresh'); await page.unroute('**/api/auth/me')
+  }
+  // The server back: everything works, without signing in again
+  await page.goto(`${B}/settings`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('text=admin@e2e.io')
+  eq((await api('/api/auth/refresh', { method: 'POST', body: { refreshToken: s.refreshToken } })).status, 200, 'the session is still valid on the server')
+  // Nexus refusing the session (signed out elsewhere): this device is signed out
+  await page.route('**/api/auth/refresh', (r) => r.fulfill({ status: 401, contentType: 'application/json', body: '{"success":false,"error":"Refresh token revoked or expired"}' }))
+  await page.route('**/api/auth/me', (r) => r.fulfill({ status: 401, contentType: 'application/json', body: '{"success":false}' }))
+  await page.reload()
+  await page.waitForURL('**/login', { timeout: 15000 })
+  await page.context().close()
+})
+
 test('UI: logout', async () => {
   const page = await newPage(admin, { width: 1280, height: 800 })
   await page.goto(`${B}/dashboard`, { waitUntil: 'networkidle' })

@@ -198,7 +198,8 @@ with the rights of the Nexus account it talks for.
 
 First install (Ubuntu): `bash scripts/setup-server.sh` (Node.js 26, PostgreSQL, `.env`, schema, admin user).
 Node.js no longer maintained (the deploy says so): `sudo bash scripts/node-upgrade.sh` moves the server to
-Node.js 26 (LTS) — NodeSource's packages, pm2 onto it, Nexus rebuilt and restarted; `… node-upgrade.sh 24` for
+Node.js 26 (LTS) — NodeSource's packages, pm2 onto it, Nexus rebuilt and restarted; it runs as a service of its own,
+so it goes on when Nexus (and a Terminal open in it) restarts — `sudo journalctl -u nexus-node-upgrade -f -o cat` follows it; `… node-upgrade.sh 24` for
 another version, or to go back.
 
 Every update:
