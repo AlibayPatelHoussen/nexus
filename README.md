@@ -196,7 +196,10 @@ with the rights of the Nexus account it talks for.
 
 ## Production Deployment
 
-First install (Ubuntu): `bash scripts/setup-server.sh` (PostgreSQL, `.env`, schema, admin user).
+First install (Ubuntu): `bash scripts/setup-server.sh` (Node.js 26, PostgreSQL, `.env`, schema, admin user).
+Node.js no longer maintained (the deploy says so): `sudo bash scripts/node-upgrade.sh` moves the server to
+Node.js 26 (LTS) — NodeSource's packages, pm2 onto it, Nexus rebuilt and restarted; `… node-upgrade.sh 24` for
+another version, or to go back.
 
 Every update:
 

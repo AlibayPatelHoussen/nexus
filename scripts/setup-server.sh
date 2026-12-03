@@ -9,10 +9,10 @@ set -e
 
 echo "🔧 Setting up Nexus server..."
 
-# ── Node.js 20 ───────────────────────────────────────
+# ── Node.js 26 (LTS until April 2029; scripts/node-upgrade.sh moves a server to another) ──
 if ! command -v node &> /dev/null; then
-  echo "📦 Installing Node.js 20..."
-  curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+  echo "📦 Installing Node.js 26..."
+  curl -fsSL https://deb.nodesource.com/setup_26.x | sudo -E bash -
   sudo apt-get install -y nodejs
 fi
 

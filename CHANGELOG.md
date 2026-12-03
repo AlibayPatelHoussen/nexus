@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Node.js 26 on the server, in one command
+- The server still runs Node.js 20, which no longer gets security fixes (since April 2026). `sudo bash scripts/node-upgrade.sh` moves it to **Node.js 26** (the LTS, maintained until April 2029): NodeSource's packages, pm2 onto the new version (its processes kept), then Nexus rebuilt for it (node-pty compiled again) and restarted, checked by its health. `… node-upgrade.sh 24` for another version, or to go back
+- The CI tests everything on Node.js 26; a new server is installed with it (`setup-server.sh`); each deploy says when the server's Node.js is no longer maintained
+
 ### Changed — The development tools
 - **TypeScript 6**, **ESLint 10** (its new configuration format, `eslint.config.mjs`, with the same rules), typescript-eslint 8, eslint-plugin-react-hooks 7, concurrently 10, and the CI's GitHub Actions (checkout, setup-node, upload-artifact 7). Five values written and never read, found by ESLint 10, removed
 - Held back on purpose (Dependabot leaves them alone): TypeScript 7, not yet supported by the linter and the test runner; undici and the Node.js types, which follow the server's Node.js version
