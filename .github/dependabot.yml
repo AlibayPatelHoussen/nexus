@@ -20,12 +20,9 @@ updates:
       # TypeScript 7 (the native compiler): not yet supported by typescript-eslint (< 6.1) nor ts-jest (< 7)
       - dependency-name: "typescript"
         versions: [">=7"]
-      # undici 7+ / @types/node: follow the Node.js of the server (20.x for now: undici 7 needs 20.18.1,
-      # 8 needs 22.19); raise them with it
-      - dependency-name: "undici"
-        update-types: ["version-update:semver-major"]
+      # @types/node: the Node.js of the server (26, scripts/node-upgrade.sh); raised with it
       - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
+        versions: [">=27"]
     groups:
       # Released together, moved together
       react:

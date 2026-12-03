@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — The server on Node.js 26: undici 8 and Node 26 types
+- The server now runs Node.js 26: undici (which relays the IPTV through its VPN) moves to 8 and the Node.js types to 26; Nexus needs Node.js 22.19 or newer
+- The IPTV through the VPN works as before: undici 8 sends `http://` streams to the proxy as plain requests, Nexus asks it for a tunnel (`proxyTunnel`), as wireproxy expects
+
 ### Fixed — A server restart no longer signs you out
 - While the server was off or starting again (a reboot, an update), Cloudflare answered in its place (502), or the server was not quite up (500): the app took that answer for « session refused », signed the device out and even closed the session on the server — you had to sign in again. Now only Nexus itself refusing the session (signed out from Réglages, new password, account expired) signs out; otherwise the device stays signed in and asks again once the server is back
 
