@@ -35,7 +35,7 @@ export function readingState(chapters: Chapter[], rows: ChapterReading[], versio
   // The version being read (the last chapter opened), else the one shown
   const v = latest?.c?.language ?? version
   const list = chapters.filter((c) => !v || c.language === v).sort(byNumber)
-  let next: ReadingState['next'] = null
+  let next: ReadingState['next']
   if (latest?.c && !latest.r.completed) {
     next = { chapter: latest.c, page: latest.r.currentPage }
   } else {

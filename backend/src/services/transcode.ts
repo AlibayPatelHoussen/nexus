@@ -395,7 +395,7 @@ const segmentCount = (job: TranscodeJob) => job.cuts ? job.cuts.length - 1 : Mat
 /** Remux on demand: the segment muxer lists each segment once it is finished. */
 function refreshComplete(job: TranscodeJob) {
   if (!job.listFile || !job.runDir) return
-  let text = ''
+  let text: string
   try { text = fs.readFileSync(job.listFile, 'utf8') } catch { return }
   for (const line of text.split('\n')) {
     const m = /^(seg(\d{5})\.ts),/.exec(line)

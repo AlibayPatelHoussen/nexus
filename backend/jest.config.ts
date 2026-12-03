@@ -3,7 +3,8 @@ import type { Config } from 'jest'
 const config: Config = {
   testEnvironment: 'node',
   transform: {
-    '^.+\\.ts$': 'ts-jest',
+    // (+ Jest's globals for the tests: TypeScript ≥ 6 only loads the types listed)
+    '^.+\\.ts$': ['ts-jest', { tsconfig: { types: ['node', 'jest'] } }],
     // web-push ≥ 4 and its proxy agent are ES modules only: Node loads them as they are, the tests
     // get them as CommonJS
     '^.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true }, diagnostics: false }],
