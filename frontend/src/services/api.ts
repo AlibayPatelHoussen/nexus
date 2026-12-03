@@ -19,9 +19,20 @@ export function takeSignOutReason(): SignOutReason | null {
     return r === 'expired' || r === 'ended' ? r : null
   } catch { return null }
 }
+/**
+ * The session is over only when Nexus itself refuses it (401: signed out from Réglages, new password
+ * elsewhere, account expired) — or this device has none. Without a connection, while the server
+ * restarts (502 / 503 / 504, or Cloudflare's 52x when it is off) or after too many tries (429),
+ * this device stays signed in and asks again later.
+ */
+export function sessionRefused(err: unknown): boolean {
+  if ((err as Error | undefined)?.message === 'No refresh token') return true
+  return (err as { response?: { status?: number } } | undefined)?.response?.status === 401
+}
+
 function rememberSignOut(err: unknown) {
   const res = (err as { response?: { status?: number; data?: { code?: string } } }).response
-  if (res?.status !== 401) return            // network error: not a sign-out
+  if (res?.status !== 401) return            // network error, server restarting: not a sign-out
   try { sessionStorage.setItem(REASON_KEY, res.data?.code === 'ACCOUNT_EXPIRED' ? 'expired' : 'ended') } catch { /* private mode */ }
 }
 
@@ -87,11 +98,9 @@ api.interceptors.response.use(
         original.headers.Authorization = `Bearer ${token}`
         return api(original)
       } catch (refreshError) {
-        // Only an answer from the server ends the session: without a connection (metro, plane)
-        // this device stays signed in (offline mangas)
-        if ((refreshError as { response?: unknown }).response || (refreshError as Error).message === 'No refresh token') {
-          useAuthStore.getState().logout()
-        }
+        // Only Nexus refusing the session ends it: without a connection (metro, plane, offline
+        // mangas) or while the server restarts, this device stays signed in
+        if (sessionRefused(refreshError)) useAuthStore.getState().logout()
         return Promise.reject(error)
       }
     }

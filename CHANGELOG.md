@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — A server restart no longer signs you out
+- While the server was off or starting again (a reboot, an update), Cloudflare answered in its place (502), or the server was not quite up (500): the app took that answer for « session refused », signed the device out and even closed the session on the server — you had to sign in again. Now only Nexus itself refusing the session (signed out from Réglages, new password, account expired) signs out; otherwise the device stays signed in and asks again once the server is back
+
+### Fixed — The Node.js upgrade keeps going when Nexus restarts
+- `node-upgrade.sh` restarts Nexus (pm2), and with it the Terminal it was started from, which stopped the upgrade halfway. It now runs as a service of its own (`nexus-node-upgrade`): the Terminal only follows it, and can be closed. Started again, it does what is left (Node.js already installed: pm2 and the rebuild). It also waits for an automatic deployment in progress instead of running at the same time
+
 ### Added — Node.js 26 on the server, in one command
 - The server still runs Node.js 20, which no longer gets security fixes (since April 2026). `sudo bash scripts/node-upgrade.sh` moves it to **Node.js 26** (the LTS, maintained until April 2029): NodeSource's packages, pm2 onto the new version (its processes kept), then Nexus rebuilt for it (node-pty compiled again) and restarted, checked by its health. `… node-upgrade.sh 24` for another version, or to go back
 - The CI tests everything on Node.js 26; a new server is installed with it (`setup-server.sh`); each deploy says when the server's Node.js is no longer maintained
