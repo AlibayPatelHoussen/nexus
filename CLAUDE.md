@@ -147,7 +147,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   (systemd path unit) runs `scripts/deploy.sh` outside the app (build, `scripts/migrate-db.sh`, restart).
   Node.js: 26 LTS on the server and in the CI (`scripts/node-upgrade.sh [major]`: runs as its own systemd unit `nexus-node-upgrade` —
   Nexus, hence its Terminal, restarts during it —, NodeSource, `pm2 update`, deploy.sh under the auto-deploy lock);
-  the server's Node bounds undici and @types/node (Dependabot ignores their majors until it moves).
+  @types/node follows the server's major (Dependabot ignores ≥ 27); undici ≥ 7 needs `proxyTunnel: true` for the IPTV VPN.
   Settings › Version compares interface and server commits.
 - **Frontend** (`frontend/src`): React Router pages in `pages/`, React Query for server state,
   Zustand (`stores/authStore.ts`: session, appearance), API calls in `services/`. Shell:

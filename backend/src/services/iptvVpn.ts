@@ -45,7 +45,9 @@ export function iptvProxyUrl(): string | null {
 
 let agent: { url: string; dispatcher: ProxyAgent } | null = null
 function dispatcher(url: string) {
-  if (agent?.url !== url) agent = { url, dispatcher: new ProxyAgent(url) }
+  // proxyTunnel: every stream through a CONNECT tunnel, http:// ones too (undici ≥ 7 would send
+  // those to the proxy as plain requests; wireproxy is a tunnel, and the stream stays opaque to it)
+  if (agent?.url !== url) agent = { url, dispatcher: new ProxyAgent({ uri: url, proxyTunnel: true }) }
   return agent.dispatcher
 }
 
