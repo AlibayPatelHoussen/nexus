@@ -581,7 +581,9 @@ export async function deleteDownload(id: string) {
 export async function openTarget(id: string): Promise<{ mediaId: string; episodeId?: string; chapterId?: string; reader: 'player' | 'reader' }> {
   const row = await getRow(id)
   const files = [...((row.progress.files as string[] | undefined) ?? [])].reverse()
-  for (const file of files) {
+  for (const downloaded of files) {
+    // Renamed for Jellyfin once finished (services/renamer.ts, on by default): where it is now
+    const file = await renamedTo(downloaded)
     const ep = await query<{ id: string; media_item_id: string }>('SELECT id, media_item_id FROM episodes WHERE file_path = $1 LIMIT 1', [file])
     if (ep.rows[0]) return { mediaId: ep.rows[0].media_item_id, episodeId: ep.rows[0].id, reader: 'player' }
     const ch = await query<{ id: string; media_item_id: string }>('SELECT id, media_item_id FROM chapters WHERE folder_path = $1 LIMIT 1', [file])
@@ -590,6 +592,13 @@ export async function openTarget(id: string): Promise<{ mediaId: string; episode
       `SELECT id, type FROM media_items WHERE file_path = $1 OR $1 LIKE file_path || '/%' ORDER BY length(file_path) DESC LIMIT 1`, [file])
     if (media.rows[0]) {
       return { mediaId: media.rows[0].id, reader: ['manga', 'webtoon'].includes(media.rows[0].type) ? 'reader' : 'player' }
+    }
+    // Renamed, then moved or deleted since: the title it was renamed into, while it is in the library
+    if (file !== downloaded) {
+      const moved = await query<{ id: string }>(
+        `SELECT m.id FROM media_renames r JOIN media_items m ON m.id = r.media_item_id
+          WHERE r.undone_at IS NULL AND r.to_path = $1 ORDER BY r.created_at DESC LIMIT 1`, [file])
+      if (moved.rows[0]) return { mediaId: moved.rows[0].id, reader: 'player' }
     }
   }
   throw new AppError('Ce téléchargement n’est pas encore dans la bibliothèque', 404)
