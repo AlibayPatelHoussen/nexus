@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — « Ouvrir » on a finished download
+- A film or a series downloaded then renamed for Jellyfin (automatic, on by default) said « Ce téléchargement n’est pas encore dans la bibliothèque » while it was there and playable: « Ouvrir » looked for the files where the download had written them. It now follows the renames to the episode (or, if the episode is gone since, to the title)
+
 ### Changed — The server on Node.js 26: undici 8 and Node 26 types
 - The server now runs Node.js 26: undici (which relays the IPTV through its VPN) moves to 8 and the Node.js types to 26; Nexus needs Node.js 22.19 or newer
 - The IPTV through the VPN works as before: undici 8 sends `http://` streams to the proxy as plain requests, Nexus asks it for a tunnel (`proxyTunnel`), as wireproxy expects
