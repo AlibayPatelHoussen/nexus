@@ -145,6 +145,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   → snapshots → deletions, 4 h a night at most, going on the next night; rebuilt on a new machine by `scripts/restaurer-serveur.sh`).
 - **Deploy**: GitHub webhook `routes/deploy.ts` only writes a request file; `scripts/auto-deploy.sh`
   (systemd path unit) runs `scripts/deploy.sh` outside the app (build, `scripts/migrate-db.sh`, restart).
+  Node.js: 26 LTS on the server and in the CI (`scripts/node-upgrade.sh [major]`: NodeSource, `pm2 update`, deploy.sh);
+  the server's Node bounds undici and @types/node (Dependabot ignores their majors until it moves).
   Settings › Version compares interface and server commits.
 - **Frontend** (`frontend/src`): React Router pages in `pages/`, React Query for server state,
   Zustand (`stores/authStore.ts`: session, appearance), API calls in `services/`. Shell:

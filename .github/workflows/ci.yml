@@ -9,7 +9,8 @@ on:
   workflow_dispatch:
 
 env:
-  NODE_VERSION: '22.x'
+  # The server's Node.js (scripts/node-upgrade.sh): the LTS
+  NODE_VERSION: '26.x'
 
 jobs:
   # ─── LINT & TYPECHECK ───────────────────────────────

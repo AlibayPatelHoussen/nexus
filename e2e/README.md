@@ -14,7 +14,7 @@ npm run e2e                       # build + environment + tests
 npm run e2e:stop                  # stop and clean up
 ```
 
-Requirements: Node 22.12+ (or 20.19+), ffmpeg, python3 with Pillow, PostgreSQL server
+Requirements: Node 26 (as the server and the CI; 22.12+ works), ffmpeg, python3 with Pillow, PostgreSQL server
 binaries (`initdb`, `pg_ctl`); `E2E_CHROMIUM=/path/to/chrome` uses a Chromium already installed when
 Playwright's own build for its version is missing. The CI runs them on every change. Environment files live in `/tmp/nexus-e2e`
 (`E2E_DIR`), screenshots in `/tmp/nexus-e2e/shots`.
