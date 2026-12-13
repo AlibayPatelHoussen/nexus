@@ -123,6 +123,9 @@ process.on('exit', () => {
   }
 })
 
+/** How long what a script started may keep its output once the script has ended */
+const LEFTOVER_GRACE_MS = 2000
+
 // Called each time a script ends (the films site's state, for instance)
 const endListeners = new Map<ScriptName, Array<() => void>>()
 export function onScriptEnd(source: ScriptName, fn: () => void) {
@@ -155,15 +158,29 @@ export function runScript(source: ScriptName, args: string[], onEvent: (e: Scrip
   readline.createInterface({ input: child.stderr! }).on('line', (line) => keepLog(line.replace(/\x1b\[[0-9;]*m/g, '')))
 
   let killed = false
-  const kill = () => {
-    if (killed || child.exitCode !== null) return
-    killed = true
-    const group = (sig: NodeJS.Signals) => {
-      try { if (child.pid) process.kill(-child.pid, sig) } catch { try { child.kill(sig) } catch { /* gone */ } }
-    }
-    group('SIGTERM')
-    setTimeout(() => { if (child.exitCode === null) group('SIGKILL') }, 5000).unref()
+  let closed = false
+  const group = (sig: NodeJS.Signals) => {
+    try { if (child.pid) process.kill(-child.pid, sig) } catch { try { child.kill(sig) } catch { /* gone */ } }
   }
+  const kill = () => {
+    if (killed || closed) return
+    killed = true
+    group('SIGTERM')
+    // Then whatever is left: the script, or what it started (ffmpeg waiting on a silent host ends
+    // on SIGTERM only at its next packet)
+    setTimeout(() => { if (!closed) group('SIGKILL') }, 5000).unref()
+  }
+  // The script ended, but something it started still holds its output: « close » never came, the
+  // job stayed « en cours » for hours and kept its place in the queue. Stop the rest of its group,
+  // then stop waiting for that output.
+  child.on('exit', () => {
+    setTimeout(() => {
+      if (closed) return
+      keepLog('processes left after the script: stopped')
+      try { if (child.pid) process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ }
+      setTimeout(() => { if (!closed) { child.stdout?.destroy(); child.stderr?.destroy() } }, 3000).unref()
+    }, LEFTOVER_GRACE_MS).unref()
+  })
   const timer = timeoutMs > 0 ? setTimeout(() => { keepLog(`timeout after ${timeoutMs} ms`); kill() }, timeoutMs) : null
 
   const done = new Promise<{ code: number | null; signal: NodeJS.Signals | null; log: string[] }>((resolve) => {
@@ -173,6 +190,7 @@ export function runScript(source: ScriptName, args: string[], onEvent: (e: Scrip
       logger.error(`Download script ${source} could not start: ${err.message}`)
     })
     child.on('close', (code, signal) => {
+      closed = true
       live.delete(child)
       if (timer) clearTimeout(timer)
       resolve({ code, signal, log })
