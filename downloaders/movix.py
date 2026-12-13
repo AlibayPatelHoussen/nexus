@@ -7,12 +7,15 @@ movix.py - Téléchargeur de séries/films pour movix.college
 """
 
 import asyncio
+import atexit
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
+from urllib.parse import urlencode
 
 import requests
 from playwright.async_api import async_playwright
@@ -25,7 +28,8 @@ JSON_MODE = nexus_cli.early_json()
 
 TMDB_KEY    = os.environ.get("TMDB_API_KEY") or nexus_cli.env_value("TMDB_API_KEY")
 TMDB_BASE   = "https://api.themoviedb.org/3"
-MOVIX_API   = "https://api.movix.college/api"
+MOVIX_API   = "https://api.movix.ninja/api"     # Nexus copy: was api.movix.college (403 since December 2026)
+MOVIX_SITE  = "https://movix.college"
 
 # ── Dossiers serveur ──────────────────────────────────────────────────────────
 SERIES_DIR  = "/media/series"
@@ -134,7 +138,88 @@ SESSION.headers.update({
     "Origin":  "https://movix.college",
 })
 
+# Nexus copy: since December 2026 movix's API answers browsers only: Cloudflare refuses scripts
+# (a 403 page, for its old address too) but serves movix's own page. The calls are made by a
+# movix.college page in the headless browser the players already use: the same requests as the site's.
+class PageApi:
+    JS = "u => fetch(u).then(async r => [r.status, await r.text()]).catch(e => [0, String(e)])"
+
+    def __init__(self, site):
+        self.site = site
+        self.lock = threading.Lock()
+        self.ready = threading.Event()
+        self.started = False
+        self.loop = self.page = self.browser = self.pw = None
+
+    def _run(self):
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+        self.loop.run_until_complete(self._open())
+        self.ready.set()
+        if self.page is not None:
+            self.loop.run_forever()
+
+    async def _open(self):
+        try:
+            self.pw = await async_playwright().start()
+            self.browser = await self.pw.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
+            ctx = await self.browser.new_context(locale="fr-FR", user_agent=UA)
+            page = await ctx.new_page()
+            await page.goto(self.site + "/robots.txt", wait_until="commit", timeout=30000)   # light page, the site's origin
+            self.page = page
+        except Exception as e:
+            print(f"movix : navigateur pour l'API : {e}")
+
+    def get(self, url, timeout=40):
+        """(status, text) of url fetched by the page; (None, "") when the browser cannot run."""
+        with self.lock:
+            if not self.started:
+                self.started = True
+                threading.Thread(target=self._run, daemon=True, name="movix-api").start()
+                atexit.register(self.close)
+        self.ready.wait(90)
+        if self.page is None:
+            return None, ""
+        try:
+            status, text = asyncio.run_coroutine_threadsafe(self.page.evaluate(self.JS, url), self.loop).result(timeout)
+            return (status or None), text or ""
+        except Exception as e:
+            print(f"movix api {url[:70]} : {e}")
+            return None, ""
+
+    def close(self):
+        if self.page is None or self.loop is None:
+            return
+
+        async def stop():
+            await self.browser.close()
+            await self.pw.stop()
+        try:
+            asyncio.run_coroutine_threadsafe(stop(), self.loop).result(15)
+        except Exception:
+            pass
+        self.page = None
+        self.loop.call_soon_threadsafe(self.loop.stop)
+
+
+PAGE_API = PageApi(MOVIX_SITE)
+
+
+def movix_get(path, params=None):
+    """(status, text) of a movix API call (path under MOVIX_API, or its whole address)."""
+    url = path if path.startswith("http") else MOVIX_API + path
+    if params:
+        url += ("&" if "?" in url else "?") + urlencode(params)
+    return PAGE_API.get(url)
+
+
 def get_json(url, params=None):
+    if url.startswith(MOVIX_API):         # Nexus copy: through movix's page (see PageApi)
+        status, text = movix_get(url, params)
+        try:
+            return json.loads(text) if status == 200 else None
+        except ValueError:
+            return None
     for attempt in range(3):
         try:
             r = SESSION.get(url, params=params, timeout=15)
@@ -703,7 +788,7 @@ def json_details(id_):
 
 # Nexus copy: sources that say which language each player is in (what movix's own
 # player uses). links / purstream do not know the language nor the recent episodes.
-LANG_KEYS = {"vf": "VF", "vff": "VF", "truefrench": "VF", "french": "VF", "vostfr": "VOSTFR"}
+LANG_KEYS = {"vf": "VF", "vff": "VF", "vfq": "VF", "truefrench": "VF", "french": "VF", "vostfr": "VOSTFR"}
 
 
 def _lang_links(obj):
@@ -739,14 +824,14 @@ def _lang_links(obj):
 
 def _api(path, params=None):
     """JSON of a movix API call, or None (404, error, success:false) — no retries, no warning."""
-    try:
-        r = SESSION.get(f"{MOVIX_API}{path}", params=params, timeout=15)
-        if r.status_code != 200:
-            return None
-        d = r.json()
-        return None if isinstance(d, dict) and d.get("success") is False else d
-    except Exception:
+    status, text = movix_get(path, params)
+    if status != 200:
         return None
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return None
+    return None if isinstance(d, dict) and d.get("success") is False else d
 
 
 _SEASON_CACHE = {}
@@ -778,11 +863,16 @@ def _season_langs(tmdb_id, season):
     return found
 
 
+MOVIE_LANG_SOURCES = ("fstream", "wiflix", "swiftflow", "cpasmal")    # players listed under vf / vostfr
+
+
 def _movie_langs(tmdb_id):
     """{"VF": [...], "VOSTFR": [...]} for a film, or None when no source says it."""
+    from concurrent.futures import ThreadPoolExecutor
     found, known = {"VF": [], "VOSTFR": []}, False
-    for path in (f"/fstream/movie/{tmdb_id}", f"/wiflix/movie/{tmdb_id}"):
-        d = _api(path)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        answers = list(pool.map(lambda name: _api(f"/{name}/movie/{tmdb_id}"), MOVIE_LANG_SOURCES))
+    for d in answers:
         if d is None:
             continue
         links = _lang_links(d)
@@ -830,10 +920,7 @@ def _aired(ep):
 
 def _movix_missing(path, params=None):
     """True when movix answers 404 « not found » (nothing hosted), not on network errors."""
-    try:
-        return SESSION.get(f"{MOVIX_API}{path}", params=params, timeout=15).status_code == 404
-    except requests.RequestException:
-        return False
+    return movix_get(path, params)[0] == 404
 
 
 def _episode_missing(tmdb_id, season, episode):
