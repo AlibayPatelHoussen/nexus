@@ -422,15 +422,15 @@ test('UI: manga reader — a page that fails is asked again, then « Réessayer 
   const page = await newPage(alice)
   await page.addInitScript(() => localStorage.setItem('nexus-reader-mode', 'vertical'))
   let broken = true
-  let refused = 0
-  await page.route(/\/api\/media\/chapters\/[^/]+\/page\/(2|3)\?/, (route) => {
-    if (/\/page\/2\?/.test(route.request().url())) return broken ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"success":false,"error":"Page illisible"}' }) : route.continue()
-    // page 3: the token ran out once
-    if (refused++ === 0) return route.fulfill({ status: 401, contentType: 'application/json', body: '{"success":false}' })
-    return route.continue()
-  })
   const tokens = []
   page.on('request', (r) => { if (r.url().includes('/api/auth/stream-token')) tokens.push(r.url()) })
+  await page.route(/\/api\/media\/chapters\/[^/]+\/page\/(2|3)\?/, (route) => {
+    if (/\/page\/2\?/.test(route.request().url())) return broken ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"success":false,"error":"Page illisible"}' }) : route.continue()
+    // page 3: the token ran out — refused until a new one is asked (whoever asks first: the page, or the
+    // prefetch of the pages after page 1, which swallowed the only refusal and left the page its old token)
+    if (tokens.length < 2) return route.fulfill({ status: 401, contentType: 'application/json', body: '{"success":false}' })
+    return route.continue()
+  })
   await page.goto(`${B}/reader/${solo}?ch=${ch}`, { waitUntil: 'networkidle' })
   // Page 3: refused (401), a new token, shown
   await page.waitForSelector('img[alt="Page 3"]', { timeout: 15000 })
