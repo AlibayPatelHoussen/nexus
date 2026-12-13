@@ -25,6 +25,10 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   copied from `/media/scripts/catalogue.json` the first time; posters and
   synopses found during searches are added to it.
 - Files being downloaded are named `.part-…` and renamed when complete.
+- `oxtorrent.py`: the site's address comes from its portal (`data/oxtorrent.json`, or `OXTORRENT_URL`). When it does not
+  give the page (Cloudflare's human check since December 2026, a site down…), the search says why
+  (« OxTorrent inaccessible : … », shown under the search in Nexus) instead of « no result ». Nexus does not try to pass
+  that check: it is the site's own protection.
 - A stop (SIGTERM from Nexus: pause, cancel, restart) kills the script's whole process group: ffmpeg ends on
   SIGTERM only at its next packet, never if the host went silent. ffmpeg / ffprobe read with `-rw_timeout`
   (`FFMPEG_RW_TIMEOUT_S`, 60 s); a stream cut short that way (under 95 % of its length) is a failure.

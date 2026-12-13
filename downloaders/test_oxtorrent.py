@@ -119,5 +119,76 @@ class OxTorrent(unittest.TestCase):
         self.assertEqual(ox.analyse("Oppenheimer.2023.VFQ.720p.BluRay.x264-Slay3R")["language"], "VFQ")
 
 
+CHALLENGE = (b'<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title></head><body>'
+             b'<noscript>Enable JavaScript and cookies to continue</noscript>'
+             b'<script src="/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"></script></body></html>')
+
+
+@unittest.skipIf(ox is None, "bs4 / requests missing")
+class SiteRefused(unittest.TestCase):
+    """oxtorrent8.cc, December 2026: Cloudflare's human check on every page, and Nexus only said « 0 résultat »"""
+
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+        import threading
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                kind = self.path.split("/")[1]
+                status, headers, body = {
+                    "cf": (403, {"Server": "cloudflare", "CF-RAY": "8f1-CDG"}, CHALLENGE),
+                    "down": (502, {}, b"Bad gateway"),
+                }.get(kind, (200, {}, ROW.encode()))
+                self.send_response(status)
+                for k, v in headers.items():
+                    self.send_header(k, v)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.server.server_port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def search(self, prefix):
+        import io
+        import json
+        import nexus_cli
+        old_env, os.environ["OXTORRENT_URL"] = os.environ.get("OXTORRENT_URL"), self.base + prefix
+        old_out, nexus_cli._OUT = nexus_cli._OUT, io.StringIO()
+        ox.FAILURES.clear()
+        try:
+            ox.json_search("avatar", 0)
+            return [json.loads(line) for line in nexus_cli._OUT.getvalue().splitlines()]
+        finally:
+            nexus_cli._OUT = old_out
+            if old_env is None:
+                del os.environ["OXTORRENT_URL"]
+            else:
+                os.environ["OXTORRENT_URL"] = old_env
+
+    def test_the_human_check_is_told_instead_of_no_results(self):
+        lines = self.search("/cf")
+        self.assertEqual([l["type"] for l in lines], ["error"])
+        self.assertIn("vérification « humain » (protection Cloudflare)", lines[0]["message"])
+        self.assertTrue(lines[0]["message"].startswith("OxTorrent inaccessible : 127.0.0.1:"))
+
+    def test_a_site_down_is_told_too(self):
+        lines = self.search("/down")
+        self.assertEqual(lines, [{"type": "error", "message": f"OxTorrent inaccessible : 127.0.0.1:{self.server.server_port} répond HTTP 502"}])
+
+    def test_a_search_without_results_is_no_error(self):
+        self.assertEqual(self.search("/ok"), [])      # the page has Inception only
+
+
 if __name__ == "__main__":
     unittest.main()

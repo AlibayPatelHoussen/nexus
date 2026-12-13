@@ -127,6 +127,21 @@ def site_base(refresh=False):
     return saved.get("base") or DEFAULT_BASE
 
 
+FAILURES = []     # why pages could not be read, in plain French (the last one is told to Nexus)
+
+
+def why_refused(r):
+    """Why the site answered this instead of the page."""
+    host = re.sub(r"^https?://", "", r.url or "").split("/")[0]
+    body = (r.text or "")[:6000].lower()
+    cloudflare = "cloudflare" in r.headers.get("server", "").lower() or "cf-ray" in r.headers
+    if cloudflare and r.status_code in (403, 429, 503) and any(
+            k in body for k in ("just a moment", "un instant", "cf-chl", "challenge-platform", "enable javascript and cookies")):
+        return (f"{host} demande maintenant une vérification « humain » (protection Cloudflare) : "
+                "le serveur ne peut plus y faire de recherche")
+    return f"{host} répond HTTP {r.status_code}"
+
+
 def get_page(path, retry_portal=True):
     base = site_base()
     for attempt in range(2):
@@ -135,11 +150,17 @@ def get_page(path, retry_portal=True):
             if r.status_code == 200:
                 return r.text, base
             print(f"{base + path} -> {r.status_code}", file=sys.stderr)
+            FAILURES.append(why_refused(r))
         except requests.RequestException as e:
             print(f"{base + path} -> {e}", file=sys.stderr)
+            FAILURES.append(f"{re.sub(r'^https?://', '', base)} ne répond pas ({type(e).__name__})")
         if attempt == 0 and retry_portal:
             base = site_base(refresh=True)      # the domain may have moved: ask the portal again
     return None, base
+
+
+def unreachable():
+    return "OxTorrent inaccessible : " + (FAILURES[-1] if FAILURES else "le site ne répond pas")
 
 
 # ── Release names ─────────────────────────────────────────────────────────────
@@ -248,6 +269,7 @@ def parse_results(html):
     return out
 
 
+SEARCH = {"failed": False}     # the last search could not read the site (json_search says why)
 MAX_PAGES = 4     # 50 rows a page: a series with every episode in 3 languages needs more than one
 
 
@@ -255,6 +277,7 @@ def search(query):
     q = query.strip()[:49]              # the site's search box takes 49 characters
     path = "/recherche/" + quote(q)
     html, _ = get_page(path)
+    SEARCH["failed"] = not html
     if not html:
         return []
     found = parse_results(html)
@@ -671,7 +694,10 @@ def _parse_id(id_):
 
 
 def json_search(query, limit):
-    groups = group_rows(search(query))[: (limit or 12)]
+    rows = search(query)
+    if SEARCH["failed"]:
+        nexus_cli.emit("error", message=unreachable())
+    groups = group_rows(rows)[: (limit or 12)]
 
     def one(g):
         tmdb = tmdb_match(g["title"], g["year"], g["kind"])
@@ -700,7 +726,7 @@ def json_details(id_):
     kind, detail_id = _parse_id(id_)
     html, _ = get_page(f"/detail/{detail_id}")
     if not html:
-        nexus_cli.fail("OxTorrent ne répond pas")
+        nexus_cli.fail(unreachable())
     d = parse_detail(html)
     rel = parse_release(d["release"] or d["title"])
     tmdb = tmdb_match(rel["title"], rel["year"], kind) if kind != "anime" else None
@@ -719,7 +745,7 @@ def json_download(args):
     dest = args.dest or {"film": FILMS_DIR, "serie": SERIES_DIR, "anime": ANIMES_DIR}[kind]
     html, base = get_page(f"/detail/{detail_id}")
     if not html:
-        nexus_cli.fail("OxTorrent ne répond pas")
+        nexus_cli.fail(unreachable())
     d = parse_detail(html)
     rel = parse_release(d["release"] or d["title"])
     item = d["release"] or rel["title"]
@@ -786,7 +812,7 @@ def main():
             return
         rows = [r for r in search(q) if kind_of(r["category"])][:25]
         if not rows:
-            warn("Aucun résultat.")
+            warn(unreachable() if SEARCH["failed"] else "Aucun résultat.")
             continue
         for i, r in enumerate(rows, 1):
             print(f"  {c(i, B, CY):>3}. [{r['category'][:6]}] {r['name']}  {c(r['size'], DIM)}  {c(str(r['seeds']) + ' seeds', GR)}")
