@@ -344,7 +344,13 @@ def parse_results(html):
 
 
 SEARCH = {"failed": False}     # the last search could not read the site (json_search says why)
-MAX_PAGES = 4     # 50 rows a page: a series with every episode in 3 languages needs more than one
+PAGE_LINK = re.compile(r"""href=["'](?:https?://[^/"']+)?(/recherche/[^"']*?/page/(\d+))["']""")
+
+
+def next_page(html, n):
+    """oxtorrent.co: the link to result page n (/recherche/<q>/page/<n>), as the page gives it."""
+    return next((m.group(1) for m in PAGE_LINK.finditer(html or "") if int(m.group(2)) == n), None)
+MAX_PAGES = 4     # 50 (60 on oxtorrent.co) rows a page: a series with every episode in 3 languages needs more than one
 
 
 def search(query):
@@ -355,7 +361,15 @@ def search(query):
     if not html:
         return []
     found = parse_results(html)
-    offsets = sorted({int(o) for o in re.findall(re.escape(path) + r"/(\d+)", html) if int(o) > 1})
+    page, n = html, 2
+    while n <= MAX_PAGES and next_page(page, n):          # oxtorrent.co: one page after the other
+        page = get_page(next_page(page, n), retry_portal=False)[0] or ""
+        rows = parse_results(page)
+        if not rows:
+            break
+        found += rows
+        n += 1
+    offsets = [] if n > 2 else sorted({int(o) for o in re.findall(re.escape(path) + r"/(\d+)", html) if int(o) > 1})
     offsets = [o for o in (51, 101, 151) if o in offsets or (offsets and o <= max(offsets))][: MAX_PAGES - 1]
     if offsets:
         from concurrent.futures import ThreadPoolExecutor
@@ -545,6 +559,16 @@ def group_rows(rows):
         if a["plain_title"] and not g["title"] == a["plain_title"]:
             g["title"] = a["plain_title"]       # « (Georgie & Mandy's First Marriage) » reads better than the dotted name
         g["rows"].append((row, a))
+    # A series' releases carry the year of its first season or of the one they hold (« …2024.S01 »,
+    # « …2025.S02 »): one card, under its first year. Years far apart are another series of that name (a remake).
+    for kind_, key_ in {k[:2] for k in groups if k[0] != "film"}:
+        head = last = None
+        for k in sorted((k for k in groups if k[:2] == (kind_, key_) and k[2] is not None), key=lambda k: k[2]):
+            if head is not None and k[2] - last <= 10:
+                groups[head]["rows"] += groups.pop(k)["rows"]
+            else:
+                head = k
+            last = k[2]
     # No year on some releases: they join the only group of the same title
     for key in [k for k in groups if k[2] is None]:
         same = [k for k in groups if k[:2] == key[:2] and k[2] is not None]
@@ -554,6 +578,7 @@ def group_rows(rows):
     out = []
     for g in groups.values():
         kind = g["kind"]
+        g["title"] = next((a["plain_title"] for _, a in g["rows"] if a["plain_title"]), g["title"])   # also from merged groups
         if kind == "film":
             g["versions"] = [_version(r, kind, a) for r, a in g["rows"]]
         else:

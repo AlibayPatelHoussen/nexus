@@ -242,6 +242,68 @@ class OxTorrentCo(unittest.TestCase):
         self.assertEqual((rel["title"], rel["year"], rel["quality"]), ("Avatar Fire and Ash", 2025, "2160p"))
 
 
+def co_rows(*names, cat="Séries", start=1):
+    """oxtorrent.co result rows for these release names."""
+    return "".join(f'<tr><td><i class="{cat}"></i> <a href="/torrent/{start + i}/{ox.re.sub(r"[^a-z0-9]+", "-", n.lower())}" '
+                   f'title="{n}">{n}</a></td><td>120 MB</td><td>{50 - i}</td><td>1</td></tr>' for i, n in enumerate(names))
+
+
+@unittest.skipIf(ox is None, "bs4 / requests missing")
+class OxTorrentCoSeries(unittest.TestCase):
+    def test_one_card_whatever_the_years_of_the_seasons(self):
+        rows = ox.parse_results("<table>" + co_rows(
+            "Georgie.and.Mandys.First.Marriage.2024.S01E05.FRENCH.WEBRip.x264",
+            "Georgie.and.Mandys.First.Marriage.2025.S02E09.FRENCH.WEBRip.x264",
+            "Georgie.and.Mandys.First.Marriage.S02E11.FASTSUB.VOSTFR.WEBRip.x264 (Georgie & Mandy's First Marriage)",
+            "Shogun.1980.S01E01.MULTi.1080p.WEB", "Shogun.2024.S01E01.MULTi.1080p.WEB") + "</table>")
+        self.assertEqual({r["category"] for r in rows}, {"Séries"})
+        groups = {(g["title"], g["year"]): g for g in ox.group_rows(rows)}
+        self.assertEqual(sorted(groups, key=str), [("Georgie & Mandy's First Marriage", 2024), ("Shogun", 1980), ("Shogun", 2024)])
+        gm = groups[("Georgie & Mandy's First Marriage", 2024)]       # before: 3 cards (2024, 2025, no year)
+        self.assertEqual([(s["number"], [e["number"] for e in s["episodes"]]) for s in gm["seasons"]], [(1, [5]), (2, [9, 11])])
+
+    def test_numbered_result_pages(self):
+        import http.server
+        import threading
+        asked = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                asked.append(self.path)
+                n = int(self.path.rsplit("/", 1)[1]) if "/page/" in self.path else 1
+                more = f'<a href="https://www.oxtorrent.co/recherche/georgie/page/{n + 1}">{n + 1}</a>' if n < 9 else ""
+                body = ("<table>" + co_rows(f"Georgie.and.Mandys.First.Marriage.S02E{n:02d}.FRENCH.WEBRip", start=n * 100)
+                        + "</table>" + more).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        old = os.environ.get("OXTORRENT_URL")
+        os.environ["OXTORRENT_URL"] = f"http://127.0.0.1:{srv.server_port}"
+        try:
+            rows = ox.search("georgie")
+        finally:
+            if old is None:
+                del os.environ["OXTORRENT_URL"]
+            else:
+                os.environ["OXTORRENT_URL"] = old
+        self.assertEqual(asked, ["/recherche/georgie"] + [f"/recherche/georgie/page/{n}" for n in (2, 3, 4)])   # MAX_PAGES
+        self.assertEqual(sorted(ox.analyse(r["name"])["episode"] for r in rows), [1, 2, 3, 4])
+
+    def test_next_page_link(self):
+        self.assertEqual(ox.next_page('<a href="/recherche/one%20piece/page/2">2</a>', 2), "/recherche/one%20piece/page/2")
+        self.assertIsNone(ox.next_page('<a href="/recherche/one%20piece/page/2">2</a>', 3))
+        self.assertIsNone(ox.next_page('<a href="/recherche/avatar/51">2</a>', 2))     # the portal's site: offsets
+
+
 @unittest.skipIf(ox is None, "bs4 / requests missing")
 class PortalRefused(unittest.TestCase):
     """The portal shows oxtorrent8.cc (Cloudflare's human check): oxtorrent.co is used instead, and remembered."""

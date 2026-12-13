@@ -11,6 +11,8 @@ All notable changes to Nexus will be documented here.
 ### Fixed — OxTorrent works again, through oxtorrent.co
 - The address OxTorrent's portal gives (oxtorrent8.cc) refuses the server (Cloudflare's « humain » check), so OxTorrent found nothing. When that happens, Nexus now uses www.oxtorrent.co, the same site without the check, and keeps it for a day before asking the portal again
 - oxtorrent.co's pages are read too: result rows without names on their cells (the category comes from the icon), torrent pages at `/torrent/<n°>/<nom>` (their id in Nexus keeps the name, the page does not open without it), download by magnet, the release name from the page's title
+- Its next result pages (`/recherche/<q>/page/2`, 60 rows each) are read too, up to 4 pages, so a series shows all its episodes
+- A series is one card again when its releases give different years (« Georgie.and.Mandys.First.Marriage.2024.S01 », « ….2025.S02 », none): before, one card per year. Years more than 10 apart stay apart (a remake: Shōgun 1980 / 2024)
 
 ### Fixed — OxTorrent says why it finds nothing
 - OxTorrent (oxtorrent8.cc) now asks every visitor for Cloudflare's « humain » check, which the server cannot pass: the search said nothing and showed no OxTorrent result. It now says « OxTorrent inaccessible : … demande maintenant une vérification « humain » (protection Cloudflare) » under the search — or the site's answer when it is down —, and the same in the details and downloads
