@@ -213,6 +213,28 @@ def get_episodes(tmdb_id, season_num):
 
 # ── Movix API ─────────────────────────────────────────────────────────────────
 
+# Nexus copy: the language asked is the one downloaded. When its players failed, any other
+# source was taken (the first purstream one, every /links one, movix's own player): VF for VOSTFR.
+def _lang_of(name):
+    """VF / VOSTFR when a source's name says it, else None (« link_0_uqload.net », « MULTi » say nothing)."""
+    n = (name or "").upper()
+    if re.fullmatch(r"LINK_\d+(_.*)?", n):
+        return None
+    if re.search(r"VOST|SUB|\bVO\b", n):
+        return "VOSTFR"
+    if re.search(r"\bVF|FRENCH|\bFR\b", n):
+        return "VF"
+    return None
+
+
+def _for_lang(sources, lang):
+    """The sources of the asked language, then, for VF only, those that do not say theirs (a French
+    site's untold language is its French dub). Never one of the other language."""
+    lang = (lang or "VF").upper()
+    tagged = [x for x in sources if _lang_of(x.get("name")) == lang]
+    return tagged + ([x for x in sources if _lang_of(x.get("name")) is None] if lang == "VF" else [])
+
+
 def get_purstream_url(tmdb_id, season, episode, lang="vf"):
     data = get_json(f"{MOVIX_API}/purstream/tv/{tmdb_id}/stream", params={
         "season": season,
@@ -225,18 +247,8 @@ def get_purstream_url(tmdb_id, season, episode, lang="vf"):
     if not sources:
         return None
 
-    lang_upper = lang.upper()
-    for s in sources:
-        name = s.get("name", "").upper()
-        url  = s.get("url", "")
-        if lang_upper in name and url:
-            return url
-
-    for s in sources:
-        if s.get("url"):
-            return s["url"]
-
-    return None
+    picked = _for_lang([s for s in sources if isinstance(s, dict) and s.get("url")], lang)
+    return picked[0]["url"] if picked else None
 
 
 def get_sources(tmdb_id, season, episode):
@@ -403,8 +415,7 @@ def get_movie_sources(tmdb_id):
 async def download_movie(tmdb_id, title, lang_filter, output_file):
     sources = get_movie_sources(tmdb_id)
     lang_upper = lang_filter.upper()
-    preferred = [s for s in sources if lang_upper in s["name"].upper()]
-    ordered   = preferred + [s for s in sources if s not in preferred]
+    ordered = _for_lang(sources, lang_upper)
 
     for source in ordered:
         step(f"Tentative : {source['name']}...")
@@ -418,8 +429,9 @@ async def download_movie(tmdb_id, title, lang_filter, output_file):
             if success:
                 return
 
-    movix_url = f"https://movix.college/watch/movie/{tmdb_id}"
-    await download_from_embed(movix_url, output_file)
+    if lang_upper == "VF":       # movix's own player plays the French dub
+        movix_url = f"https://movix.college/watch/movie/{tmdb_id}"
+        await download_from_embed(movix_url, output_file)
 
 
 async def download_episode(tmdb_id, season, episode, lang_filter, output_file):
@@ -855,7 +867,7 @@ def _ffmpeg_json(m3u8_url, headers, output_file):
             pass
 
 
-async def _download_one(item, final, coro_factory):
+async def _download_one(item, final, coro_factory, lang=None):
     if os.path.exists(final):
         nexus_cli.emit("item_skipped", name=item, reason="exists", path=final)
         return "skipped"
@@ -869,7 +881,8 @@ async def _download_one(item, final, coro_factory):
     if nexus_cli.finish(part, final):
         nexus_cli.emit("item_done", name=item, path=final)
         return "ok"
-    nexus_cli.emit("error", message="Aucune source n'a fonctionné", item=item, fatal=False)
+    nexus_cli.emit("error", message=f"Aucune source en {lang} n'a fonctionné" if lang else "Aucune source n'a fonctionné",
+                   item=item, fatal=False)
     return "failed"
 
 
@@ -899,7 +912,7 @@ async def json_download(args):
                 if urls and await _try_embeds(urls, part):
                     return
                 await download_movie(tmdb_id, m["title"], lang, part)
-            stats[await _download_one(item, final, get_movie)] += 1
+            stats[await _download_one(item, final, get_movie, lang)] += 1
     else:
         if args.dest:
             SERIES_DIR = args.dest
@@ -940,7 +953,7 @@ async def json_download(args):
                 if urls and await _try_embeds(urls, part):
                     return
                 await download_episode(tmdb_id=tmdb_id, season=season_num, episode=ep["num"], lang_filter=lang, output_file=part)
-            stats[await _download_one(item, final, get_ep)] += 1
+            stats[await _download_one(item, final, get_ep, lang)] += 1
     nexus_cli.emit("done", **stats)
     return 0 if stats["failed"] == 0 else 2
 
