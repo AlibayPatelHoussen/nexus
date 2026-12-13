@@ -326,6 +326,10 @@ function argsFor(row: DownloadRow): string[] {
   if (eps) args.push('--episodes', eps)
   const chs = selectionArg(row.selection.chapters)
   if (chs) args.push('--chapters', chs)
+  // films: the film page's own title may not name the film (the file is named after this one then)
+  // eslint-disable-next-line no-control-regex
+  const title = row.title.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200)
+  if (row.source_script === 'films' && title) args.push(`--title=${title}`)
   return args
 }
 

@@ -301,6 +301,16 @@ describe('Downloads: queue', () => {
     expect(call).toEqual(['oxtorrent', '--json', '--download', 'oxtorrent:serie:5550', '--dest', path.join(OUT, 'series')])
   })
 
+  it('films: the title chosen in the search goes with the download, as one argument without control characters', async () => {
+    fs.writeFileSync(ARGS_LOG, '')
+    const id = 'films:aHR0cHM6Ly96YWd6aXYuY29tL3gvYi96YWd6aXYvNDI0NDA4ODA'
+    const res = await request(app).post('/api/downloads').set(admin).send({ id, title: '-Avatar\u0007 (2009)' })
+    expect(res.status).toBe(201)
+    await waitFor(async () => (await statusOf(res.body.data.id)) === 'done')
+    const call = JSON.parse(fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').pop()!)
+    expect(call).toEqual(['films', '--json', '--download', id, '--dest', path.join(OUT, 'films'), '--title=-Avatar (2009)'])
+  })
+
   it('torrent versions: the version is kept, another version of the same film can replace it', async () => {
     const film = (id: string, resolution: string, extra = {}) => request(app).post('/api/downloads').set(admin).send({
       id, title: 'Film', item: 'oxtorrent:film:film 2024', part: undefined,

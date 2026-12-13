@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — Films site: titles instead of numbers
+- The films site changed its pages (zagziv.com): the search listed the films as numbers (42440880…) without a year. The title is now read from the link next to the poster, the year from the card; the older pages still read the same
+- The film downloaded is named after the title chosen in the search when the film's page does not give it (the queue showed « zagziv »)
+
 ### Fixed — « Ouvrir » on a finished download
 - A film or a series downloaded then renamed for Jellyfin (automatic, on by default) said « Ce téléchargement n’est pas encore dans la bibliothèque » while it was there and playable: « Ouvrir » looked for the files where the download had written them. It now follows the renames to the episode (or, if the episode is gone since, to the title)
 

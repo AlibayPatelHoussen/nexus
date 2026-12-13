@@ -116,6 +116,7 @@ def parser(description: str) -> argparse.ArgumentParser:
     p.add_argument("--season")
     p.add_argument("--lang", type=lambda s: s.upper())
     p.add_argument("--dest", metavar="DOSSIER")
+    p.add_argument("--title", metavar="TITRE", help="films: the title chosen in Nexus (item and file name)")
     p.add_argument("--limit", type=int, default=0)
     return p
 

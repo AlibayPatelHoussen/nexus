@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
@@ -409,43 +410,84 @@ def detect_site_config(base_url, page=None):
     return config
 
 
+# ── Film cards ────────────────────────────────────────────────────────────────
+# A card is a poster link and, often, a title link to the same film next to it
+# (<div class="c"><a class="aff" href="/x/b/site/42"><img alt=""></a>
+#  <a class="c__titre" href="/x/b/site/42">Avatar</a><span class="note"><span>2009</span>…</div>):
+# the title is looked for in every link to the film, then in the card around them.
+
+_TITLE_CLASS = re.compile(r"(?:^|[-_])(?:titre|title|name|nom)$", re.I)
+_YEAR = re.compile(r"\s*((?:19|20)\d{2})\s*")
+
+
+def _link_title(a):
+    """The title a link gives itself: its image's alt, a title element in it, its text."""
+    img = a.find("img")
+    title = (img.get("alt") or "").strip() if img else ""
+    if not title:
+        el = a.find(class_=_TITLE_CLASS)
+        title = el.get_text(strip=True) if el else ""
+    return title or a.get_text(separator=" ", strip=True)[:60]
+
+
+def _is_film_link(a):
+    return "/b/" in a.get("href", "") or "card" in " ".join(a.get("class", []))
+
+
+def _film_card(a, url, base_url):
+    """The block around a link that holds this film only (no link to another film)."""
+    box = a
+    for _ in range(3):
+        parent = box.parent
+        if parent is None or parent.name in ("body", "html", "[document]"):
+            break
+        others = [x for x in parent.find_all("a", href=True) if urljoin(base_url, x["href"]) != url]
+        if len(others) > 2 or any(_is_film_link(x) for x in others):
+            break
+        box = parent
+    return box
+
+
+def _card_title(card):
+    el = card.find(class_=_TITLE_CLASS) or card.find(["h1", "h2", "h3", "h4"])
+    return el.get_text(" ", strip=True)[:120] if el else ""
+
+
+def _card_year(card):
+    for text in card.find_all(string=True):
+        m = _YEAR.fullmatch(text)
+        if m:
+            return int(m.group(1))
+    return None
+
+
 def parse_films_from_page(soup, base_url):
-    films = {}
+    links = {}
     selectors = [
         "a.trend-card",
         "a.film-card",
         "a[class*='card']",
         "a[href*='/b/']",
     ]
-
     for sel in selectors:
         for a in soup.select(sel):
             href = a.get("href", "")
-            if not href:
-                continue
-            url = urljoin(base_url, href)
-            if url in films:
-                continue
+            if href:
+                links.setdefault(urljoin(base_url, href), []).append(a)
 
-            title = ""
-            img = a.find("img")
-            if img:
-                title = img.get("alt", "").strip()
-            if not title:
-                for cls in ["trend-card-title", "film-card-title", "card-title", "title"]:
-                    el = a.find(class_=cls)
-                    if el:
-                        title = el.get_text(strip=True)
-                        break
-            if not title:
-                title = a.get_text(separator=" ", strip=True)[:60]
-            if not title:
-                title = href.rstrip("/").split("/")[-1].replace("-", " ").title()
-
-            if title and url:
-                films[url] = {"title": title, "url": url}
-
-    return list(films.values())
+    films = []
+    for url, anchors in links.items():
+        card = _film_card(anchors[0], url, base_url)
+        title = next((t for t in map(_link_title, anchors) if t), "") or _card_title(card)
+        if not title:
+            slug = url.rstrip("/").split("/")[-1]
+            title = slug.replace("-", " ").title()
+        film = {"title": title, "url": url}
+        year = _card_year(card)
+        if year:
+            film["year"] = year
+        films.append(film)
+    return films
 
 
 def scrape_category(cat_url, base_url, cat_name):
@@ -626,6 +668,22 @@ def run_ffmpeg(m3u8_url, m3u8_headers, cookies, referer, output_file):
         err("ffmpeg a rencontré une erreur.")
 
 
+CHOSEN_TITLE = None   # --title (Nexus): the title chosen in the search
+
+
+def _file_title(page_title, titre):
+    """The page's title, unless Nexus gave the one chosen and the page's does not name the film."""
+    page_title = page_title.strip()
+    if CHOSEN_TITLE and _plain(CHOSEN_TITLE) not in _plain(page_title):
+        return CHOSEN_TITLE
+    return page_title or titre
+
+
+def _plain(text):
+    text = "".join(ch for ch in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(ch))
+    return re.sub(r"[^0-9a-z]+", " ", text).strip()
+
+
 async def playwright_download(url, titre):
     m3u8_url     = None
     m3u8_headers = {}
@@ -670,7 +728,7 @@ async def playwright_download(url, titre):
         await browser.close()
 
     if m3u8_url:
-        nom = slugify(page_title) if page_title.strip() else slugify(titre)
+        nom = slugify(_file_title(page_title, titre))
         output_file = os.path.join(FILMS_DIR, f"{nom}.mp4")
         dl(f"Sauvegarde : {output_file}")
         print(sep())
@@ -885,6 +943,7 @@ def json_search(query, limit):
 
     def one(f):
         title, year = _split_year(f["title"])
+        year = year or f.get("year")
         poster, desc = f.get("poster"), None
         if not poster:
             poster, desc = _tmdb_poster(title, year)
@@ -928,14 +987,15 @@ def _ffmpeg_json(m3u8_url, m3u8_headers, cookies, referer, output_file):
 
 
 async def json_download(args):
-    global FILMS_DIR, run_ffmpeg
+    global FILMS_DIR, run_ffmpeg, CHOSEN_TITLE
     url = on_current_site(_decode_id(args.download))
     if args.dest:
         FILMS_DIR = args.dest
         os.makedirs(FILMS_DIR, exist_ok=True)
     run_ffmpeg = _ffmpeg_json
+    CHOSEN_TITLE = re.sub(r"[\x00-\x1f\x7f]", "", args.title or "").strip()[:200] or None
     name = url.rstrip("/").split("/")[-2] if re.search(r"/\d+/?$", url) else url.rstrip("/").split("/")[-1]
-    _RESULT["item"] = name.replace("-", " ").strip() or "Film"
+    _RESULT["item"] = CHOSEN_TITLE or name.replace("-", " ").strip() or "Film"
     nexus_cli.emit("item_start", name=_RESULT["item"], index=1, total=1)
     try:
         await playwright_download(url, _RESULT["item"])
