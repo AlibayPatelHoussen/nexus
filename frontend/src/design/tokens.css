@@ -86,6 +86,10 @@
   --term-cursor: #1d1d1f;
   --term-select: rgba(0, 122, 255, 0.22);
 
+  /* ── Subtitles over video (the player's WebVTT cues; same in light and dark) ── */
+  --cue-fg: #ffffff;
+  --cue-bg: rgba(0, 0, 0, 0.62);
+
   /* ── Typography ─────────────────────────────────────── */
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;

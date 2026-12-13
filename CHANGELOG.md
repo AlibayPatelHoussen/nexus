@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Subtitles in the player
+- A « Sous-titres » button in the player (next to AirPlay), when a video has subtitles: the files next to it with its name (« Film.fr.srt », Jellyfin's « Film.fr.default.srt », « .forced »…: .srt, .vtt, .ass) and the text tracks inside it (MKV / MP4 releases, kept by the conversion to MP4), until now never shown. The menu lists them by language (« Français », « Anglais (forcés) »), « Désactivés » first
+- Shown by themselves when the file asks for it (« .default », forced tracks, the default track of a film whose sound is not French); the choice is kept for the folder (the next episode of the season opens the same way). C key: on / off
+- Drawn by the browser: also in the iPhone's full-screen player (its own subtitles menu) and in Picture in Picture; they move above the controls while these show; a converted video (MKV, HEVC…) keeps them in time, also after a seek far away
+- French .srt files written in Windows-1252 (accents) are read right
+
 ### Fixed — movix downloaded the VF when VOSTFR was chosen
 - When the VOSTFR players of an episode or a film did not work, movix went on with any other source — the first one purstream gave, every link of the film, movix's own player —, in practice the VF, and saved it as the VOSTFR
 - It now downloads the language chosen or nothing: only the sources of that language (a source that does not say its language counts as VF), and « Aucune source en VOSTFR n'a fonctionné » when none works. An episode or a film already saved in VF under « VOSTFR » counts as downloaded: delete it to download it again

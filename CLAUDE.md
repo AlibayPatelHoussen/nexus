@@ -158,6 +158,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `design/motion.ts` (springs), `index.css` (glass / bar utilities, shelves), `components/ui/*`,
   `components/media/*` (Hero billboard, MediaRow shelves, MediaCard, DetailHero, EpisodesSection).
   `cn()` in `utils` is tailwind-merge extended with the custom type scale and radii.
+  Video subtitles (« Sous-titres » in `pages/player/VideoPlayer.tsx`): `services/subtitles.ts` + `GET /api/files/subtitles|subtitle`
+  (files next to the video with its name — Jellyfin's `.fr.default.srt`, `.forced` — and text tracks inside it, as WebVTT,
+  `offset` for a converted stream), `<track>`s drawn by the browser (iPhone full screen too); the choice per folder
+  (`pages/player/subtitleChoice.ts`, localStorage).
   Manga reader (`pages/player/MangaReaderPage.tsx`): on touch screens its own zoom (`components/media/readerZoom.ts`:
   pinch, double tap via `utils/doubleTap.ts`; vertical = the column's width, page by page = transform + pan, `PageFlip`
   `isLocked` while enlarged); the browser's page zoom is blocked there (`gesturestart`, two-finger `touchmove`).

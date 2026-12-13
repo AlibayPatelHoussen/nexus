@@ -70,6 +70,10 @@ vid() { # vid <file> [seconds]
     -t "${2:-6}" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest -movflags +faststart "$1"
 }
 vid "$MEDIA/films/Marty Supreme (2025)/Marty.Supreme.2025.1080p.WEB.mp4"
+# Subtitles next to it, as a VOSTFR download leaves them (« .fr.default » = shown by itself), Windows-1252
+printf '1\r\n00:00:00,500 --> 00:00:05,000\r\n{\\an8}Premi\xe8re r\xe9plique\r\n\r\n2\r\n00:00:05,200 --> 00:00:06,000\r\nFin\r\n' \
+  > "$MEDIA/films/Marty Supreme (2025)/Marty.Supreme.2025.1080p.WEB.fr.default.srt"
+printf '1\n00:00:01,000 --> 00:00:04,000\nFirst line\n' > "$MEDIA/films/Marty Supreme (2025)/Marty.Supreme.2025.1080p.WEB.en.srt"
 vid "$MEDIA/films/Tu.ne.tueras.point.2016.MULTi.1080p.mp4"
 ffmpeg -loglevel error -y -f lavfi -i "testsrc=size=320x180:rate=24" -f lavfi -i "sine=frequency=440" -t 8 -c:v libvpx -b:v 300k -c:a libopus -shortest "$MEDIA/films/Demo Webm (2020).webm"
 ffmpeg -loglevel error -y -f lavfi -i "testsrc=size=160x90:rate=12" -f lavfi -i "sine=frequency=330" -t 60 -c:v libvpx -b:v 60k -c:a libopus -b:a 24k -shortest "$MEDIA/films/Long Webm (2021).webm"
