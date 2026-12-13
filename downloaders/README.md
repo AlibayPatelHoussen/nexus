@@ -12,7 +12,7 @@ python3 anisama.py --json --download anisama:anime:one-piece --season saison1 --
 python3 anisama.py --json --download anisama:manga:one-piece --lang VF --chapters 1-50 --dest /media/scans
 python3 movix.py   --json --download movix:tv:37854 --lang VF --season 1 --episodes 1-12 --dest /media/series
 python3 movix.py   --json --download movix:movie:603 --lang VF --dest /media/films
-python3 films.py   --json --download films:<id> --dest /media/films
+python3 films.py   --json --download films:<id> --dest /media/films --title "Avatar"
 python3 youtube.py --json --download youtube:<videoId> --dest /media/youtube
 ```
 
@@ -25,6 +25,9 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   copied from `/media/scripts/catalogue.json` the first time; posters and
   synopses found during searches are added to it.
 - Files being downloaded are named `.part-…` and renamed when complete.
+- A stop (SIGTERM from Nexus: pause, cancel, restart) kills the script's whole process group: ffmpeg ends on
+  SIGTERM only at its next packet, never if the host went silent. ffmpeg / ffprobe read with `-rw_timeout`
+  (`FFMPEG_RW_TIMEOUT_S`, 60 s); a stream cut short that way (under 95 % of its length) is a failure.
 - `anisama.py` keeps, next to a manga's chapters, the names anime-sama gives the work (`.nexus.json`,
   `anime_sama.names`, from the title page's `#titreOeuvre` / `#titreAlter`): Nexus finds the right MangaDex entry with them.
 - `films.py`: the site moves from one domain to another. The address that works is kept in
@@ -33,6 +36,10 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   addresses it showed while it worked — never a local address) and remembers the new one.
   `DEFAULT_SITE_URL` is the last address known when the script was written. `--json --site` only looks for the
   site (Nexus runs it every 6 hours and tells the admins when it is down, moved or must be pasted).
+  Film cards: the title is read from every link to the film (image `alt`, a `…title` / `…titre` element, the text),
+  then from the card around them (its title element or heading), and the year from the card (`<span>2009</span>`):
+  the poster link alone gives no title any more (zagziv.com, December 2026). `--title` (Nexus passes the one chosen
+  in the search) names the item and the file when the film's page title does not name the film.
 
 ## IPTV (`iptv_cli.py` + package `iptv/`)
 

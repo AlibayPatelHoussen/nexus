@@ -65,6 +65,11 @@ def _stop_with_nexus() -> None:
     next try worked on the same files at the same time (« Conversion failed », broken .mp4)."""
     def on_term(signum, _frame):
         stop_children()
+        # The rest of our group (Nexus starts us detached) got the SIGTERM too, but ffmpeg only stops
+        # at its next packet, which never comes from a stalled host: it stayed hours alone, holding
+        # the output Nexus reads, and the download never ended (its place in the queue kept)
+        if os.getpgrp() == os.getpid():
+            os.killpg(os.getpid(), signal.SIGKILL)
         os._exit(128 + signum)
     for sig in (signal.SIGTERM, signal.SIGHUP):
         try:
@@ -116,6 +121,7 @@ def parser(description: str) -> argparse.ArgumentParser:
     p.add_argument("--season")
     p.add_argument("--lang", type=lambda s: s.upper())
     p.add_argument("--dest", metavar="DOSSIER")
+    p.add_argument("--title", metavar="TITRE", help="films: the title chosen in Nexus (item and file name)")
     p.add_argument("--limit", type=int, default=0)
     return p
 
@@ -233,12 +239,15 @@ def video_progress(item, done_bytes, total_bytes=None, speed=None, percent=None,
          speed=human_speed(speed), eta=human_eta(eta))
 
 
+FFMPEG_RW_TIMEOUT_S = 60      # ffmpeg / ffprobe give up on a host silent this long
+
+
 def probe_duration(url, headers_arg=None):
     """Duration (s) of a stream with ffprobe, or None."""
     cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"]
     if headers_arg:
         cmd += ["-headers", headers_arg]
-    cmd.append(url)
+    cmd += ["-rw_timeout", str(FFMPEG_RW_TIMEOUT_S * 1_000_000), url]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
         return float(r.stdout.strip().splitlines()[0])
@@ -252,6 +261,9 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y"]
     if headers_arg:
         cmd += ["-headers", headers_arg]
+    # A host that stops answering ends the download after a minute (the job fails, it can be
+    # tried again) instead of leaving ffmpeg waiting forever
+    cmd += ["-rw_timeout", str(FFMPEG_RW_TIMEOUT_S * 1_000_000)]
     cmd += list(extra_before_input)
     cmd += ["-i", input_url, "-c", "copy", "-progress", "pipe:1", "-f", "mp4", str(output)]
     t0 = time.monotonic()
@@ -283,7 +295,13 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
             eta = (duration - out_time) * elapsed / out_time if duration and out_time > 1 else None
             video_progress(item, size, total, speed, pct, eta, throttle, force=(val == "end"))
     proc.wait()
-    return proc.returncode == 0 and Path(output).exists() and Path(output).stat().st_size > 0
+    done = proc.returncode == 0 and Path(output).exists() and Path(output).stat().st_size > 0
+    # A segment that never comes (the timeout above) ends the stream there, and ffmpeg says « done »:
+    # a film cut in the middle must not count as downloaded
+    if done and duration and out_time < duration * 0.95:
+        print(f"ffmpeg: stopped at {out_time:.0f} s of {duration:.0f} s (the host stopped answering)")
+        return False
+    return done
 
 
 # ── Parallel HLS download ─────────────────────────────────────────────────────

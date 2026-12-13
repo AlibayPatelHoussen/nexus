@@ -68,7 +68,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   the browser directly: `services/images.ts` + `routes/images.ts` proxy and cache it
   (`/api/images/media/:id/:field`).
 - **Downloads**: `services/downloadScripts.ts` runs the Python scripts of `downloaders/` in `--json`
-  mode (argument arrays, validated values, minimal env); `services/downloads.ts` keeps the queue,
+  mode (argument arrays, validated values, minimal env, own process group: a job ends when its script does, what it leaves
+  — ffmpeg holding its output — is killed; ffmpeg reads with `-rw_timeout`, `nexus_cli.FFMPEG_RW_TIMEOUT_S`); `services/downloads.ts` keeps the queue,
   `follows.ts` auto-downloads new episodes (every title every 6 h; anime-sama's home « derniers ajouts » read every 10 min by
   `anisama.py --latest`, a followed title showing with a new card is checked at once — `checkLatest`), `downloadNotifications.ts` + `push.ts` send web push.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.

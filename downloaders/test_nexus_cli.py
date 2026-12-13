@@ -395,6 +395,28 @@ class StopWithNexus(unittest.TestCase):
                     except ProcessLookupError:      # it ended in between: the assertion above tells why
                         pass
 
+    def test_pause_stops_an_ffmpeg_that_waits_on_a_silent_host(self):
+        """ffmpeg finishes on SIGTERM only at its next packet: waiting for a silent host, it stayed
+        alone, holding the output Nexus reads, and the download never ended"""
+        with tempfile.TemporaryDirectory() as d:
+            pidfile = Path(d) / "ffmpeg.pid"
+            runner = Path(d) / "runner.py"
+            runner.write_text(f"import subprocess, sys\nsys.path.insert(0, {HERE!r})\nimport nexus_cli\nnexus_cli.early_json()\n"
+                              f"subprocess.run(['sh', '-c', 'trap \"\" TERM; echo $$ > {pidfile}; exec sleep 60'])\n")
+            proc = subprocess.Popen([sys.executable, str(runner), "--json"], start_new_session=True, stdout=subprocess.DEVNULL)
+            for _ in range(100):
+                if pidfile.exists() and pidfile.read_text().strip():
+                    break
+                time.sleep(0.1)
+            ffmpeg = int(pidfile.read_text())
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)       # what Nexus does for a pause / cancel
+                proc.wait(timeout=10)
+                self.assertTrue(self.gone(ffmpeg, 5))
+            finally:
+                if _alive(ffmpeg):
+                    os.kill(ffmpeg, signal.SIGKILL)
+
     def test_stops_when_nexus_is_gone(self):
         with tempfile.TemporaryDirectory() as d:
             parent, ytdlp = self.start(d, via_parent=True)
@@ -474,6 +496,16 @@ class HlsDownload(unittest.TestCase):
                 if self.headers.get("Referer") != "https://player.example/":
                     self.send_error(403)
                     return
+                if self.path.startswith("/stall/"):     # the plain stream, whose host goes silent at 6 s
+                    self.path = "/plain/" + self.path[len("/stall/"):]
+                    if self.path >= "/plain/s006.ts" and self.path.endswith(".ts"):
+                        self.send_response(200)
+                        self.send_header("Content-Length", "100000")
+                        self.end_headers()
+                        self.wfile.write(b"\x47" * 188)
+                        self.wfile.flush()
+                        time.sleep(60)
+                        return
                 super().do_GET()
 
             def log_message(self, *a):
@@ -513,6 +545,29 @@ class HlsDownload(unittest.TestCase):
         res, out, _ = self.download("/crypt/index.m3u8")
         self.assertTrue(res)
         self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
+
+    def ffmpeg(self, path):
+        out = Path(tempfile.mkdtemp(dir=self.root), ".part-film.mp4")
+        old, nexus_cli._OUT = nexus_cli._OUT, io.StringIO()
+        try:
+            return nexus_cli.ffmpeg_download(self.base + path, out, "Film", "Referer: https://player.example/\r\n"), out
+        finally:
+            nexus_cli._OUT = old
+
+    def test_plain_ffmpeg_gives_up_on_a_host_that_goes_silent(self):
+        """The owner's server: an ffmpeg waited 4 h for a segment that never came, its download « en cours »"""
+        old = nexus_cli.FFMPEG_RW_TIMEOUT_S
+        nexus_cli.FFMPEG_RW_TIMEOUT_S = 2
+        try:
+            t = time.monotonic()
+            res, _ = self.ffmpeg("/stall/index.m3u8")
+            self.assertFalse(res)                   # ffmpeg says done at 6 s of 12: not the film
+            self.assertLess(time.monotonic() - t, 30)
+            res, out = self.ffmpeg("/plain/index.m3u8")
+            self.assertTrue(res)
+            self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
+        finally:
+            nexus_cli.FFMPEG_RW_TIMEOUT_S = old
 
     def test_refused_stream_and_direct_file_are_left_to_ffmpeg(self):
         self.assertIsNone(self.download("/plain/master.m3u8", headers={})[0])
