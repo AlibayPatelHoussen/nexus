@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — movix downloaded the VF when VOSTFR was chosen
+- When the VOSTFR players of an episode or a film did not work, movix went on with any other source — the first one purstream gave, every link of the film, movix's own player —, in practice the VF, and saved it as the VOSTFR
+- It now downloads the language chosen or nothing: only the sources of that language (a source that does not say its language counts as VF), and « Aucune source en VOSTFR n'a fonctionné » when none works. An episode or a film already saved in VF under « VOSTFR » counts as downloaded: delete it to download it again
+
 ### Fixed — OxTorrent works again, through oxtorrent.co
 - The address OxTorrent's portal gives (oxtorrent8.cc) refuses the server (Cloudflare's « humain » check), so OxTorrent found nothing. When that happens, Nexus now uses www.oxtorrent.co, the same site without the check, and keeps it for a day before asking the portal again
 - oxtorrent.co's pages are read too: result rows without names on their cells (the category comes from the icon), torrent pages at `/torrent/<n°>/<nom>` (their id in Nexus keeps the name, the page does not open without it), download by magnet, the release name from the page's title
