@@ -31,7 +31,7 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
 - `oxtorrent.py`: the site's address comes from its portal; when the portal's address refuses the server, the addresses of
   `SITES` are tried (`www.oxtorrent.co`), and the one that answers is kept a day (`data/oxtorrent.json`, or forced with
   `OXTORRENT_URL`). Two kinds of pages are read: `/detail/<n>` (the portal's site) and `/torrent/<n>/<name>` (oxtorrent.co:
-  result rows without classes, the category from the icon, magnet only; its ids keep the name, `oxtorrent:film:<n>-<name>`,
+  result rows without classes, the category from the icon, numbered result pages `/page/<n>`, magnet only; its ids keep the name, `oxtorrent:film:<n>-<name>`,
   since `/torrent/<n>` alone is a 404). When no address gives the page (Cloudflare's human check on oxtorrent8.cc since
   December 2026, a site down…), the search says why (« OxTorrent inaccessible : … », shown under the search in Nexus)
   instead of « no result ». Nexus does not try to pass that check: it is the site's own protection.
