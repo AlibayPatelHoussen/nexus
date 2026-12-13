@@ -35,8 +35,9 @@ const ID_RULES: { source: Source; re: RegExp; kind: (m: RegExpMatchArray) => Kin
   { source: 'movix', re: /^movix:(tv|movie):\d{1,10}$/, kind: (m) => (m[1] === 'tv' ? 'serie' : 'film') },
   { source: 'films', re: /^films:[A-Za-z0-9_-]{4,2000}$/, kind: () => 'film' },
   { source: 'youtube', re: /^youtube:[A-Za-z0-9_-]{11}$/, kind: () => 'youtube' },
-  // oxtorrent:<kind>:<id of the site's detail page> — one torrent = one job (no episode choice)
-  { source: 'oxtorrent', re: /^oxtorrent:(film|serie|anime):\d{1,10}$/, kind: (m) => m[1] as Kind },
+  // oxtorrent:<kind>:<id of the site's detail page> — one torrent = one job (no episode choice);
+  // oxtorrent.co's pages need their name too: oxtorrent:film:130579-avatar-fire-and-ash-2025-multi-2160p
+  { source: 'oxtorrent', re: /^oxtorrent:(film|serie|anime):\d{1,10}(-[A-Za-z0-9_%-]{1,400})?$/, kind: (m) => m[1] as Kind },
 ]
 
 export function parseSourceId(id: unknown): { source: Source; kind: Kind } {
