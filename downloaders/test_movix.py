@@ -95,5 +95,87 @@ class AskedLanguageOnly(unittest.TestCase):
         self.assertEqual(tried, ["https://p/vf.m3u8", "https://uqload/e", "https://movix.college/watch/movie/7"])
 
 
+try:
+    from playwright.async_api import async_playwright
+except ImportError:          # not installed with the CI's Python
+    async_playwright = None
+
+
+def grab_class(name, **env):
+    lines = SRC.splitlines()
+    start = next(i for i, l in enumerate(lines) if l.startswith(f"class {name}"))
+    end = next(i for i in range(start + 1, len(lines)) if lines[i] and not lines[i][0].isspace())
+    scope = dict(env)
+    exec("\n".join(lines[start:end]), scope)
+    return scope[name]
+
+
+@unittest.skipIf(async_playwright is None, "playwright missing")
+class ApiThroughThePage(unittest.TestCase):
+    """api.movix.ninja, December 2026: Cloudflare refuses scripts (403 page) and serves movix.college's page."""
+
+    def serve(self, handler):
+        import http.server
+        import threading
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_port}"
+
+    def test_the_site_page_makes_the_calls(self):
+        import asyncio
+        import atexit
+        import http.server
+        import threading
+        import urllib.error
+        import urllib.request
+        from concurrent.futures import ThreadPoolExecutor
+        site = None
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"User-agent: *")
+
+        class Api(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                if self.headers.get("Origin") != site:          # what a script sends: refused
+                    status, body = 403, b"<!DOCTYPE html><title>Attention Required! | Cloudflare</title>"
+                elif self.path.startswith("/api/missing"):
+                    status, body = 404, b'{"success":false}'
+                else:
+                    status, body = 200, ('{"path": "%s", "players": {"vostfr": ["https://voe.sx/e/1"]}}' % self.path).encode()
+                self.send_response(status)
+                self.send_header("Access-Control-Allow-Origin", site or "")
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+        site = self.serve(Site)
+        api_base = self.serve(Api) + "/api"
+        with self.assertRaises(urllib.error.HTTPError):                  # before: the script itself
+            urllib.request.urlopen(api_base + "/fstream/movie/603", timeout=10)
+        PageApi = grab_class("PageApi", asyncio=asyncio, threading=threading, atexit=atexit,
+                             async_playwright=async_playwright, UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", print=lambda *a: None)
+        api = PageApi(site)
+        self.addCleanup(api.close)
+        status, text = api.get(api_base + "/fstream/movie/603")
+        if status is None and api.page is None:
+            self.skipTest("no Chromium for Playwright here")
+        self.assertEqual(status, 200)
+        self.assertIn('"vostfr"', text)
+        with ThreadPoolExecutor(max_workers=4) as pool:              # json_details asks several sources at once
+            self.assertEqual(list(pool.map(lambda i: api.get(f"{api_base}/wiflix/movie/{i}")[0], range(6))), [200] * 6)
+        self.assertEqual(api.get(api_base + "/missing/tv/1")[0], 404)
+
+
 if __name__ == "__main__":
     unittest.main()

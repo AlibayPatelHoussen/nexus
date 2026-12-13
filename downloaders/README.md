@@ -28,6 +28,9 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
 - `movix.py --lang VOSTFR` downloads the VOSTFR or nothing: the players listed under that language first, then the
   sources whose name says it. A source that does not say its language is taken for VF only (with movix's own player,
   which plays the French dub), never one of the other language; « Aucune source en VOSTFR n'a fonctionné » otherwise.
+- `movix.py` calls movix's API (`api.movix.ninja`) from a `movix.college` page (`PageApi`, headless Chromium, started at
+  the first call, one per script): Cloudflare answers scripts with a 403 page since December 2026, the site's own page gets
+  its answers. Languages of a film: fstream (VFF / VFQ / VOSTFR), wiflix, swiftflow and cpasmal (`vf` / `vostfr`).
 - `oxtorrent.py`: the site's address comes from its portal; when the portal's address refuses the server, the addresses of
   `SITES` are tried (`www.oxtorrent.co`), and the one that answers is kept a day (`data/oxtorrent.json`, or forced with
   `OXTORRENT_URL`). Two kinds of pages are read: `/detail/<n>` (the portal's site) and `/torrent/<n>/<name>` (oxtorrent.co:
