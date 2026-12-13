@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — OxTorrent says why it finds nothing
+- OxTorrent (oxtorrent8.cc) now asks every visitor for Cloudflare's « humain » check, which the server cannot pass: the search said nothing and showed no OxTorrent result. It now says « OxTorrent inaccessible : … demande maintenant une vérification « humain » (protection Cloudflare) » under the search — or the site's answer when it is down —, and the same in the details and downloads
+
 ### Fixed — A download stuck « en cours » for hours
 - When a video host stopped answering in the middle of a film or an episode, ffmpeg waited for it forever, and a pause, a cancel or a restart of Nexus did not stop it (it stops on that signal only at its next piece of video). Its script ended, but ffmpeg still held the script's output: Nexus kept the download « en cours » and its place in the queue, the next ones never started. Seen on the server: an ffmpeg alone for 4 hours
 - ffmpeg now gives up after a minute without an answer, and a film cut short that way fails (it can be tried again) instead of counting as downloaded; a pause or a cancel stops everything the script started; a job ends when its script does, whatever it left behind is stopped
