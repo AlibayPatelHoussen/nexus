@@ -35,6 +35,13 @@ function alive(pid: number) {
   }
 }
 
+/** A process killed lets go of its pipes (the job ends) a moment before it is gone from /proc */
+async function gone(pid: number, ms = 3000) {
+  const end = Date.now() + ms
+  while (alive(pid) && Date.now() < end) await new Promise((r) => setTimeout(r, 50))
+  return !alive(pid)
+}
+
 const pidOf = (mode: string) => Number(fs.readFileSync(path.join(DIR, `${mode}.pid`), 'utf8'))
 
 async function within<T>(p: Promise<T>, ms: number): Promise<T | 'timeout'> {
@@ -69,7 +76,7 @@ describeLinux('download scripts: what they leave behind', () => {
     expect(res).not.toBe('timeout')
     expect(res !== 'timeout' && res.code).toBe(0)
     expect(events).toEqual(['item_start'])
-    expect(alive(pidOf('ends'))).toBe(false)
+    expect(await gone(pidOf('ends'))).toBe(true)
   }, 20000)
 
   it('a pause / cancel stops a child deaf to SIGTERM, and the job ends', async () => {
@@ -80,6 +87,6 @@ describeLinux('download scripts: what they leave behind', () => {
     h.kill()
     const res = await within(h.done, 12000)
     expect(res).not.toBe('timeout')
-    expect(alive(pidOf('paused'))).toBe(false)
+    expect(await gone(pidOf('paused'))).toBe(true)
   }, 20000)
 })
