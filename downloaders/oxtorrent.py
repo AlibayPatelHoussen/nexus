@@ -11,8 +11,12 @@ below), turned into a Nexus script like films.py / movix.py / anisama.py:
     python3 oxtorrent.py --json --download oxtorrent:film:82140 --dest /media/films
 
 The site changes domain often: the current one is read from the portal
-https://ww1.click/oxtorrent/ (its iframe), remembered for a day in
-data/oxtorrent.json, and can be forced with OXTORRENT_URL.
+https://ww1.click/oxtorrent/ (its iframe); when that one refuses the server
+(Cloudflare's « humain » check on oxtorrent8.cc, December 2026), the known
+addresses of SITES are tried (www.oxtorrent.co). The one that answers is
+remembered for a day in data/oxtorrent.json; OXTORRENT_URL forces one.
+Two kinds of pages are read: /detail/<n> (the portal's site) and
+/torrent/<n>/<name> (oxtorrent.co, whose ids keep the name: oxtorrent:film:<n>-<name>).
 
 Where files go (what the Nexus library expects):
     films   <dest>/<Titre (Année)>/<vidéo>       (video files of the torrent, flattened)
@@ -57,7 +61,7 @@ import time
 import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import nexus_cli
 
@@ -69,7 +73,8 @@ from bs4 import BeautifulSoup
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
 PORTAL = "https://ww1.click/oxtorrent/"
-DEFAULT_BASE = "https://ww4-oxtorrent.officiel.cc"
+SITES = ["https://www.oxtorrent.co"]     # tried after the portal's address (same pages, no « humain » check)
+DEFAULT_BASE = SITES[0]
 BASE_FILE = DATA / "oxtorrent.json"
 
 FILMS_DIR = os.environ.get("FILMS_PATH") or "/media/films"
@@ -101,8 +106,40 @@ def step(t): print(c("  →  " + t, DIM))
 
 # ── Site address ──────────────────────────────────────────────────────────────
 
+FAILURES = []     # why pages could not be read, in plain French (the last one is told to Nexus)
+
+
+def _host(url):
+    return re.sub(r"^https?://", "", url or "").split("/")[0]
+
+
+def portal_base():
+    """The address the portal shows in its iframe (None when it cannot be read)."""
+    try:
+        r = SESSION.get(PORTAL, timeout=15)
+        m = re.search(r"<iframe[^>]+id=[\"']main-iframe[\"'][^>]+src=[\"'](https?://[^\"'/]+)", r.text) \
+            or re.search(r"<iframe[^>]+src=[\"'](https?://[^\"'/]*oxtorrent[^\"'/]*)", r.text, re.I)
+        return m.group(1).rstrip("/") if m else None
+    except requests.RequestException as e:
+        print(f"portail: {e}")
+        return None
+
+
+def answers(base):
+    """The site gives its pages to the server (no « humain » check, not down)."""
+    try:
+        r = SESSION.get(base + "/", timeout=20, headers={"Referer": base + "/"})
+    except requests.RequestException as e:
+        FAILURES.append(f"{_host(base)} ne répond pas ({type(e).__name__})")
+        return False
+    if r.status_code == 200:
+        return True
+    FAILURES.append(why_refused(r))
+    return False
+
+
 def site_base(refresh=False):
-    """Current OxTorrent domain: OXTORRENT_URL, else the portal's iframe (remembered a day)."""
+    """Current OxTorrent address: OXTORRENT_URL, else the first of the portal's / SITES that answers (remembered a day)."""
     forced = os.environ.get("OXTORRENT_URL")
     if forced:
         return forced.rstrip("/")
@@ -113,26 +150,24 @@ def site_base(refresh=False):
         pass
     if not refresh and saved.get("base") and time.time() - saved.get("at", 0) < 86400:
         return saved["base"]
-    try:
-        r = SESSION.get(PORTAL, timeout=15)
-        m = re.search(r"<iframe[^>]+id=[\"']main-iframe[\"'][^>]+src=[\"'](https?://[^\"'/]+)", r.text) \
-            or re.search(r"<iframe[^>]+src=[\"'](https?://[^\"'/]*oxtorrent[^\"'/]*)", r.text, re.I)
-        if m:
-            base = m.group(1).rstrip("/")
-            DATA.mkdir(exist_ok=True)
-            BASE_FILE.write_text(json.dumps({"base": base, "at": time.time()}), encoding="utf-8")
+    tried = []
+    for base in [portal_base(), *SITES, saved.get("base")]:
+        if not base or base in tried:
+            continue
+        tried.append(base)
+        if answers(base):
+            try:
+                DATA.mkdir(exist_ok=True)
+                BASE_FILE.write_text(json.dumps({"base": base, "at": time.time()}), encoding="utf-8")
+            except OSError as e:
+                print(f"{BASE_FILE}: {e}")
             return base
-    except requests.RequestException as e:
-        print(f"portail: {e}")
     return saved.get("base") or DEFAULT_BASE
-
-
-FAILURES = []     # why pages could not be read, in plain French (the last one is told to Nexus)
 
 
 def why_refused(r):
     """Why the site answered this instead of the page."""
-    host = re.sub(r"^https?://", "", r.url or "").split("/")[0]
+    host = _host(r.url)
     body = (r.text or "")[:6000].lower()
     cloudflare = "cloudflare" in r.headers.get("server", "").lower() or "cf-ray" in r.headers
     if cloudflare and r.status_code in (403, 429, 503) and any(
@@ -153,7 +188,7 @@ def get_page(path, retry_portal=True):
             FAILURES.append(why_refused(r))
         except requests.RequestException as e:
             print(f"{base + path} -> {e}", file=sys.stderr)
-            FAILURES.append(f"{re.sub(r'^https?://', '', base)} ne répond pas ({type(e).__name__})")
+            FAILURES.append(f"{_host(base)} ne répond pas ({type(e).__name__})")
         if attempt == 0 and retry_portal:
             base = site_base(refresh=True)      # the domain may have moved: ask the portal again
     return None, base
@@ -245,26 +280,65 @@ def _int(text):
 
 # ── Search ────────────────────────────────────────────────────────────────────
 
+DETAIL_LINK = re.compile(r"/detail/(\d{1,10})(?:[/?#]|$)|/torrent/(\d{1,10})/([^/?#]+)")
+
+
+def detail_id(href):
+    """'/detail/82140' -> '82140'; '/torrent/130579/avatar-fire-and-ash-2025' -> '130579-avatar-fire-and-ash-2025'
+    (oxtorrent.co answers 404 without the name). None for any other link."""
+    m = DETAIL_LINK.search(href or "")
+    if not m:
+        return None
+    if m.group(1):
+        return m.group(1)
+    name = quote(unquote(m.group(3)), safe="-_").replace(".", "%2E").replace("~", "%7E")
+    return f"{m.group(2)}-{name}" if len(name) <= 400 else None
+
+
+def detail_path(id_):
+    """Inverse of detail_id: the page to read."""
+    number, _, name = id_.partition("-")
+    return f"/torrent/{number}/{name}" if name else f"/detail/{number}"
+
+
+def _row_category(tr, name_cell):
+    """« Films »: the type cell's title (portal's site), else the icon before the name (oxtorrent.co: <i class="Films">)."""
+    cat = tr.select_one("td.liste-accueil-type")
+    if cat and cat.get("title"):
+        return cat["title"]
+    found, box = [], cat or name_cell
+    for x in (box.find_all(["i", "span", "img"]) if box else []):
+        for v in (x.get("title"), x.get("alt"), " ".join(x.get("class") or [])):
+            if v and v.strip():
+                found.append(v.strip())
+    return next((v for v in found if kind_of(v)), found[0] if found else "")
+
+
 def parse_results(html):
-    """Rows of the result table: name, detail id, category, size, seeds, leech."""
+    """Rows of the result table: name, detail id, category, size, seeds, leech.
+    The portal's site names its cells (liste-accueil-*); oxtorrent.co does not: name, size, seeds, leech in that order."""
     soup = BeautifulSoup(html, "html.parser")
     out = []
     for tr in soup.select("table tr"):
-        a = tr.select_one("td.liste-accueil-nom a[href*='/detail/']") or tr.select_one("a[href*='/detail/']")
+        a = next((x for x in tr.find_all("a", href=True) if detail_id(x["href"])), None)
         if not a:
             continue
-        m = re.search(r"/detail/(\d+)", a.get("href", ""))
-        if not m:
-            continue
-        cat = tr.select_one("td.liste-accueil-type")
-        cell = lambda cls: (tr.select_one(f".{cls}").get_text(" ", strip=True) if tr.select_one(f".{cls}") else "")
+        tds = tr.find_all("td")
+        name_cell = a.find_parent("td")
+        after = next((tds[i + 1:] for i, td in enumerate(tds) if td is name_cell), [])
+
+        def cell(cls, i):
+            x = tr.select_one(f"td.{cls}")
+            if x is None and i < len(after) and not after[i].get("class"):
+                x = after[i]
+            return x.get_text(" ", strip=True) if x else ""
         out.append({
-            "detail": m.group(1),
+            "detail": detail_id(a["href"]),
             "name": (a.get("title") or a.get_text(" ", strip=True)).strip(),
-            "category": (cat.get("title") if cat else "") or "",
-            "size": cell("liste-accueil-taille"),
-            "seeds": _int(cell("liste-accueil-sources")),
-            "leech": _int(cell("liste-accueil-clients")),
+            "category": _row_category(tr, name_cell),
+            "size": cell("liste-accueil-taille", 0),
+            "seeds": _int(cell("liste-accueil-sources", 1)),
+            "leech": _int(cell("liste-accueil-clients", 2)),
         })
     return out
 
@@ -535,8 +609,11 @@ def parse_detail(html):
     text = desc.get_text("\n", strip=True) if desc else ""
     if release:
         text = text.replace(release.get_text(" ", strip=True), "", 1).strip()
+    # oxtorrent.co has no « Titre » row: the release is the page's title (« Avatar.Fire.and.Ash.2025… - OxTorrent.co »)
+    page_title = soup.title.get_text(" ", strip=True) if soup.title else ""
+    page_title = re.sub(r"\s+[-–|]\s+[^-–|]*oxtorrent[^-–|]*$", "", page_title, flags=re.I).strip()
     return {
-        "title": info.get("titre", ""),
+        "title": info.get("titre", "") or page_title,
         "category": info.get("categories", ""),
         "size": info.get("poids du fichier", ""),
         "seeds": _int(info.get("seeders", "")),
@@ -687,7 +764,7 @@ def fetch_torrent(base, detail, work_dir):
 # ── Nexus (--json) ────────────────────────────────────────────────────────────
 
 def _parse_id(id_):
-    m = re.fullmatch(r"oxtorrent:(film|serie|anime):(\d{1,10})", id_ or "")
+    m = re.fullmatch(r"oxtorrent:(film|serie|anime):(\d{1,10}(?:-[A-Za-z0-9_%-]{1,400})?)", id_ or "")
     if not m:
         nexus_cli.fail(f"Identifiant invalide : {id_}")
     return m.group(1), m.group(2)
@@ -723,8 +800,8 @@ def json_search(query, limit):
 
 
 def json_details(id_):
-    kind, detail_id = _parse_id(id_)
-    html, _ = get_page(f"/detail/{detail_id}")
+    kind, page_id = _parse_id(id_)
+    html, _ = get_page(detail_path(page_id))
     if not html:
         nexus_cli.fail(unreachable())
     d = parse_detail(html)
@@ -739,11 +816,11 @@ def json_details(id_):
 
 
 def json_download(args):
-    kind, detail_id = _parse_id(args.download)
+    kind, page_id = _parse_id(args.download)
     if not shutil.which("aria2c"):
         nexus_cli.fail("aria2 n'est pas installé sur le serveur (sudo apt-get install -y aria2)")
     dest = args.dest or {"film": FILMS_DIR, "serie": SERIES_DIR, "anime": ANIMES_DIR}[kind]
-    html, base = get_page(f"/detail/{detail_id}")
+    html, base = get_page(detail_path(page_id))
     if not html:
         nexus_cli.fail(unreachable())
     d = parse_detail(html)
@@ -757,7 +834,7 @@ def json_download(args):
     os.makedirs(dest, exist_ok=True)
     need = size_bytes(d["size"])
     free = shutil.disk_usage(dest).free
-    work = Path(dest) / f".part-oxtorrent-{detail_id}"
+    work = Path(dest) / f".part-oxtorrent-{page_id.split('-')[0]}"
     already = sum(f.stat().st_size for f in work.rglob("*") if f.is_file()) if work.exists() else 0
     if need and free + already < need * 1.02:
         nexus_cli.emit("error", message=f"Pas assez de place : {d['size']} à télécharger, {free / 1024 ** 3:.1f} GB libres",

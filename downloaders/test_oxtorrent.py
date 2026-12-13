@@ -190,5 +190,142 @@ class SiteRefused(unittest.TestCase):
         self.assertEqual(self.search("/ok"), [])      # the page has Inception only
 
 
+# www.oxtorrent.co, December 2026 (what the server read): same site, but the result rows have no classes
+# (the icon says the category), pages are /torrent/<n>/<name> (/torrent/<n> alone: 404), magnet only, no « Titre » row
+CO_ROWS = """<table class="table table-hover"><tbody>
+<tr><td><i class="Films"></i> <a href="/torrent/130579/avatar-fire-and-ash-2025-multi-ca-hdr-2160p-web-h265-slay3r"
+ title="Avatar.Fire.and.Ash.2025.MULTi.CA.HDR.2160p.WEB.H265-SLAY3R">Avatar.Fire.and.Ash.2025.MULTi.CA.HDR.2160p.WEB.H265-SLAY3R</a></td>
+<td>22.4 GB</td><td><img src="/static/img/up.png"> 1680</td><td><img src="/static/img/down.png"> 5612</td></tr>
+<tr><td><i class="Musique"></i> <a href="/torrent/5/avatar-ost" title="Avatar OST">Avatar OST</a></td>
+<td>120 MB</td><td>3</td><td>0</td></tr>
+</tbody></table>"""
+
+CO_DETAIL = """<html><head><title>Avatar.Fire.and.Ash.2025.MULTi.CA.HDR.2160p.WEB.H265-SLAY3R - OxTorrent.co</title></head><body>
+<div id="contenu"><div id="collapseOne"><table class="table">
+<tr><td>Après la mort de Neteyam, Jake et Neytiri affrontent leur chagrin.</td></tr>
+<tr><td>Catégories:</td><td>Films</td></tr><tr><td>Sous-Catégories:</td><td>Science-Fiction</td></tr>
+<tr><td>Poids du fichier:</td><td>22.4GB</td></tr><tr><td>Seeders:</td><td>1680</td></tr><tr><td>Leechers:</td><td>5612</td></tr>
+<tr><td>Date d'ajout:</td><td>30/03/2026</td></tr></table></div>
+<div id="torrentsimage"><img src="https://zimage.cc/uploads/screen/b37114cd.jpg" alt="Avatar.Fire.and.Ash."></div>
+<a href="magnet:?xt=urn:btih:b37114cd6b736527a465f3f995a19fd4be77b2f8&tr=udp://www.torrent.eu.org:451/announce">
+<img src="/static/img/download-btn.png" alt="telecharger"></a></div></body></html>"""
+CO_ID = "130579-avatar-fire-and-ash-2025-multi-ca-hdr-2160p-web-h265-slay3r"
+
+
+@unittest.skipIf(ox is None, "bs4 / requests missing")
+class OxTorrentCo(unittest.TestCase):
+    def test_rows_without_classes(self):
+        rows = ox.parse_results(CO_ROWS)
+        self.assertEqual(rows[0], {"detail": CO_ID, "name": "Avatar.Fire.and.Ash.2025.MULTi.CA.HDR.2160p.WEB.H265-SLAY3R",
+                                   "category": "Films", "size": "22.4 GB", "seeds": 1680, "leech": 5612})
+        self.assertEqual([ox.kind_of(r["category"]) for r in rows], ["film", None])   # music is left out
+
+    def test_the_id_keeps_the_page_name(self):
+        self.assertEqual(ox.detail_path(CO_ID), "/torrent/130579/avatar-fire-and-ash-2025-multi-ca-hdr-2160p-web-h265-slay3r")
+        self.assertEqual(ox.detail_path("82140"), "/detail/82140")             # the portal's site
+        self.assertEqual(ox.detail_id("https://www.oxtorrent.co/torrent/7/l%C3%A9on.2.0"), "7-l%C3%A9on%2E2%2E0")
+        self.assertIsNone(ox.detail_id("/torrent/7"))
+        self.assertEqual(ox._parse_id("oxtorrent:film:" + CO_ID), ("film", CO_ID))
+        import io
+        import nexus_cli
+        from unittest import mock
+        with self.assertRaises(SystemExit), mock.patch.object(nexus_cli, "_OUT", io.StringIO()):
+            ox._parse_id("oxtorrent:film:130579/../1")
+
+    def test_detail_page_with_a_magnet_only(self):
+        d = ox.parse_detail(CO_DETAIL)
+        self.assertEqual((d["title"], d["category"], d["size"], d["seeds"], d["leech"], d["torrent"], d["poster_url"]),
+                         ("Avatar.Fire.and.Ash.2025.MULTi.CA.HDR.2160p.WEB.H265-SLAY3R", "Films", "22.4GB", 1680, 5612, None,
+                          "https://zimage.cc/uploads/screen/b37114cd.jpg"))
+        self.assertTrue(d["magnet"].startswith("magnet:?xt=urn:btih:b37114cd"))
+        rel = ox.parse_release(d["release"] or d["title"])
+        self.assertEqual((rel["title"], rel["year"], rel["quality"]), ("Avatar Fire and Ash", 2025, "2160p"))
+
+
+@unittest.skipIf(ox is None, "bs4 / requests missing")
+class PortalRefused(unittest.TestCase):
+    """The portal shows oxtorrent8.cc (Cloudflare's human check): oxtorrent.co is used instead, and remembered."""
+
+    def setUp(self):
+        import http.server
+        import io
+        import tempfile
+        import threading
+        import nexus_cli
+
+        def server(routes):
+            class H(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *a):
+                    pass
+
+                def do_GET(self):
+                    status, headers, body = routes(self.path)
+                    self.send_response(status)
+                    for k, v in headers.items():
+                        self.send_header(k, v)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            return f"http://127.0.0.1:{srv.server_port}"
+
+        self.asked = []
+        blocked = server(lambda path: (200, {}, f'<iframe id="main-iframe" src="{self.blocked}/home"></iframe>'.encode())
+                         if path == "/portal" else (403, {"Server": "cloudflare", "CF-RAY": "8f1-CDG"}, CHALLENGE))
+        self.blocked = blocked
+
+        def co(path):
+            self.asked.append(path)
+            if path in ("/", "/recherche/avatar"):
+                return 200, {}, CO_ROWS.encode()
+            if path == ox.detail_path(CO_ID):
+                return 200, {}, CO_DETAIL.encode()
+            return 404, {}, b"introuvable"
+        self.co = server(co)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        saved = {"PORTAL": ox.PORTAL, "SITES": ox.SITES, "BASE_FILE": ox.BASE_FILE, "DATA": ox.DATA, "tmdb_match": ox.tmdb_match}
+        ox.PORTAL, ox.SITES, ox.tmdb_match = blocked + "/portal", [self.co], lambda *a: None
+        ox.DATA = ox.Path(tmp.name)
+        ox.BASE_FILE = ox.DATA / "oxtorrent.json"
+        self.addCleanup(lambda: [setattr(ox, k, v) for k, v in saved.items()])
+        env = os.environ.pop("OXTORRENT_URL", None)
+        if env is not None:
+            self.addCleanup(os.environ.__setitem__, "OXTORRENT_URL", env)
+        self.out, old_out = io.StringIO(), nexus_cli._OUT
+        nexus_cli._OUT = self.out
+        self.addCleanup(setattr, nexus_cli, "_OUT", old_out)
+        ox.FAILURES.clear()
+
+    def lines(self):
+        import json
+        return [json.loads(line) for line in self.out.getvalue().splitlines()]
+
+    def test_oxtorrent_co_is_used_and_remembered(self):
+        self.assertEqual(ox.site_base(), self.co)
+        self.assertIn("vérification « humain »", ox.FAILURES[0])          # the portal's address was tried first
+        self.assertEqual(ox.json.loads(ox.BASE_FILE.read_text())["base"], self.co)
+        self.asked.clear()
+        self.assertEqual(ox.site_base(), self.co)                         # a day without asking again
+        self.assertEqual(self.asked, [])
+
+    def test_search_then_details_on_oxtorrent_co(self):
+        ox.json_search("avatar", 0)
+        (res,) = self.lines()
+        self.assertEqual((res["kind"], res["title"], res["year"]), ("film", "Avatar Fire and Ash", 2025))
+        self.assertEqual(res["versions"][0]["id"], "oxtorrent:film:" + CO_ID)
+        self.out.truncate(0)
+        self.out.seek(0)
+        ox.json_details(res["versions"][0]["id"])
+        (d,) = self.lines()
+        self.assertEqual((d["type"], d["title"], d["size"], d["seeds"], d["downloadable"]),
+                         ("details", "Avatar Fire and Ash", "22.4GB", 1680, True))
+        self.assertIn(ox.detail_path(CO_ID), self.asked)
+
+
 if __name__ == "__main__":
     unittest.main()

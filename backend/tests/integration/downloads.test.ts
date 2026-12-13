@@ -260,6 +260,8 @@ describe('Downloads: queue', () => {
       { id: 'youtube:short', title: 'x' },
       { id: 'oxtorrent:musique:1', title: 'x' },
       { id: 'oxtorrent:film:82140/../1', title: 'x' },
+      { id: 'oxtorrent:film:130579-avatar/../x', title: 'x' },
+      { id: 'oxtorrent:film:130579-avatar fire', title: 'x' },
     ]
     for (const body of bad) {
       expect((await request(app).post('/api/downloads').set(admin).send(body)).status).toBe(422)
@@ -299,6 +301,17 @@ describe('Downloads: queue', () => {
     await waitFor(async () => (await statusOf(res.body.data.id)) === 'done')
     const call = JSON.parse(fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').pop()!)
     expect(call).toEqual(['oxtorrent', '--json', '--download', 'oxtorrent:serie:5550', '--dest', path.join(OUT, 'series')])
+  })
+
+  it('oxtorrent.co: the id keeps the name of the torrent page', async () => {
+    fs.writeFileSync(ARGS_LOG, '')
+    const id = 'oxtorrent:film:130579-avatar-fire-and-ash-2025-multi-ca-hdr-2160p-web-h265-slay3r'
+    const res = await request(app).post('/api/downloads').set(admin).send({ id, title: 'Avatar : De feu et de cendres' })
+    expect(res.status).toBe(201)
+    expect(res.body.data.kind).toBe('film')
+    await waitFor(async () => (await statusOf(res.body.data.id)) === 'done')
+    const call = JSON.parse(fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').pop()!)
+    expect(call).toEqual(['oxtorrent', '--json', '--download', id, '--dest', path.join(OUT, 'films')])
   })
 
   it('films: the title chosen in the search goes with the download, as one argument without control characters', async () => {
