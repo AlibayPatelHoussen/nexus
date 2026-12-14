@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — movix: VOSTFR from the VO with French subtitles
+- Most films no longer have a VOSTFR player on movix (The Dark Knight, Matrix…): the site now plays them in VO with French subtitles over the picture, and the download said « Pas disponible en VOSTFR sur movix (seulement VF) »
+- A VOSTFR download now takes, when no VOSTFR player works, movix's own source (Vodix « MULTi »: the French and the original sound side by side, as on the site): the film is kept with its original sound only, and its French subtitles go in a file next to it (« Film.fr.default.srt »), shown by themselves in Nexus' player (« Sous-titres ») and in Jellyfin. Subtitles from Vodix (as text), else from the service movix uses for its VO players; without French subtitles nothing is downloaded (« VO sur movix, mais sans sous-titres français »)
+- The same for an episode whose VOSTFR players fail. A film says VOSTFR available when Vodix has it
+
 ### Added — Subtitles in the player
 - A « Sous-titres » button in the player (next to AirPlay), when a video has subtitles: the files next to it with its name (« Film.fr.srt », Jellyfin's « Film.fr.default.srt », « .forced »…: .srt, .vtt, .ass) and the text tracks inside it (MKV / MP4 releases, kept by the conversion to MP4), until now never shown. The menu lists them by language (« Français », « Anglais (forcés) »), « Désactivés » first
 - Shown by themselves when the file asks for it (« .default », forced tracks, the default track of a film whose sound is not French); the choice is kept for the folder (the next episode of the season opens the same way). C key: on / off

@@ -489,6 +489,16 @@ class HlsDownload(unittest.TestCase):
                             "-c:a", "aac", "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "vod", *extra,
                             "-hls_segment_filename", "s%03d.ts", "index.m3u8"], cwd=d, check=True)
             (d / "master.m3u8").write_text("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nindex.m3u8\n")
+        # Vodix's way: the picture alone, each language apart (fMP4), several 5.1 tracks
+        sep = Path(root, "sep")
+        sep.mkdir()
+        for name, src in (("v", ["-f", "lavfi", "-i", "testsrc=size=160x90:rate=10", "-c:v", "libx264", "-g", "10"]),
+                          ("fre", ["-f", "lavfi", "-i", "sine=frequency=440", "-c:a", "aac"]),
+                          ("eng", ["-f", "lavfi", "-i", "sine=frequency=880", "-c:a", "aac"])):
+            (sep / name).mkdir()
+            subprocess.run(["ffmpeg", "-loglevel", "error", *src, "-t", "12", "-f", "hls", "-hls_time", "1",
+                            "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4", "-hls_segment_filename", "s%03d.m4s",
+                            "index.m3u8"], cwd=sep / name, check=True)
 
         class Handler(http.server.SimpleHTTPRequestHandler):
             def do_GET(self):
@@ -568,6 +578,24 @@ class HlsDownload(unittest.TestCase):
             self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
         finally:
             nexus_cli.FFMPEG_RW_TIMEOUT_S = old
+
+    def test_one_audio_track_out_of_several(self):
+        """VOSTFR from the VO (movix, December 2026): the picture and the English track, never the French one."""
+        out = Path(tempfile.mkdtemp(dir=self.root), ".part-film.mp4")
+        before = len(self.hits)
+        old, nexus_cli._OUT = nexus_cli._OUT, io.StringIO()
+        try:
+            res = nexus_cli.ffmpeg_download(self.base + "/sep/v/index.m3u8", out, "Film", "Referer: https://player.example/\r\n",
+                                            more_inputs=[self.base + "/sep/eng/index.m3u8"],
+                                            output_args=["-map", "0:v:0", "-map", "1:a:0", "-metadata:s:a:0", "language=eng"])
+        finally:
+            nexus_cli._OUT = old
+        self.assertTrue(res)
+        self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
+        streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language",
+                                  "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout.split()
+        self.assertEqual(sorted(streams), ["audio,eng", "video,und"])
+        self.assertFalse([h for h in self.hits[before:] if h.startswith("/sep/fre/")])
 
     def test_refused_stream_and_direct_file_are_left_to_ffmpeg(self):
         self.assertIsNone(self.download("/plain/master.m3u8", headers={})[0])

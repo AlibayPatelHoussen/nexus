@@ -238,5 +238,232 @@ class FrenchSubtitles(unittest.TestCase):
         self.assertEqual(f("/media/films/VOSTFR/matrix_1999.mp4"), "/media/films/VOSTFR/matrix_1999.fr.default.srt")
 
 
+
+def vo_scope(**env):
+    """movix.py's « VOSTFR from the VO » section, with what it uses (no playwright / network)."""
+    import asyncio
+    import html
+    from urllib.parse import urljoin, urlparse
+    import nexus_cli
+    start = SRC.index("# ── VOSTFR from the VO")
+    end = SRC.index("_CURRENT_ITEM = ")
+    scope = {"re": re, "os": os, "html": html, "time": time, "asyncio": asyncio, "json": json, "urljoin": urljoin,
+             "urlparse": urlparse, "nexus_cli": nexus_cli, "requests": None, "UA": "ua", "MOVIX_SITE": "https://movix.college",
+             "async_playwright": async_playwright, "step": lambda *a: None, "french_subtitles": lambda *a, **k: None}
+    for name in ("_srt_text", "_srt_end"):
+        scope[name] = grab(name, SRT_TIMES=re.compile(r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})"))
+    exec(SRC[start:end], scope)
+    scope.update(env)
+    return scope
+
+
+# The Dark Knight on Vodix (owner's server, December 2026), shortened
+MASTER = """#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="VFF [DTS-HD MA 5.1]",LANGUAGE="fre",DEFAULT=YES,AUTOSELECT=YES,URI="stream-1.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="VO Anglaise [DTS-HD MA 5.1]",LANGUAGE="eng",DEFAULT=NO,AUTOSELECT=NO,URI="stream-2.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=30362644,AVERAGE-BANDWIDTH=6536271,CODECS="hvc1.2.4.L150.90,mp4a.40.2",RESOLUTION=3840x2160,VIDEO-RANGE=PQ,AUDIO="group_audio"
+stream-0.m3u8
+"""
+BASE = "https://vodix.top/media/9ph/e1f/tok/index.m3u8?v=0"
+
+
+def vtt(n, lang="Réplique"):
+    cues = [f"{i + 1}\n00:{i // 60:02d}:{i % 60:02d}.500 --> 00:{i // 60:02d}:{i % 60:02d}.900 line:85%\n<v Joker>{lang} {i + 1}</v> &amp; <i>moi</i>"
+            for i in range(n)]
+    return "WEBVTT\n\nNOTE made by Vodix\n\n" + "\n\n".join(cues) + "\n"
+
+
+class Res:
+    def __init__(self, body, status=200, url=""):
+        self.content = body if isinstance(body, bytes) else body.encode()
+        self.status_code, self.url = status, url
+        self.text = self.content.decode("utf-8", "replace")
+
+    def json(self):
+        return json.loads(self.content)
+
+
+class VostfrFromTheVo(unittest.TestCase):
+    """The Dark Knight, December 2026: no VOSTFR player anywhere; movix plays it in VO with French
+    subtitles. Vodix's « MULTi » stream has the English audio next to the French one, and French text."""
+
+    def test_the_original_audio_track(self):
+        sc = vo_scope()
+        video, audio, code = sc["vo_tracks"](MASTER, BASE, "en")
+        self.assertEqual(video, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8")
+        self.assertEqual(audio, "https://vodix.top/media/9ph/e1f/tok/stream-2.m3u8")
+        self.assertEqual(code, "eng")
+        self.assertEqual(sc["vo_tracks"](MASTER, BASE)[1:], (audio, "eng"))          # language unknown: « VO … »
+        self.assertIsNone(sc["vo_tracks"](MASTER, BASE, "ja"))                        # an English dub is no VO
+        self.assertIsNone(sc["vo_tracks"](MASTER, BASE, "fr"))                        # French film
+        self.assertIsNone(sc["vo_tracks"](MASTER.replace('LANGUAGE="eng"', 'LANGUAGE="fr"'), BASE, "en"))
+        jp = MASTER.replace('NAME="VO Anglaise [DTS-HD MA 5.1]",LANGUAGE="eng"', 'NAME="Japonais",LANGUAGE="ja"')
+        self.assertEqual(sc["vo_tracks"](jp, BASE, "ja")[2], "jpn")
+        self.assertIsNone(sc["vo_tracks"]("#EXTM3U\n#EXTINF:6,\na.ts\n", BASE, "en"))   # no variants
+
+    def test_webvtt_to_subrip(self):
+        sc = vo_scope()
+        srt = sc["vtt_to_srt"]("﻿" + vtt(12))
+        self.assertTrue(srt.startswith("1\n00:00:00,500 --> 00:00:00,900\nRéplique 1 & <i>moi</i>\n"))
+        self.assertIn("12\n00:00:11,500 --> 00:00:11,900\nRéplique 12", srt)
+        self.assertNotIn("NOTE", srt)
+        self.assertNotIn("line:", srt)
+        self.assertIsNone(sc["vtt_to_srt"](vtt(3)))                 # a few lines: not a film's subtitles
+        self.assertIn("01:02:03,004 --> 01:02:05,000", sc["vtt_to_srt"]("WEBVTT\n\n" + "\n\n".join(
+            "01:02:03.004 --> 01:02:05.000\nx" for _ in range(10))))
+
+    def test_vodix_french_text_subtitles(self):
+        sc = vo_scope()
+        files = {
+            "https://vodix.top/media/9ph/e1f/tok/subtitles.json": json.dumps([
+                {"label": "VFF Forced", "language": "fre", "format": "bitmap", "url": "sub-0.json", "forced": True, "default": True},
+                {"label": "VFF Full", "language": "fre", "format": "bitmap", "url": "sub-1.json", "forced": False},
+                {"label": "VFF Forced (texte)", "language": "fre", "format": "text", "url": "sub-4.vtt", "forced": True},
+                {"label": "Ailleurs", "language": "fre", "format": "text", "url": "http://127.0.0.1/x.vtt"},
+                {"label": "VFF Full (texte)", "language": "fre", "format": "text", "url": "sub-2.vtt", "forced": False},
+                {"label": "VO Anglaise", "language": "eng", "format": "text", "url": "sub-3.vtt", "forced": False}]),
+            "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt": vtt(40),
+        }
+        asked = []
+
+        def fetch(url, **kw):
+            asked.append(url)
+            return Res(files[url]) if url in files else Res("no", 404)
+        srt = sc["vodix_french_subtitles"](BASE, fetch)
+        self.assertIn("40\n00:00:39,500 --> 00:00:39,900\nRéplique 40", srt)
+        self.assertEqual(asked, ["https://vodix.top/media/9ph/e1f/tok/subtitles.json", "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt"])
+        self.assertIsNone(sc["vodix_french_subtitles"]("https://vodix.top/media/other/index.m3u8", fetch))
+
+    def flow(self, streams, files, subs_site=None):
+        import asyncio
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        calls = []
+
+        class Cli:
+            _hls_attrs = staticmethod(__import__("nexus_cli")._hls_attrs)
+
+            @staticmethod
+            def ffmpeg_download(url, part, item, headers, more_inputs=(), output_args=()):
+                calls.append((url, list(more_inputs), list(output_args), headers, item))
+                with open(part, "wb") as f:
+                    f.write(b"film")
+                return True
+
+        async def streams_of(url):
+            calls.append(("page", url))
+            return streams
+        wing = []
+        sc = vo_scope(vodix_streams=streams_of, nexus_cli=Cli,
+                      french_subtitles=lambda *a, **k: wing.append((a, k)) or subs_site)
+        part, subs = os.path.join(d, ".part-tdk.mp4"), os.path.join(d, "tdk.fr.default.srt")
+        fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
+        why = asyncio.run(sc["vo_with_subtitles"]("https://movix.college/watch/movie/155", part, subs, "en",
+                                                  (155, None, None), "The Dark Knight (2008)", fetch))
+        return why, calls, part, subs, wing
+
+    def test_download_the_vo_and_its_subtitles(self):
+        files = {BASE: MASTER, "https://vodix.top/media/9ph/e1f/tok/subtitles.json":
+                 json.dumps([{"label": "VFF Full (texte)", "language": "fre", "format": "text", "url": "sub-2.vtt"}]),
+                 "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt": vtt(30)}
+        why, calls, part, subs, wing = self.flow([BASE], files)
+        self.assertIsNone(why)
+        self.assertEqual(calls[0], ("page", "https://movix.college/watch/movie/155"))
+        url, more, args, headers, item = calls[1]
+        self.assertEqual(url, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8")
+        self.assertEqual(more, ["https://vodix.top/media/9ph/e1f/tok/stream-2.m3u8"])     # English, not the VFF
+        self.assertEqual(args, ["-map", "0:v:0", "-map", "1:a:0", "-metadata:s:a:0", "language=eng"])
+        self.assertIn("Referer: https://movix.college/\r\n", headers)
+        self.assertEqual(item, "The Dark Knight (2008)")
+        with open(subs, encoding="utf-8") as f:
+            self.assertIn("Réplique 30", f.read())
+        self.assertEqual(wing, [])
+
+    def test_subs_wing_st_when_vodix_has_no_text(self):
+        files = {BASE: MASTER, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8": "#EXTM3U\n#EXTINF:6.0,\na\n#EXTINF:4.5,\nb\n"}
+        why, calls, part, subs, wing = self.flow([BASE], files, subs_site="1\n00:00:01,000 --> 00:00:02,000\nSalut\n")
+        self.assertIsNone(why)
+        self.assertEqual(wing, [((155, None, None), {"duration": 10.5})])
+        with open(subs, encoding="utf-8") as f:
+            self.assertIn("Salut", f.read())
+
+    def test_why_nothing(self):
+        why, calls, part, subs, _ = self.flow([], {})
+        self.assertEqual(why, "Pas de VOSTFR sur movix, ni de VO avec des sous-titres français")
+        why, calls, part, subs, _ = self.flow([BASE], {BASE: MASTER})          # VO, no French subtitles anywhere
+        self.assertEqual(why, "VO sur movix, mais sans sous-titres français")
+        self.assertEqual(len(calls), 1)                                         # nothing downloaded
+        self.assertFalse(os.path.exists(subs))
+
+
+@unittest.skipIf(async_playwright is None, "playwright missing")
+class VodixThroughThePage(unittest.TestCase):
+    """movix's page asks Vodix for the stream (after its own calculation): Nexus reads the answer."""
+
+    def serve(self, vodix_sources):
+        import http.server
+        import threading
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def reply(self, body, ctype="application/json"):
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.end_headers()
+                self.wfile.write(body.encode())
+
+            def do_GET(self):
+                if self.path.startswith("/watch/"):
+                    self.reply("""<html><body><script>
+                      fetch('/api/vodix/movie/155').then(r => r.json()).then(d => d.sources.length && setTimeout(() =>
+                        fetch('/e/9ph3232nlwxl/source', {method: 'POST', body: '{"nonce":"1"}'}), 800))
+                    </script></body></html>""", "text/html")
+                else:
+                    self.reply(json.dumps({"success": True, "sources": vodix_sources}))
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.reply('{"url": "/media/9ph3232nlwxl/e1f/tok/index.m3u8?v=0"}')
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_port}"
+
+    def run_page(self, sources):
+        import asyncio
+        site = self.serve(sources)
+        sc = vo_scope(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: u.startswith(site))
+        t = time.monotonic()
+        try:
+            found = asyncio.run(sc["vodix_streams"](site + "/watch/movie/155", wait_s=20))
+        except Exception as e:
+            if "Executable doesn't exist" in str(e) or "playwright install" in str(e):
+                self.skipTest("no Chromium for Playwright here")
+            raise
+        return site, found, time.monotonic() - t
+
+    def test_the_stream_the_page_asked_for(self):
+        site, found, _ = self.run_page([{"code": "9ph3232nlwxl", "quality": "2160p", "language": "MULTi"}])
+        self.assertEqual(found, [site + "/media/9ph3232nlwxl/e1f/tok/index.m3u8?v=0"])
+
+    def test_nothing_on_vodix_is_known_at_once(self):
+        _, found, took = self.run_page([])
+        self.assertEqual(found, [])
+        self.assertLess(took, 12)
+
+
+class StreamAddresses(unittest.TestCase):
+    def test_never_the_server_network(self):
+        ok = vo_scope()["_stream_ok"]
+        self.assertTrue(ok("https://vodix.top/media/x/index.m3u8"))
+        for bad in ("http://vodix.top/x.m3u8", "https://127.0.0.1/x.m3u8", "https://192.168.1.2/x.m3u8",
+                    "https://localhost/x.m3u8", "https://nas.local/x.m3u8", "https://intranet/x.m3u8"):
+            self.assertFalse(ok(bad), bad)
+
+
 if __name__ == "__main__":
     unittest.main()

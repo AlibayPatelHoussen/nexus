@@ -31,6 +31,14 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
 - `movix.py` calls movix's API (`api.movix.ninja`) from a `movix.college` page (`PageApi`, headless Chromium, started at
   the first call, one per script): Cloudflare answers scripts with a 403 page since December 2026, the site's own page gets
   its answers. Languages of a film: fstream (VFF / VFQ / VOSTFR), wiflix, swiftflow and cpasmal (`vf` / `vostfr`).
+- VOSTFR without a VOSTFR player (most films since December 2026; an episode when its players fail): `vo_with_subtitles`
+  opens movix's watch page (`/watch/movie/<id>`, `/watch/tv/<id>/s/<s>/e/<e>`), where movix's own source Vodix (« MULTi »)
+  is asked for the stream by the page itself (`vodix_streams`: the `/e/<code>/source` answer, an `index.m3u8`). The video
+  is kept with the audio track of the film's original language (TMDB `original_language`, never a French one or a dub:
+  `vo_tracks`), read by ffmpeg with that track only (`ffmpeg_download(…, more_inputs, output_args)`), and the French
+  subtitles go next to it as `<video>.fr.default.srt`: Vodix's text ones (`subtitles.json`, `format: text`, not the
+  « bitmap » pictures nor the forced ones; WebVTT → SubRip), else subs.wing.st's of the same length. No French subtitles:
+  nothing is downloaded. Films say VOSTFR available when Vodix has them in « MULTi » (`_vodix_vo`).
 - `oxtorrent.py`: the site's address comes from its portal; when the portal's address refuses the server, the addresses of
   `SITES` are tried (`www.oxtorrent.co`), and the one that answers is kept a day (`data/oxtorrent.json`, or forced with
   `OXTORRENT_URL`). Two kinds of pages are read: `/detail/<n>` (the portal's site) and `/torrent/<n>/<name>` (oxtorrent.co:
