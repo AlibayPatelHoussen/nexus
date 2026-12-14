@@ -48,6 +48,8 @@ interface ListRowProps {
   to?:         string
   onClick?:    () => void
   onContextMenu?: (e: React.MouseEvent) => void
+  /** Long press (touch) and right click: `useContextMenu().bind(items)` */
+  press?:      Pick<React.DOMAttributes<HTMLElement>, 'onContextMenu' | 'onTouchStart' | 'onTouchMove' | 'onTouchEnd'>
   destructive?: boolean
   selected?:   boolean
   disabled?:   boolean
@@ -66,7 +68,7 @@ const DOT: Record<string, string> = { ok: 'var(--green)', warn: 'var(--orange)',
 
 /** One line of a grouped list: icon, title, subtitle, value, chevron / control. */
 export function ListRow({
-  title, subtitle, detail, icon, iconTone = 'none', status, accessory, to, onClick, onContextMenu,
+  title, subtitle, detail, icon, iconTone = 'none', status, accessory, to, onClick, onContextMenu, press,
   destructive, selected, disabled, className, children, wrap, ...aria
 }: ListRowProps) {
   const interactive = !!(to || onClick)
@@ -109,14 +111,14 @@ export function ListRow({
   const sep = icon && iconTone !== 'none' ? 'nx-row-inset' : ''
 
   if (to && !disabled) {
-    return <Link to={to} role="listitem" className={cn(cls, sep)} onContextMenu={onContextMenu} {...aria}>{content}</Link>
+    return <Link to={to} role="listitem" className={cn(cls, sep)} onContextMenu={onContextMenu} {...press} {...aria}>{content}</Link>
   }
   if (onClick && !disabled) {
     return (
       <div role="listitem" className="contents">
-        <button type="button" className={cn(cls, sep)} onClick={onClick} onContextMenu={onContextMenu} {...aria}>{content}</button>
+        <button type="button" className={cn(cls, sep)} onClick={onClick} onContextMenu={onContextMenu} {...press} {...aria}>{content}</button>
       </div>
     )
   }
-  return <div role="listitem" className={cn(cls, sep)} onContextMenu={onContextMenu} {...aria}>{content}</div>
+  return <div role="listitem" className={cn(cls, sep)} onContextMenu={onContextMenu} {...press} {...aria}>{content}</div>
 }

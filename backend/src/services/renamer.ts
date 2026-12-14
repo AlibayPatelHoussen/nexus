@@ -7,6 +7,7 @@ import { logger } from '../utils/logger'
 import { AppError, ConflictError } from '../utils/errors'
 import { canSudo, isPermissionError, owner, sudoRun } from '../utils/sudo'
 import { MediaScanner, hintFor } from './scanner'
+import { groupEpisodeVersions } from './episodeVersions'
 import { listJobs, probe } from './transcode'
 import { onDownloadFinished } from './downloads'
 
@@ -378,6 +379,9 @@ async function updateRows(c: PoolClient, p: TitlePlan) {
   await c.query(`INSERT INTO favorites (user_id, media_item_id) SELECT user_id, $2 FROM favorites WHERE media_item_id = $1 ON CONFLICT DO NOTHING`, [p.mediaId, p.mergeInto])
   const { rows } = await c.query('SELECT 1 FROM episodes WHERE media_item_id = $1 LIMIT 1', [p.mediaId])
   if (!rows.length) await c.query('DELETE FROM media_items WHERE id = $1', [p.mediaId])
+  else await groupEpisodeVersions(p.mediaId, c)
+  // The other language joins the episodes already there: one episode, two versions
+  await groupEpisodeVersions(p.mergeInto, c)
 }
 
 export interface RenameResult {

@@ -18,9 +18,12 @@ export async function markEpisodes(userId: string, mediaId: string, episodeIds: 
       || !episodeIds.every((e) => typeof e === 'string' && UUID.test(e))) {
     throw new ValidationError('Épisodes invalides')
   }
-  const ids = [...new Set(episodeIds as string[])]
-  const { rows } = await query<{ id: string }>('SELECT id FROM episodes WHERE media_item_id = $1 AND id = ANY($2::uuid[])', [mediaId, ids])
-  if (rows.length !== ids.length) throw new NotFoundError('Episode')
+  const asked = [...new Set(episodeIds as string[])]
+  // A version (the VOSTFR of an episode also in VF) marks its episode
+  const { rows } = await query<{ id: string; episode: string }>(
+    'SELECT id, COALESCE(version_of, id) AS episode FROM episodes WHERE media_item_id = $1 AND id = ANY($2::uuid[])', [mediaId, asked])
+  if (rows.length !== asked.length) throw new NotFoundError('Episode')
+  const ids = [...new Set(rows.map((r) => r.episode))]
 
   if (watched) {
     // Update, then insert what is missing (whatever the unique index of an older installation)

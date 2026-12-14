@@ -4,13 +4,29 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Series and animes in VF and in VOSTFR: one episode, two versions
+- A series downloaded in both languages (movix: « VF/Saison_1 » beside « VOSTFR/Saison_1 »; anime-sama: « Saison1 — VF » beside « Saison1 — VOSTFR ») no longer shows each episode twice: the same season and number is one episode, its VF and its VOSTFR are its versions (also after the Jellyfin names: « Titre S01E01 - VF » / « - VOSTFR »)
+- « Version » beside the play button of the series chooses the language for the whole series: « VF » / « VOSTFR » with how many episodes each one has. Kept for that series on the device, else the sound this device listens to (« Langue »); an episode without that language plays in the other one
+- In the player, « Langue et sous-titres » lists the episode's versions: another one plays from the same moment, and the next episodes follow in that language. The VOSTFR shows its French subtitles by itself (a video with one sound that is not French)
+- A long press on an episode: « Lire en VF » / « Lire en VOSTFR »; its line says « VF, VOSTFR »
+- Progress, « Vu » and « Reprendre » belong to the episode, whichever version is watched (episodes watched in both before: the most recent progress is kept). The VF of an episode deleted: the VOSTFR becomes the episode, « Vu » kept
+- Grouped at each scan of a series, and when Nexus starts (series already there in both languages become one at once)
+
+### Added — One film, several versions (« Version »)
+- The same film downloaded twice — the VF from OxTorrent and the VOSTFR from movix, a 4K and a 1080p… — is now one title in Nexus, like Jellyfin's versions: one card (in the library, « À la une », « Ajouts récents », search), one page, with « Version » beside the play button: « VF · 1080p », « VOSTFR · 720p », « MULTi · 4K » (the languages from the sound tracks — French and another one = MULTi, the original with French subtitles = VOSTFR —, else from the download or the name; the picture's size), the duration and size of each under it
+- The version chosen is kept for that film on the device; else the one with the sound this device listens to (« Langue »: French, or the original; MULTi has both), the best picture first
+- In the player, « Langue et sous-titres » lists the versions first: another one plays from the same moment
+- Progress, « Reprendre » and « Ma liste » belong to the film, whichever version is watched (a film already watched in both: the most recent progress is kept)
+- « Versions » on the film's page lists them (tap: the one to play). Admins delete one with a long press (right click on a computer): « Supprimer cette version… » deletes its file and subtitles, the film stays with the others — the film's first file deleted, the next one takes over with the progress. « Supprimer de la bibliothèque » deletes the film with all its versions (their folder when it held only them)
+- Films are grouped by their TMDB id after each scan of the films, and when Nexus starts (films already there twice become one at once). The scanner also reads every video of a film's folder (Jellyfin's « Titre (Année) - VF.mkv » beside « Titre (Année) - 4K.mkv »; samples and trailers aside) and the TMDB id of « Titre (Année) [tmdbid-N] » folders, and keeps the TMDB id given by a download when TMDB cannot be asked
+
 ### Added — One film for both languages: « Langue » in the player
 - Asking for a film in VF when its VOSTFR is there (or the other way round) no longer makes a second film in the library: the language asked joins the file there, like a « MULTi » release — the French sound, the original sound and the French subtitles in one film, its progress and favourites kept
-- When the file there came from movix's own source (Vodix: the VOSTFR it gives since last week, or the VF of movix's own player), only the sound missing is downloaded (a few hundred MB, a few minutes) and put in the file. Otherwise the film is taken again from Vodix with both sounds and replaces the one there (same name, same film in Nexus).; an .mkv (OxTorrent) stays an .mkv Without Vodix for that film, it is downloaded apart as before; without the room on the disk, Nexus says so
+- When the file there came from movix's own source (Vodix: the VOSTFR it gives since last week, or the VF of movix's own player), only the sound missing is downloaded (a few hundred MB, a few minutes) and put in the file. Otherwise the film is taken again from Vodix with both sounds and replaces the one there (same name, same film in Nexus; an .mkv from OxTorrent stays an .mkv). Without Vodix for that film, it is downloaded apart as before; without the room on the disk, Nexus says so
 - A new VOSTFR from Vodix keeps the French sound too (the VF asked later is already there); its French subtitles are then « Film.fr.srt »: shown with the original sound only
 - The player has a « Langue » menu (with « Sous-titres », behind the same button) for a video with several sound tracks: Français / Anglais…, 5.1 or stéréo. Safari changes the sound at once; other browsers play the film converted with the sound chosen (from where it was). The sound chosen is kept for the next films, and the subtitles follow it: none in French (forced ones only), French ones with the original sound — each kept apart per sound
 - The details of a film say « déjà téléchargé » for the languages its file really has (its sound tracks, else its folder / name / the language asked); the Jellyfin names leave « - VF » / « - VOSTFR » out of a film with both sounds
-- A film already there twice (VF and VOSTFR files) stays so: delete one (Médias › the film › Supprimer) and ask for it again, it then joins the other
+- A film already there twice (VF and VOSTFR files) is one film with two versions (« Version », above); to have one file, delete a version and ask for that language again: it then joins the other
 
 ### Added — movix: VOSTFR from the VO with French subtitles
 - Most films no longer have a VOSTFR player on movix (The Dark Knight, Matrix…): the site now plays them in VO with French subtitles over the picture, and the download said « Pas disponible en VOSTFR sur movix (seulement VF) »

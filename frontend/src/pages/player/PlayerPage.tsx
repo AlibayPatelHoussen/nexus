@@ -5,7 +5,7 @@ import { ChevronLeft } from 'lucide-react'
 import { mediaService } from '@/services/mediaService'
 import { getStreamToken } from '@/services/streamToken'
 import { useAuthStore } from '@/stores/authStore'
-import { formatDuration } from '@/utils'
+import { formatBytes, formatDuration } from '@/utils'
 import VideoPlayer from './VideoPlayer'
 import Artwork from '@/components/media/Artwork'
 import Button from '@/components/ui/Button'
@@ -14,6 +14,8 @@ import { Group, ListRow } from '@/components/ui/GroupedList'
 import { rating } from '@/components/media/mediaActions'
 import type { Episode } from '@/types'
 import { regularEpisodes, watchState } from '@/components/media/watchState'
+import { pickEpisodeVersion, pickVersion, readSeriesLang, readVersionPref, saveSeriesLang, saveVersionPref, versionDetails, versionLang } from '@/components/media/filmVersions'
+import { readAudioPref } from './subtitleChoice'
 
 /** Human-readable reason why the playback authorisation failed. */
 function describeTokenError(err: unknown): string {
@@ -32,10 +34,12 @@ let lastSave: Promise<void> = Promise.resolve()
 
 export default function PlayerPage() {
   const { id }         = useParams<{ id: string }>()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate       = useNavigate()
   const qc = useQueryClient()
   const episodeId      = searchParams.get('ep') || undefined
+  /** A film / an episode with several files: the one asked for (?v=, the title page's « Version ») */
+  const versionParam   = searchParams.get('v') || undefined
 
   const progressRef = useRef<ReturnType<typeof setInterval> | null>(null)
   // Latest playback position, read by the periodic save (a closure would freeze it)
@@ -43,6 +47,9 @@ export default function PlayerPage() {
   const [resumeAt,   setResumeAt]   = useState<number | null>(null)
   const [showResume, setShowResume] = useState(false)
   const [seekTo,     setSeekTo]     = useState<{ time: number; key: number } | undefined>()
+  /** Another version chosen while watching: it starts where the other one was (that version only:
+   *  the next episode starts at its own position) */
+  const [switchedAt, setSwitchedAt] = useState<{ version: string; t: number } | undefined>()
   /** Right of the top bar: the player puts AirPlay / Image dans l’image / lock there */
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null)
   /** Under the video (phone): « Épisodes » / « Épisode suivant » */
@@ -84,6 +91,12 @@ export default function PlayerPage() {
   const currentEpisode = episodeId
     ? media?.episodes?.find((e: Episode) => e.id === episodeId)
     : null
+  // Opened with the id of an episode's version (a finished download): that episode, in that version
+  useEffect(() => {
+    if (!episodeId || !media?.episodes || currentEpisode) return
+    const owner = media.episodes.find((e: Episode) => e.versions?.some((v) => v.id === episodeId))
+    if (owner) setSearchParams((p) => { p.set('ep', owner.id); p.set('v', episodeId); return p }, { replace: true })
+  }, [episodeId, media, currentEpisode, setSearchParams])
 
   const userId = useAuthStore((s) => s.user?.id)
   const { data: streamToken, error: streamTokenError, refetch: retryToken } = useQuery({
@@ -94,7 +107,22 @@ export default function PlayerPage() {
   })
 
   const isShow    = media?.type === 'serie' || media?.type === 'anime'
-  const filePath  = currentEpisode?.filePath || (isShow ? '' : media?.filePath) || ''
+  // A film's versions: the one asked for (?v=, or the address of a version), else the one chosen on
+  // this device, else the sound this device listens to in the best picture. An episode's (VF /
+  // VOSTFR): the one asked for, else the series' language, else the sound this device listens to.
+  const versions  = (isShow ? currentEpisode?.versions : media?.versions) ?? []
+  const version   = versions.find((v) => v.id === versionParam)
+    ?? (isShow ? undefined : versions.find((v) => v.id === id && media?.id !== id))
+    ?? (!media ? undefined : isShow
+      ? pickEpisodeVersion(versions, readSeriesLang(media.id), readAudioPref())
+      : pickVersion(versions, readVersionPref(media.id), readAudioPref()))
+  const filePath  = isShow ? (version?.filePath ?? currentEpisode?.filePath ?? '') : (version?.filePath ?? media?.filePath ?? '')
+  // The version picked stays while watching (choosing another sound in « Langue » must not change the file)
+  useEffect(() => {
+    if (version && versions.length > 1 && versionParam !== version.id) {
+      setSearchParams((p) => { p.set('v', version.id); return p }, { replace: true })
+    }
+  }, [version, versions.length, versionParam, setSearchParams])
   const progressReady = progressFetched || progressError
   // Computed synchronously (not from state) so the player gets it on its very first render
   const resumePosition = savedProgress && savedProgress.progress > 30 && !savedProgress.completed
@@ -127,6 +155,21 @@ export default function PlayerPage() {
     }
   }
 
+  /** « Version » in the player: the other file, at the same moment */
+  function selectVersion(versionId: string) {
+    if (!media || versionId === version?.id) return
+    // A series: that language for its next episodes too
+    const chosen = versions.find((v) => v.id === versionId)
+    if (isShow) { if (chosen) saveSeriesLang(media.id, versionLang(chosen)) }
+    else saveVersionPref(media.id, versionId)
+    const { t } = latestRef.current
+    saveNow()
+    setSwitchedAt(t > 0 ? { version: versionId, t } : undefined)
+    setSeekTo(undefined)
+    setShowResume(false)
+    setSearchParams((p) => { p.set('v', versionId); return p }, { replace: true })
+  }
+
   function handleTimeUpdate(current: number, duration: number) {
     latestRef.current = { t: current, d: duration }
     if (!progressRef.current) progressRef.current = setInterval(() => saveNow(), 5000)
@@ -135,6 +178,7 @@ export default function PlayerPage() {
   // Save when leaving the page or switching episode
   useEffect(() => {
     latestRef.current = { t: 0, d: 0 }
+    setSwitchedAt(undefined)
     return () => {
       if (progressRef.current) { clearInterval(progressRef.current); progressRef.current = null }
       saveNow(false, true)
@@ -207,7 +251,7 @@ export default function PlayerPage() {
               key={filePath}
               filePath={filePath}
               streamToken={streamToken!}
-              initialTime={resumePosition}
+              initialTime={switchedAt && switchedAt.version === version?.id ? switchedAt.t : resumePosition}
               seekTo={seekTo}
               onTimeUpdate={handleTimeUpdate}
               onEnded={handleEnded}
@@ -218,6 +262,11 @@ export default function PlayerPage() {
               episodes={playerEpisodes}
               onSelectEpisode={(epId) => navigate(`/player/${id}?ep=${epId}`, { replace: true })}
               onNext={nextEpisode ? () => navigate(`/player/${id}?ep=${nextEpisode.id}`, { replace: true }) : undefined}
+              versions={versions.length > 1 ? versions.map((v) => ({
+                id: v.id, label: v.label, current: v.id === version?.id,
+                subtitle: versionDetails(v, formatDuration, formatBytes),
+              })) : undefined}
+              onSelectVersion={selectVersion}
             />
           )}
 

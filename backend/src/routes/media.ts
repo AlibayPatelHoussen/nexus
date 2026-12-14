@@ -171,9 +171,11 @@ router.post('/:id/manga-match', requireAdmin, asyncHandler(async (req: Request, 
   res.json({ success: true, data: await setMangaMatch(req.params.id, req.body?.mangadexId) })
 }))
 
-// Deletes the title everywhere: files on the disk, library, downloads, follow (services/libraryDelete.ts)
+// Deletes the title everywhere: files on the disk, library, downloads, follow (services/libraryDelete.ts);
+// a film with all its versions, or ?only=1 that version alone (« Supprimer cette version »)
 router.delete('/:id', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await deleteMediaEverywhere(req.params.id) })
+  const only = req.query.only === '1' || req.query.only === 'true'
+  res.json({ success: true, data: await deleteMediaEverywhere(req.params.id, only) })
 }))
 
 router.get('/:id', asyncHandler(async (req: Request, res: Response) => {

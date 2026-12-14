@@ -97,11 +97,29 @@ ffmpeg -loglevel error -y -f lavfi -i "testsrc=size=320x180:rate=24" -f lavfi -i
   -metadata:s:a:0 language=fre -metadata:s:a:1 language=eng -disposition:a:0 default -disposition:a:1 0 \
   -movflags +faststart "$MEDIA/films/Tu.ne.tueras.point.2016.MULTi.1080p.mp4"
 printf '1\n00:00:00,500 --> 00:00:05,500\nJe ne toucherai pas une arme\n' > "$MEDIA/films/Tu.ne.tueras.point.2016.MULTi.1080p.fr.srt"
+# One film from two places: the VF in its own folder, the VOSTFR (original sound, French subtitles beside it)
+# in a language folder, as movix saves it → one title with « Version » (services/filmVersions.ts)
+mkdir -p "$MEDIA/films/Deux Versions (2022)" "$MEDIA/films/VOSTFR"
+ffmpeg -loglevel error -y -f lavfi -i "testsrc=size=1280x720:rate=24" -f lavfi -i "sine=frequency=440" -t 6 -c:v libx264 -preset ultrafast \
+  -pix_fmt yuv420p -c:a aac -metadata:s:a:0 language=fre -movflags +faststart "$MEDIA/films/Deux Versions (2022)/Deux.Versions.2022.VFF.720p.mp4"
+ffmpeg -loglevel error -y -f lavfi -i "testsrc=size=320x180:rate=24" -f lavfi -i "sine=frequency=660" -t 6 -c:v libx264 \
+  -pix_fmt yuv420p -c:a aac -metadata:s:a:0 language=eng -movflags +faststart "$MEDIA/films/VOSTFR/Deux_Versions_2022.mp4"
+printf '1\n00:00:00,200 --> 00:00:05,800\nDeux versions, un seul film\n' > "$MEDIA/films/VOSTFR/Deux_Versions_2022.fr.srt"
 S="$MEDIA/series/Georgie and Mandys First Marriage S02E12-22 FINAL"
 for e in 12 13 14; do vid "$S/Georgie.and.Mandys.First.Marriage.S02E$e.1080p.WEB.H264.mp4" 4; done
 vid "$MEDIA/series/Breaking Bad/Saison 1/Episode 1.mp4" 4
 vid "$MEDIA/series/Breaking Bad/Saison 1/Episode 2.mp4" 4
 vid "$MEDIA/series/Breaking Bad/Saison 2/Episode 1.mp4" 4
+# A series in VF and in VOSTFR, as movix saves it (« VF/Saison_1 » beside « VOSTFR/Saison_1 »): each episode is
+# one episode with two versions (services/episodeVersions.ts); the VOSTFR has the original sound + French subtitles
+for e in 1 2; do
+  mkdir -p "$MEDIA/series/Deux Langues/VF/Saison_1" "$MEDIA/series/Deux Langues/VOSTFR/Saison_1"
+  ffmpeg -loglevel error -y -f lavfi -i "testsrc=size=320x180:rate=24" -f lavfi -i "sine=frequency=440" -t 4 -c:v libx264 -preset ultrafast \
+    -pix_fmt yuv420p -c:a aac -metadata:s:a:0 language=fre -movflags +faststart "$MEDIA/series/Deux Langues/VF/Saison_1/E0${e}_-_Episode_${e}.mp4"
+  ffmpeg -loglevel error -y -f lavfi -i "testsrc=size=320x180:rate=24" -f lavfi -i "sine=frequency=660" -t 4 -c:v libx264 -preset ultrafast \
+    -pix_fmt yuv420p -c:a aac -metadata:s:a:0 language=eng -movflags +faststart "$MEDIA/series/Deux Langues/VOSTFR/Saison_1/E0${e}_-_Episode_${e}.mp4"
+  printf '1\n00:00:00,200 --> 00:00:03,800\nDeux langues, un seul épisode\n' > "$MEDIA/series/Deux Langues/VOSTFR/Saison_1/E0${e}_-_Episode_${e}.fr.srt"
+done
 vid "$MEDIA/animes/One Piece/One Piece - 01 [1080p].mp4" 4
 vid "$MEDIA/animes/One Piece/One Piece - 02 [1080p].mp4" 4
 python3 - "$MEDIA" <<'PY'

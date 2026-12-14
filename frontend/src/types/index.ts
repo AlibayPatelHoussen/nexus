@@ -134,8 +134,29 @@ export interface MediaItem {
   duration:      number | null
   /** YouTube videos: channel name */
   channel?:      string | null
+  /** A film with several files (the VF from one site, the VOSTFR from another…): its versions, the title's first */
+  versions?:     MediaVersion[]
+  /** A series in VF and in VOSTFR: each language and how many episodes it has (« Version ») */
+  versionLanguages?: { label: string; episodes: number }[]
   createdAt:     string
   updatedAt:     string
+}
+
+/** One file of a film (services/filmVersions.ts on the server) */
+export interface MediaVersion {
+  id:        string
+  filePath:  string
+  fileSize:  number | null
+  duration:  number | null
+  /** « MULTi · 1080p », « VOSTFR · 4K » */
+  label:     string
+  languages: 'MULTi' | 'VF' | 'VOSTFR' | 'VO' | null
+  quality:   string | null
+  height:    number | null
+  /** What can be heard: both languages, French, the original only */
+  audio:     'multi' | 'fr' | 'vo' | null
+  /** The title itself (the others are its versions) */
+  main:      boolean
 }
 
 export interface Episode {
@@ -150,6 +171,8 @@ export interface Episode {
   duration:      number | null
   thumbnailPath: string | null
   airDate:       string | null
+  /** The same episode in several files (VF / VOSTFR): the episode first */
+  versions?:     MediaVersion[]
 }
 
 export interface Chapter {

@@ -125,18 +125,19 @@ const TOOLS: ToolDef[] = [
       const filter = dbTypes ? 'WHERE m.type = ANY($1)' : ''
       const params = dbTypes ? [dbTypes] : []
       const { rows: counts } = await query<{ type: string; n: string; no_poster: string; unknown: string; size: string }>(
-        `SELECT m.type, COUNT(*) AS n,
+        `SELECT m.type, COUNT(*) FILTER (WHERE m.version_of IS NULL) AS n,
            COUNT(*) FILTER (WHERE m.poster_path IS NULL) AS no_poster,
            COUNT(*) FILTER (WHERE m.tmdb_id IS NULL AND m.anilist_id IS NULL AND m.mangadex_id IS NULL AND m.type <> 'youtube') AS unknown,
            COALESCE(SUM(m.file_size), 0) AS size
          FROM media_items m ${filter} GROUP BY m.type ORDER BY m.type`, params)
       const { rows: [eps] } = await query<{ n: string; size: string }>(
-        `SELECT COUNT(*) AS n, COALESCE(SUM(e.file_size), 0) AS size FROM episodes e
+        `SELECT COUNT(*) FILTER (WHERE e.version_of IS NULL) AS n, COALESCE(SUM(e.file_size), 0) AS size FROM episodes e
          JOIN media_items m ON m.id = e.media_item_id ${filter}`, params)
       const { rows: [chs] } = await query<{ n: string }>(
         `SELECT COUNT(*) AS n FROM chapters c JOIN media_items m ON m.id = c.media_item_id ${filter}`, params)
       const { rows: recent } = await query<{ title: string; type: string; created_at: Date }>(
-        `SELECT m.title, m.type, m.created_at FROM media_items m ${filter} ORDER BY m.created_at DESC LIMIT 5`, params)
+        `SELECT m.title, m.type, m.created_at FROM media_items m ${filter ? `${filter} AND` : 'WHERE'} m.version_of IS NULL
+         ORDER BY m.created_at DESC LIMIT 5`, params)
       const { rows: unknownTitles } = await query<{ title: string; type: string }>(
         `SELECT m.title, m.type FROM media_items m
          WHERE m.tmdb_id IS NULL AND m.anilist_id IS NULL AND m.mangadex_id IS NULL AND m.type <> 'youtube'
@@ -178,7 +179,7 @@ const TOOLS: ToolDef[] = [
       if (type) { params.push(type === 'manga' ? ['manga', 'webtoon'] : [LIBRARY_TYPES[type]]); where += ' AND m.type = ANY($2)' }
       const { rows } = await query<{ id: string; type: string; title: string; year: number | null; file_path: string; eps: string; seasons: string; chs: string }>(
         `SELECT m.id, m.type, m.title, m.year, m.file_path,
-           (SELECT COUNT(*) FROM episodes e WHERE e.media_item_id = m.id) AS eps,
+           (SELECT COUNT(*) FROM episodes e WHERE e.media_item_id = m.id AND e.version_of IS NULL) AS eps,
            (SELECT COUNT(DISTINCT e.season) FROM episodes e WHERE e.media_item_id = m.id) AS seasons,
            (SELECT COUNT(*) FROM chapters c WHERE c.media_item_id = m.id) AS chs
          FROM media_items m WHERE ${where} ORDER BY similarity(m.title, $${params.length + 1}) DESC, m.title LIMIT 15`,

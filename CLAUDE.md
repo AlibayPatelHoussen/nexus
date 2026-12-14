@@ -67,6 +67,20 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   TV-style artwork (textless key art, title logo) from TMDB `/images`. Remote artwork is never sent to
   the browser directly: `services/images.ts` + `routes/images.ts` proxy and cache it
   (`/api/images/media/:id/:field`).
+- **Film versions**: films with the same TMDB id are one title, like Jellyfin's versions: `media_items.version_of` → the
+  title (the file added first), set by `services/filmVersions.ts` `groupFilmVersions` (after each film scan and at start; a file
+  that becomes a version gives the title its users' progress / favourites / ratings); `handOverVersions` before a title's row
+  is deleted (prune, `forgetPaths`, « Supprimer cette version » = `DELETE /api/media/:id?only=1`): the oldest version takes over
+  with that data. Every list hides versions (`version_of IS NULL`); `getById` of any of them gives the title with `versions`
+  (label from the sound tracks + picture, « VF · 1080p »); progress and favourites go to the title (`titleOf`). The scanner
+  reads every video of a film folder (extras aside) and `[tmdbid-N]` folders. Frontend: `components/media/filmVersions.ts`
+  (`pickVersion`: chosen per film `nexus-version:<id>`, else `nexus-audio`, best picture), « Version » pull-down in `DetailHero`,
+  « Versions » group in `MediaDetailPage` (long press: delete), `PlayerPage` `?v=`, « Version » section of the player's language panel.
+  Episodes too (`services/episodeVersions.ts`): same season + number in a show (« VF/Saison_1 » / « VOSTFR/Saison_1 », « Saison1 — VF »)
+  = one episode, `episodes.version_of` → it (`groupEpisodeVersions` at the end of `scanShowEpisodes`, after a renamer merge and at
+  start; `handOverEpisodes` before an episode row is deleted); `getById` lists the episodes with `versions` (labels from the folders /
+  names, no probe) and `versionLanguages`; progress / « vu » go to the episode (`episodeOf`). Frontend: the language per series
+  (`nexus-version-lang:<id>`, `pickEpisodeVersion`), the hero's « Version », « Lire en VOSTFR » in `EpisodesSection`, `?ep=&v=`.
 - **Downloads**: `services/downloadScripts.ts` runs the Python scripts of `downloaders/` in `--json`
   mode (argument arrays, validated values, minimal env, own process group: a job ends when its script does, what it leaves
   — ffmpeg holding its output — is killed; ffmpeg reads with `-rw_timeout`, `nexus_cli.FFMPEG_RW_TIMEOUT_S`); `services/downloads.ts` keeps the queue,

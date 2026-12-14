@@ -6,6 +6,8 @@ import { chapterVersion, findChapters } from './chapters'
 import { logger } from '../utils/logger'
 import axios from 'axios'
 import { catalogueSynopsis, tagFr } from './frenchMeta'
+import { groupFilmVersions, handOverVersions, languagesInName } from './filmVersions'
+import { groupEpisodeVersions, handOverEpisodes } from './episodeVersions'
 
 /** No online lookup may hold a scan (and every scan waiting behind it) longer than this. */
 const HTTP_TIMEOUT = 20_000
@@ -352,20 +354,22 @@ export async function scanShowEpisodes(showPath: string, mediaItemId: string, tm
   const parsed = files.map((file) => {
     const folders = path.relative(showPath, path.dirname(file)).split(path.sep).filter((f) => f && f !== '.')
     const info = parseEpisodeInfo(path.basename(file), folders)
-    return { file, season: info.season ?? 1, episode: info.episode }
+    // « VF/ » and « VOSTFR/ » (« Saison1 — VF »…) hold the same episodes: each language counts apart
+    return { file, season: info.season ?? 1, episode: info.episode, lang: languagesInName(folders.join('/')) ?? '' }
   })
 
   // Files without a number get the next free number in their season (natural sort order)
-  const used = new Map<number, Set<number>>()
+  const used = new Map<string, Set<number>>()
+  const key = (p: { season: number; lang: string }) => `${p.season}|${p.lang}`
   for (const p of parsed) if (p.episode != null) {
-    if (!used.has(p.season)) used.set(p.season, new Set())
-    used.get(p.season)!.add(p.episode)
+    if (!used.has(key(p))) used.set(key(p), new Set())
+    used.get(key(p))!.add(p.episode)
   }
   for (const p of parsed) if (p.episode == null) {
-    const set = used.get(p.season) ?? new Set<number>()
+    const set = used.get(key(p)) ?? new Set<number>()
     let n = 1
     while (set.has(n)) n++
-    set.add(n); used.set(p.season, set)
+    set.add(n); used.set(key(p), set)
     p.episode = n
   }
 
@@ -384,10 +388,15 @@ export async function scanShowEpisodes(showPath: string, mediaItemId: string, tm
         [mediaItemId, p.season, p.episode, p.file, sizes[i]],
       )
     }
-    await client.query(
-      'DELETE FROM episodes WHERE media_item_id = $1 AND NOT (file_path = ANY($2::text[]))',
+    // An episode whose file went: its other version (VF / VOSTFR) keeps the users' progress
+    const gone = await client.query<{ id: string }>(
+      'SELECT id FROM episodes WHERE media_item_id = $1 AND NOT (file_path = ANY($2::text[]))',
       [mediaItemId, parsed.map((p) => p.file)],
     )
+    await handOverEpisodes(gone.rows.map((r) => r.id), client)
+    await client.query('DELETE FROM episodes WHERE id = ANY($1::uuid[])', [gone.rows.map((r) => r.id)])
+    // Same season and number in VF and in VOSTFR: one episode, two versions
+    await groupEpisodeVersions(mediaItemId, client)
   })
 
   if (tmdbId) {
@@ -705,6 +714,8 @@ async function getDirSize(dirPath: string): Promise<number> {
 
 // ─── SCANNER ─────────────────────────────────────────
 const LANG_FOLDER = /^(vf|vff|vfq|vostfr|vost|vo|multi|fr|en|truefrench)$/i
+/** Not the film itself: « sample.mkv », « Film-trailer.mp4 », « bande-annonce.mp4 », Jellyfin's « Film-deleted.mkv » */
+const EXTRA_VIDEO = /(?:^|[\s._-])(?:sample|trailer|teaser|bande[\s._-]?annonce|featurette|making[\s._-]?of)(?:$|[\s._-])|-(?:deleted|interview|scene|extra|short|clip|behindthescenes|other)\.[a-z0-9]+$/i
 
 /**
  * Hint written by the Downloads section next to what it downloaded: the
@@ -790,91 +801,106 @@ export class MediaScanner {
 
         if (!isVideoFile && !isDir) continue
 
-        // For directory, find main video file
-        let videoPath = fullPath
+        // A folder: every video in it (the versions of a film, « Titre (Année) - VF.mkv » beside
+        // « Titre (Année) - 4K.mkv »), samples and trailers aside
+        let videos = [fullPath]
         if (isDir) {
-          const files = await fs.readdir(fullPath)
-          const video = files.find((f) => VIDEO_EXTS.includes(path.extname(f).toLowerCase()))
-          if (!video) continue
-          videoPath = path.join(fullPath, video)
+          const all = (await fs.readdir(fullPath))
+            .filter((f) => !f.startsWith('.') && VIDEO_EXTS.includes(path.extname(f).toLowerCase()))
+            .sort()
+          const films = all.filter((f) => !EXTRA_VIDEO.test(f))
+          videos = (films.length ? films : all).map((f) => path.join(fullPath, f))
+          if (!videos.length) continue
         }
+        const folder = isDir ? parseFilename(entry.name) : null
+        // « Titre (Année) [tmdbid-N] » (Jellyfin's names, given by the renamer): that very film
+        const folderTmdb = isDir ? Number(entry.name.match(/\[tmdbid-(\d+)\]/i)?.[1]) || null : null
 
-        const { title, year } = parseFilename(isDir ? entry.name : path.basename(videoPath, path.extname(videoPath)))
+        for (const videoPath of videos) {
+          // One video: the folder's name (a release folder names the film better than its file);
+          // several: each file's own name, unless it is the folder's film (its versions)
+          const own = parseFilename(path.basename(videoPath, path.extname(videoPath)))
+          const sameFilm = !!folder && (videos.length === 1 || !own.title || own.title.toLowerCase() === folder.title.toLowerCase())
+          const { title, year } = sameFilm && folder ? folder : { title: own.title, year: own.year ?? folder?.year }
 
-        // Already indexed with metadata: only refresh size / scan date (no TMDB call)
-        const existing = await query<{ id: string; poster_path: string | null; title: string; tmdb_id: number | null }>(
-          'SELECT id, poster_path, title, tmdb_id FROM media_items WHERE file_path = $1', [videoPath],
-        )
-        const hint = await readHint(hintFor.film(videoPath))
-        const hintDiffers = !!hint?.tmdb_id && existing.rows[0]?.tmdb_id !== hint.tmdb_id
-        // (a row titled "VF" / "VOSTFR" comes from the old scan of a language folder: look it up again)
-        if (existing.rows[0]?.poster_path && !LANG_FOLDER.test(existing.rows[0].title) && !hintDiffers) {
-          await query('UPDATE media_items SET file_size = $1, last_scanned = NOW() WHERE id = $2',
-            [await getFileSize(videoPath), existing.rows[0].id])
+          // Already indexed with metadata: only refresh size / scan date (no TMDB call)
+          const existing = await query<{ id: string; poster_path: string | null; title: string; tmdb_id: number | null }>(
+            'SELECT id, poster_path, title, tmdb_id FROM media_items WHERE file_path = $1', [videoPath],
+          )
+          const hint = (await readHint(hintFor.film(videoPath))) ?? (sameFilm && folderTmdb ? { tmdb_id: folderTmdb } : null)
+          const hintDiffers = !!hint?.tmdb_id && existing.rows[0]?.tmdb_id !== hint.tmdb_id
+          // (a row titled "VF" / "VOSTFR" comes from the old scan of a language folder: look it up again)
+          if (existing.rows[0]?.poster_path && !LANG_FOLDER.test(existing.rows[0].title) && !hintDiffers) {
+            await query('UPDATE media_items SET file_size = $1, last_scanned = NOW() WHERE id = $2',
+              [await getFileSize(videoPath), existing.rows[0].id])
+            count++
+            continue
+          }
+
+          const tmdb = hint?.tmdb_id ? null : await searchTMDB(title, year, 'movie')
+
+          let details: TmdbResult | null = null
+          const tmdbId = hint?.tmdb_id ?? tmdb?.id
+          if (tmdbId) details = await getTMDBDetails(tmdbId, 'movie')
+
+          const item = details || tmdb
+
+          // Lookup failed (no key, network, rate limit): never overwrite existing data
+          if (existing.rows[0] && !item) {
+            await query('UPDATE media_items SET last_scanned = NOW() WHERE id = $1', [existing.rows[0].id])
+            count++
+            continue
+          }
+
+          await query(
+            `INSERT INTO media_items
+             (type, title, original_title, file_path, tmdb_id, overview,
+              poster_path, backdrop_path, genres, year, rating, vote_count,
+              status, language, file_size, last_scanned)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
+             ON CONFLICT (file_path) DO UPDATE SET
+               title          = EXCLUDED.title,
+               original_title = COALESCE(EXCLUDED.original_title, media_items.original_title),
+               tmdb_id        = COALESCE(EXCLUDED.tmdb_id,        media_items.tmdb_id),
+               overview       = COALESCE(EXCLUDED.overview,       media_items.overview),
+               poster_path    = COALESCE(EXCLUDED.poster_path,    media_items.poster_path),
+               backdrop_path  = COALESCE(EXCLUDED.backdrop_path,  media_items.backdrop_path),
+               genres         = CASE WHEN cardinality(EXCLUDED.genres) > 0 THEN EXCLUDED.genres ELSE media_items.genres END,
+               year           = COALESCE(EXCLUDED.year,           media_items.year),
+               rating         = COALESCE(EXCLUDED.rating,         media_items.rating),
+               vote_count     = COALESCE(EXCLUDED.vote_count,     media_items.vote_count),
+               status         = COALESCE(EXCLUDED.status,         media_items.status),
+               language       = COALESCE(EXCLUDED.language,       media_items.language),
+               file_size      = EXCLUDED.file_size,
+               last_scanned   = NOW()`,
+            [
+              'film',
+              item?.title || item?.name || title,
+              item?.original_title || null,
+              videoPath,
+              // (the id given by the download / the folder, even when TMDB could not be asked)
+              item?.id || tmdbId || null,
+              item?.overview || null,
+              item?.poster_path   ? `${TMDB_IMG}/w500${item.poster_path}`   : null,
+              item?.backdrop_path ? `${TMDB_IMG}/w1280${item.backdrop_path}` : null,
+              item?.genres?.map((g) => g.name) || [],
+              item?.release_date ? parseInt(item.release_date.slice(0, 4)) : year || null,
+              item?.vote_average || null,
+              item?.vote_count || null,
+              item?.status || null,
+              item?.original_language || null,
+              await getFileSize(videoPath),
+            ],
+          )
           count++
-          continue
+          logger.info(`Scanned film: ${title}`)
         }
-
-        const tmdb = hint?.tmdb_id ? null : await searchTMDB(title, year, 'movie')
-
-        let details: TmdbResult | null = null
-        const tmdbId = hint?.tmdb_id ?? tmdb?.id
-        if (tmdbId) details = await getTMDBDetails(tmdbId, 'movie')
-
-        const item = details || tmdb
-
-        // Lookup failed (no key, network, rate limit): never overwrite existing data
-        if (existing.rows[0] && !item) {
-          await query('UPDATE media_items SET last_scanned = NOW() WHERE id = $1', [existing.rows[0].id])
-          count++
-          continue
-        }
-
-        await query(
-          `INSERT INTO media_items
-           (type, title, original_title, file_path, tmdb_id, overview,
-            poster_path, backdrop_path, genres, year, rating, vote_count,
-            status, language, file_size, last_scanned)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
-           ON CONFLICT (file_path) DO UPDATE SET
-             title          = EXCLUDED.title,
-             original_title = COALESCE(EXCLUDED.original_title, media_items.original_title),
-             tmdb_id        = COALESCE(EXCLUDED.tmdb_id,        media_items.tmdb_id),
-             overview       = COALESCE(EXCLUDED.overview,       media_items.overview),
-             poster_path    = COALESCE(EXCLUDED.poster_path,    media_items.poster_path),
-             backdrop_path  = COALESCE(EXCLUDED.backdrop_path,  media_items.backdrop_path),
-             genres         = CASE WHEN cardinality(EXCLUDED.genres) > 0 THEN EXCLUDED.genres ELSE media_items.genres END,
-             year           = COALESCE(EXCLUDED.year,           media_items.year),
-             rating         = COALESCE(EXCLUDED.rating,         media_items.rating),
-             vote_count     = COALESCE(EXCLUDED.vote_count,     media_items.vote_count),
-             status         = COALESCE(EXCLUDED.status,         media_items.status),
-             language       = COALESCE(EXCLUDED.language,       media_items.language),
-             file_size      = EXCLUDED.file_size,
-             last_scanned   = NOW()`,
-          [
-            'film',
-            item?.title || item?.name || title,
-            item?.original_title || null,
-            videoPath,
-            item?.id || null,
-            item?.overview || null,
-            item?.poster_path   ? `${TMDB_IMG}/w500${item.poster_path}`   : null,
-            item?.backdrop_path ? `${TMDB_IMG}/w1280${item.backdrop_path}` : null,
-            item?.genres?.map((g) => g.name) || [],
-            item?.release_date ? parseInt(item.release_date.slice(0, 4)) : year || null,
-            item?.vote_average || null,
-            item?.vote_count || null,
-            item?.status || null,
-            item?.original_language || null,
-            await getFileSize(videoPath),
-          ],
-        )
-        count++
-        logger.info(`Scanned film: ${title}`)
       }
     } catch (err) {
       logger.error(`Film scan error: ${err}`)
     }
+    // The files of one film (same TMDB id) are one title with its versions
+    await groupFilmVersions().catch((err: Error) => logger.error(`Film versions: ${err.message}`))
 
     return count
   }
@@ -1226,6 +1252,8 @@ export class MediaScanner {
       try {
         await fs.access(row.file_path)
       } catch {
+        // A film's version that stays becomes the title (progress, « Ma liste »)
+        await handOverVersions([row.id])
         await query('DELETE FROM media_items WHERE id = $1', [row.id])
         logger.info(`Pruned missing ${row.type}: ${row.file_path}`)
         removed++
