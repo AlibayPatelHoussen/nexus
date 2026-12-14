@@ -1,5 +1,6 @@
 import { api } from './api'
 import { useAuthStore } from '@/stores/authStore'
+import { withStreamToken } from './streamToken'
 
 export type PlayMode = 'direct' | 'remux' | 'transcode'
 
@@ -62,4 +63,26 @@ export function stopTranscode(id: string): void {
     keepalive: true,
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   }).catch(() => {})
+}
+
+/** A subtitle the player can show (a file next to the video, or a text track inside it) */
+export interface SubtitleTrack {
+  id:      string
+  label:   string
+  lang:    string | null
+  /** Shown without asking (« .default » file, forced or default track of a foreign-language film) */
+  default: boolean
+  forced:  boolean
+}
+
+export async function getSubtitles(path: string): Promise<SubtitleTrack[]> {
+  const { data } = await api.get<{ success: boolean; data: SubtitleTrack[] }>('/files/subtitles', { params: { path } })
+  return data.data
+}
+
+/** WebVTT of a track; `offset`: start of the converted stream in the film (its cues move that much earlier) */
+export function subtitleUrl(path: string, track: string, streamToken: string, offset = 0): string {
+  const q = new URLSearchParams({ path, track })
+  if (offset > 0) q.set('offset', String(Math.round(offset * 1000) / 1000))
+  return withStreamToken(`/api/files/subtitle?${q}`, streamToken)
 }

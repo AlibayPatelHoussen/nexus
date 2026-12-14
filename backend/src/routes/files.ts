@@ -18,6 +18,7 @@ import { contentDisposition } from '../utils/contentDisposition'
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 import { query } from '../config/database'
 import { archivePages, chapterKind } from '../services/chapters'
+import { listSubtitles, subtitleVtt } from '../services/subtitles'
 import {
   decide, getJob, hasFfmpeg, jobStatus, probe, rewritePlaylist, segmentFile, startJob, stopJob,
   vodPlaylist, waitForPlaylist, type ClientCaps,
@@ -150,6 +151,33 @@ router.get('/play-info', authenticateStream, requireMedia, asyncHandler(async (r
     // Unreadable by ffprobe: let the browser try the file as-is
     res.json({ success: true, data: { mode: 'direct', duration: null, video: null, audio: null, reason: `probe failed: ${(err as Error).message}`, ffmpeg: true } })
   }
+}))
+
+// ─── SUBTITLES: files next to the video and text tracks inside it, as WebVTT ──
+router.get('/subtitles', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  const filePath = await resolveReadable(req)
+  await statFile(filePath)
+  res.json({ success: true, data: await listSubtitles(filePath) })
+}))
+
+/** One subtitle (`track` from /subtitles), its cues `offset` s earlier (converted stream starting there) */
+router.get('/subtitle', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  const filePath = await resolveReadable(req)
+  await statFile(filePath)
+  const track = typeof req.query.track === 'string' ? req.query.track : ''
+  if (!/^(f:[^/\\\0]{1,255}|e:\d{1,3})$/.test(track)) throw new ValidationError('track is invalid')
+  if (track.startsWith('f:')) await assertAllowed(path.join(path.dirname(filePath), track.slice(2)), 'read')
+  const offset = Math.max(0, Number(req.query.offset) || 0)
+  let vtt: string | null
+  try {
+    vtt = await subtitleVtt(filePath, track, offset)
+  } catch (err) {
+    throw new AppError(`Sous-titres illisibles : ${(err as Error).message.split('\n')[0].slice(0, 200)}`, 422)
+  }
+  if (vtt == null) throw new NotFoundError('Subtitle')
+  res.setHeader('Content-Type', 'text/vtt; charset=utf-8')
+  res.setHeader('Cache-Control', 'private, max-age=300')
+  res.send(vtt)
 }))
 
 /** Start a conversion at `start` seconds; returns the HLS playlist URL. */

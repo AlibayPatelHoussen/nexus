@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   Play, Pause, Volume2, VolumeX,
   Maximize, Minimize, RotateCcw, RotateCw, AlertTriangle,
-  Airplay, Cast, PictureInPicture2, Lock, LockOpen, ListVideo, SkipForward, X, Tv, RefreshCw, Square,
+  Airplay, Cast, PictureInPicture2, Lock, LockOpen, ListVideo, SkipForward, X, Tv, RefreshCw, Square, Captions, Check,
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import Spinner from '@/components/ui/Spinner'
@@ -12,7 +12,10 @@ import { serverError, showError } from '@/utils/errorToast'
 import PlayerPanel, { PanelRow } from './PlayerPanel'
 import type Hls from 'hls.js'
 import { filesService } from '@/services/filesService'
-import { getPlayInfo, getTranscodeStatus, startTranscode, stopTranscode } from '@/services/playbackService'
+import {
+  getPlayInfo, getSubtitles, getTranscodeStatus, startTranscode, stopTranscode, subtitleUrl, type SubtitleTrack,
+} from '@/services/playbackService'
+import { pickTrack, readPref, savePref } from './subtitleChoice'
 
 interface Props {
   /** Video file on the server */
@@ -77,6 +80,11 @@ type Source =
   | { kind: 'direct' }
   | { kind: 'hls'; jobId: string; offset: number; total: number }
 
+type Panel = 'episodes' | 'cast' | 'pip' | 'subs'
+
+/** <track> elements of the player's subtitles (their TextTrack has the same id) */
+const SUB_ID = 'nx-sub-'
+
 export default function VideoPlayer({
   filePath, streamToken, onTimeUpdate, onEnded, initialTime, seekTo, title, artwork, episodes, onSelectEpisode, onNext, toolbarSlot, belowSlot,
 }: Props) {
@@ -89,7 +97,10 @@ export default function VideoPlayer({
   const sourceRef    = useRef<Source | null>(null)
   /** Playlist of the converted stream (native HLS takes over from hls.js for AirPlay) */
   const hlsUrlRef    = useRef<string | null>(null)
-  const panelRef     = useRef<'episodes' | 'cast' | 'pip' | null>(null)
+  const panelRef     = useRef<Panel | null>(null)
+  const barRef       = useRef<HTMLDivElement>(null)
+  /** Cues moved above the control bar while it shows (given back their place after) */
+  const liftedCues   = useRef(new WeakSet<VTTCue>())
   /**
    * Resume position (local time) not reached yet. The iPhone ignores a position set too
    * early: it is set again on every media event until the video really is there, and
@@ -125,7 +136,15 @@ export default function VideoPlayer({
   /** Touch screen: big centred transport controls (iOS); mouse: the floating bar (macOS) */
   const [touch,   setTouch]   = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches)
   const [locked,  setLocked]  = useState(false)
-  const [panel,   setPanelState] = useState<'episodes' | 'cast' | 'pip' | null>(null)
+  const [panel,   setPanelState] = useState<Panel | null>(null)
+  /** Subtitles of this video, the one shown, and where the stream starts in the film (converted stream) */
+  const [subs,    setSubs]    = useState<SubtitleTrack[]>([])
+  const [subId,   setSubId]   = useState<string | null>(null)
+  const [subOffset, setSubOffset] = useState(0)
+  const subsRef  = useRef(subs)
+  const subIdRef = useRef(subId)
+  subsRef.current  = subs
+  subIdRef.current = subId
   const [pip,     setPip]     = useState(false)
   const [wireless, setWireless] = useState(false)
   const [devices, setDevices] = useState<CastDevice[] | null>(null)
@@ -134,7 +153,7 @@ export default function VideoPlayer({
   const pipSupported = typeof document !== 'undefined' && (!!document.pictureInPictureEnabled
     || !!(videoRef.current as WebkitVideo | null)?.webkitSupportsPresentationMode?.('picture-in-picture')
     || /iP(hone|ad|od)/.test(navigator.userAgent))
-  function setPanel(p: 'episodes' | 'cast' | 'pip' | null) {
+  function setPanel(p: Panel | null) {
     panelRef.current = p
     setPanelState(p)
     if (p) { setShowControls(true); if (hideTimer.current) clearTimeout(hideTimer.current) } else scheduleHide()
@@ -257,6 +276,7 @@ export default function VideoPlayer({
     try {
       const session = await startTranscode(filePath, at)
       sourceRef.current = { kind: 'hls', jobId: session.id, offset: session.start, total: session.duration ?? 0 }
+      setSubOffset(session.start)
       setCurrent(at)
       setDuration(session.duration ?? 0)
       // A remux (fast copy) is prepared completely first: the whole film is then in the
@@ -322,6 +342,7 @@ export default function VideoPlayer({
         if (cancelled) return
         if (!info || info.mode === 'direct') {
           sourceRef.current = { kind: 'direct' }
+          setSubOffset(0)
           pendingSeek.current = initialTime && initialTime > 0 ? initialTime : null
           pendingSince.current = 0
           v.src = filesService.buildStreamUrl(filePath, streamToken)
@@ -339,6 +360,92 @@ export default function VideoPlayer({
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, streamToken])
+
+  // ── Subtitles (« Sous-titres ») ────────────────────
+  // Files next to the video and text tracks inside it, as WebVTT <track>s drawn by the
+  // browser: also in the iPhone's full-screen player and in Picture in Picture
+  useEffect(() => {
+    if (!filePath || !streamToken) return
+    let cancelled = false
+    setSubs([]); setSubId(null)
+    getSubtitles(filePath)
+      .then((tracks) => {
+        if (cancelled) return
+        setSubs(tracks)
+        setSubId(pickTrack(tracks, readPref(filePath)))
+      })
+      .catch(() => { /* no subtitles: no button */ })
+    return () => { cancelled = true }
+  }, [filePath, streamToken])
+
+  function chooseSub(id: string | null) {
+    setSubId(id)
+    savePref(filePath, subsRef.current.find((t) => t.id === id) ?? null)
+  }
+
+  // The chosen track shown, the others off (again when the stream restarts elsewhere)
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    for (const tt of Array.from(v.textTracks)) {
+      if (!tt.id.startsWith(SUB_ID)) continue
+      const mode = subs[Number(tt.id.slice(SUB_ID.length))]?.id === subId ? 'showing' : 'disabled'
+      if (tt.mode !== mode) tt.mode = mode
+    }
+  }, [subs, subId, subOffset])
+
+  // Chosen elsewhere: the subtitles menu of the iPhone's full-screen player
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    const onChange = () => {
+      const showing = Array.from(v.textTracks).find((tt) => tt.id.startsWith(SUB_ID) && tt.mode === 'showing')
+      const id = showing ? subsRef.current[Number(showing.id.slice(SUB_ID.length))]?.id ?? null : null
+      if (id !== subIdRef.current) chooseSub(id)
+    }
+    v.textTracks.addEventListener('change', onChange)
+    return () => v.textTracks.removeEventListener('change', onChange)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Lines placed by the file stay; the others go above the control bar while it shows (Apple TV app)
+  const liftSubs = showControls && !cast && !locked
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v || !subId) return
+    const vb = v.getBoundingClientRect()
+    const bar = barRef.current?.getBoundingClientRect()
+    // Counted in lines from the bottom (a cue of two lines grows upwards): its last line a little above
+    // the bar's top. A line is about 5 % of the picture's height (smallest the browsers draw), so at worst
+    // it sits a little higher than needed
+    const gap = bar && vb.height > 0 ? vb.bottom - bar.top + 12 : 0
+    const line = gap > 0 ? -(Math.ceil(gap / (vb.height * 0.05)) + 1) : -4
+    const place = (c: VTTCue) => {
+      const mine = liftedCues.current.has(c)
+      if (liftSubs && (mine || c.line === 'auto')) {
+        if (mine && c.line === line) return
+        liftedCues.current.add(c)
+        c.snapToLines = true
+        c.line = line
+      } else if (!liftSubs && mine) {
+        liftedCues.current.delete(c)
+        c.line = 'auto'
+      }
+    }
+    const shown = () => Array.from(v.textTracks).filter((tt) => tt.id.startsWith(SUB_ID) && tt.mode === 'showing')
+    const all = () => shown().forEach((tt) => Array.from(tt.cues ?? []).forEach((c) => place(c as VTTCue)))
+    // Also each line as it comes: the cues arrive once the file is loaded
+    const current = () => shown().forEach((tt) => Array.from(tt.activeCues ?? []).forEach((c) => place(c as VTTCue)))
+    all()
+    const tracks = shown()
+    tracks.forEach((tt) => tt.addEventListener('cuechange', current))
+    const nodes = Array.from(v.querySelectorAll('track'))
+    nodes.forEach((n) => n.addEventListener('load', all))
+    return () => {
+      tracks.forEach((tt) => tt.removeEventListener('cuechange', current))
+      nodes.forEach((n) => n.removeEventListener('load', all))
+    }
+  }, [liftSubs, subId, subOffset, subs, fullscreen])
 
   // Tab closed / app sent to background on a phone: stop the conversion now
   // (the server also stops it by itself after a short idle time)
@@ -407,6 +514,7 @@ export default function VideoPlayer({
         case 'ArrowDown': e.preventDefault(); v.volume = Math.max(0, v.volume - 0.1); break
         case 'KeyM':  e.preventDefault(); v.muted = !v.muted; break
         case 'KeyF':  e.preventDefault(); toggleFullscreen(); break
+        case 'KeyC':  if (subsRef.current.length) { e.preventDefault(); toggleSubs() } break
       }
       revealControls()
     }
@@ -416,6 +524,14 @@ export default function VideoPlayer({
   }, [playing])
 
   // ── Controls ───────────────────────────────────────
+  /** C key: subtitles off, or back on (French first) */
+  function toggleSubs() {
+    const tracks = subsRef.current
+    if (subIdRef.current) { chooseSub(null); return }
+    const on = tracks.find((t) => t.default && !t.forced) ?? tracks.find((t) => t.lang === 'fr' && !t.forced) ?? tracks[0]
+    if (on) chooseSub(on.id)
+  }
+
   function togglePlay() {
     const v = videoRef.current
     if (!v) return
@@ -728,6 +844,12 @@ export default function VideoPlayer({
   }
   const actions = (glass: 'media' | 'bar') => (
     <div className={`flex items-center rounded-pill p-0.5 shrink-0 ${glass === 'media' ? 'glass-media' : 'glass-clear text-white'}`}>
+      {subs.length > 0 && (
+        <button type="button" className={`${glass === 'media' ? iconBtn : iconBtnBar} ${subId ? 'bg-white/20' : ''}`} onClick={() => setPanel('subs')}
+          aria-haspopup="dialog" aria-label={`Sous-titres : ${subs.find((t) => t.id === subId)?.label ?? 'désactivés'}`} title="Sous-titres (C)">
+          <Captions size={glass === 'media' ? 20 : 19} strokeWidth={1.75} />
+        </button>
+      )}
       <button type="button" className={glass === 'media' ? iconBtn : iconBtnBar} onClick={openCast} aria-label={HAS_AIRPLAY ? 'AirPlay' : 'Diffuser sur un écran'} title={HAS_AIRPLAY ? 'AirPlay' : 'Diffuser'}>
         <CastIcon size={glass === 'media' ? 20 : 19} strokeWidth={1.75} />
       </button>
@@ -760,7 +882,13 @@ export default function VideoPlayer({
         style={{ display: 'block', opacity: cast ? 0.25 : 1 }}
         playsInline
         x-webkit-airplay="allow"
-      />
+      >
+        {subs.map((t, i) => (
+          // Made again when the converted stream starts elsewhere in the film (its cues move with it)
+          <track key={`${t.id}|${subOffset}`} id={`${SUB_ID}${i}`} kind="subtitles" label={t.label} srcLang={t.lang ?? undefined}
+            src={subtitleUrl(filePath, t.id, streamToken, subOffset)} />
+        ))}
+      </video>
 
       {/* Click-to-play zone (covers video area, stops above controls bar) */}
       <div
@@ -887,6 +1015,7 @@ export default function VideoPlayer({
 
       {/* Floating control bar (AVKit / QuickTime): appears on move / tap, fades out while playing */}
       <div
+        ref={barRef}
         className="absolute z-20 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(680px,calc(100%-32px))]"
         style={{ bottom: 'max(8px, env(safe-area-inset-bottom, 0px))', pointerEvents: barsVisible && !locked ? 'auto' : 'none' }}
         onClick={(e) => e.stopPropagation()}
@@ -978,6 +1107,15 @@ export default function VideoPlayer({
             Ouvrir dans Safari
           </button>
         </div>
+      </PlayerPanel>
+
+      <PlayerPanel open={panel === 'subs'} title="Sous-titres" onClose={() => setPanel(null)}>
+        {[{ id: null, label: 'Désactivés' } as const, ...subs].map((t) => (
+          <PanelRow key={t.id ?? 'off'} title={t.label} selected={t.id === subId}
+            icon={t.id === subId ? <Check size={20} strokeWidth={2.25} aria-hidden="true" /> : <span aria-hidden="true" />}
+            subtitle={t.id?.startsWith('e:') ? 'Dans la vidéo' : undefined}
+            onClick={() => { chooseSub(t.id); setPanel(null) }} />
+        ))}
       </PlayerPanel>
 
       <PlayerPanel open={panel === 'episodes'} title="Épisodes" onClose={() => setPanel(null)}>

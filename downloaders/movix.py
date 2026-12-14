@@ -928,6 +928,72 @@ def _episode_missing(tmdb_id, season, episode):
     return _movix_missing(f"/links/tv/{tmdb_id}", p) and _movix_missing(f"/purstream/tv/{tmdb_id}/stream", p)
 
 
+# Nexus copy: movix's site lays French subtitles from subs.wing.st over its VO players. A VO
+# download keeps them in a file next to the video, « Titre.fr.default.srt » (Jellyfin's name:
+# shown by itself in Nexus' player and in Jellyfin).
+SUBS_API = "https://subs.wing.st/subtitles"
+SUBS_HOST = "https://subs.wing.st/"
+SRT_TIMES = re.compile(r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})")
+
+
+def _srt_text(raw):
+    """Text of a .srt file: UTF-8, else Windows-1252 (most French ones)."""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+    return text.lstrip("﻿")
+
+
+def _srt_end(text):
+    """Second at which the last line of a .srt ends; None for what is not one (an error page, a few lines)."""
+    ends = [int(h) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000
+            for *_, h, m, s, ms in SRT_TIMES.findall(text)]
+    return max(ends) if len(ends) >= 10 else None
+
+
+def french_subtitles(tmdb_id, season=None, episode=None, duration=None, fetch=None):
+    """French subtitles (.srt text) of a film or an episode from subs.wing.st, or None. Among its
+    files, the one made for the same cut: its last line ends before the video does, the closest."""
+    fetch = fetch or (lambda url, **kw: requests.get(url, headers={"User-Agent": UA}, timeout=30, **kw))
+    params = ({"type": "movie", "tmdb": tmdb_id} if season is None
+              else {"type": "tv", "tmdb": tmdb_id, "season": season, "episode": episode})
+    try:
+        listing = fetch(SUBS_API, params=params).json()
+    except Exception as e:
+        print(f"sous-titres: {e}")
+        return None
+    entries = listing.get("subtitles") if isinstance(listing, dict) else None
+    found = []
+    for s in entries if isinstance(entries, list) else []:
+        url = s.get("url") if isinstance(s, dict) else None
+        if (not isinstance(url, str) or not url.startswith(SUBS_HOST) or s.get("language") != "fr"
+                or str(s.get("type") or "srt").lower() != "srt"):
+            continue
+        try:
+            r = fetch(url)
+            text = _srt_text(r.content) if r.status_code == 200 and len(r.content) < 4_000_000 else ""
+        except Exception as e:
+            print(f"sous-titres {url[:60]}: {e}")
+            continue
+        end = _srt_end(text)
+        if end:
+            found.append((end, text))
+        if len(found) >= 6:
+            break
+    if not found:
+        return None
+    if not duration:
+        return found[0][1]
+    fits = [f for f in found if f[0] <= duration + 30] or found
+    return min(fits, key=lambda f: abs(duration - f[0]))[1]
+
+
+def subtitles_file(video):
+    """The French subtitles' file next to a video: shown by itself (« .default »)."""
+    return os.path.splitext(video)[0] + ".fr.default.srt"
+
+
 _CURRENT_ITEM = {"name": ""}
 
 
