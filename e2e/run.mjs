@@ -1704,14 +1704,18 @@ test('UI: « Version » — one film downloaded twice (VF here, VOSTFR there): o
   await playing('VOSTFR/Deux_Versions_2022.mp4')
   // The original sound: French subtitles on
   await page.waitForFunction(() => Array.from(document.querySelector('video')?.textTracks ?? []).some((t) => t.label === 'Français' && t.mode === 'showing'), null, { timeout: 10000 })
-  // While watching: the other version
-  await sleep(1000)
+  // While watching: the other version, from the same moment
+  await playVideo(page)
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 1.5, null, { timeout: 15000 })
+  await page.evaluate(() => document.querySelector('video').pause())
   await page.tap('button[aria-label^="Version : VOSTFR"]')
   await page.waitForSelector('[role="dialog"][aria-label="Langue et sous-titres"] section[aria-label="Version"]')
   await sleep(400)
   await page.screenshot({ path: `${SHOTS}/player-versions.png` })
   await page.tap('[role="dialog"] section[aria-label="Version"] button:has-text("VF · 720p")')
   await playing('Deux.Versions.2022.VFF.720p.mp4')
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 1, null, { timeout: 10000 })
+    .catch(async () => { throw new Error(`the VF starts from the start: ${await page.evaluate(() => document.querySelector('video').currentTime)}`) })
   assert(page.url().includes(`v=${vf}`), `the address follows: ${page.url()}`)
   // Progress is the film's, never a version's
   for (let i = 0; i < 50 && sql(`SELECT count(*) FROM watch_history WHERE media_item_id = '${title[0]}'`) === '0'; i++) await sleep(200)
@@ -1753,14 +1757,17 @@ test('UI: « Version » — a series in VF and in VOSTFR: one episode each, the 
   // The original sound: French subtitles on
   await page.waitForFunction(() => Array.from(document.querySelector('video')?.textTracks ?? []).some((t) => t.label === 'Français' && t.mode === 'showing'), null, { timeout: 10000 })
     .catch(async () => { throw new Error(`French subtitles not on with the VOSTFR: ${await page.evaluate(() => Array.from(document.querySelector('video')?.textTracks ?? []).map((t) => `${t.label}:${t.mode}`).join(','))}`) })
-  // While watching: the VF, then the next episode stays in VF
-  await sleep(1000)
+  // While watching: the VF (from the same moment), then the next episode stays in VF
+  await playVideo(page)
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 1.5, null, { timeout: 15000 })
+  await page.evaluate(() => document.querySelector('video').pause())
   await page.tap('button[aria-label^="Version : VOSTFR"]')
   await page.waitForSelector('[role="dialog"][aria-label="Langue et sous-titres"] section[aria-label="Version"]')
   await sleep(400)
   await page.screenshot({ path: `${SHOTS}/player-series-versions.png` })
   await page.tap('[role="dialog"] section[aria-label="Version"] button:has-text("VF")')
   await playing('VF/Saison_1/E01')
+  await page.waitForFunction(() => document.querySelector('video').currentTime > 1, null, { timeout: 10000 })
   assert(page.url().includes(`v=${vf1[0]}`), `the address follows: ${page.url()}`)
   eq(await page.evaluate((id) => localStorage.getItem(`nexus-version-lang:${id}`), show), 'VF', 'the series goes on in VF')
   // Progress is the episode's, never a version's
