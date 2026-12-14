@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — Subtitles: the browser's own pick no longer replaces the player's
+- As the subtitles arrived, Chromium sometimes turned on by itself the track in the device's language (« Anglais » on an English-speaking computer) next to the one the player chose (« Français » for a VOSTFR): the player took it for the viewer's choice and kept it for the whole folder. Such a track now goes off again; only a choice made in the player's menu, or in the iPhone's full-screen player, changes the subtitles and is kept
+
 ### Fixed — Coexister: the title twice in « À la une » on iPhone
 - TMDB has no poster without text for Coexister (2017): on iPhone « À la une » shows its poster, whose title was drawn a second time by the logo over it. For this film the logo is no longer drawn there (its place is kept: the poster's own title sits where it was); the desktop banner (textless picture) and the film's page keep the logo
 
