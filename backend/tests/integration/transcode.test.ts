@@ -43,7 +43,9 @@ beforeAll(() => {
       '-c:a', 'aac', '-ac', '2', files.irregular])
   }
   if (!fs.existsSync(files.multi)) {
-    ffmpeg([...src, '-f', 'lavfi', '-i', 'sine=frequency=880:duration=20',
+    // (every input before « -t »: after the third one it would only limit that input, and the film never ends)
+    ffmpeg(['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440',
+      '-f', 'lavfi', '-i', 'sine=frequency=880', '-t', '20',
       '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '48',
       '-c:a', 'aac', '-ac:a:0', '2', '-ac:a:1', '1', '-metadata:s:a:0', 'language=fre', '-metadata:s:a:1', 'language=eng',
       '-disposition:a:0', 'default', '-disposition:a:1', '0', files.multi])
