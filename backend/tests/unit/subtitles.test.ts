@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import {
-  decodeText, listSubtitles, parseSidecarName, shiftVtt, srtToVtt, subtitleVtt,
+  audioTracks, decodeText, listSubtitles, parseSidecarName, shiftVtt, srtToVtt, subtitleVtt,
 } from '../../src/services/subtitles'
 
 const SRT = '1\r\n00:00:49,120 --> 00:00:50,745\r\n{\\an8}Tout est prêt ?\r\n\r\n2\r\n0:01:02,5 --> 0:01:04,000\r\n<font color="#fff">- Tu devais</font> <i>pas</i>\r\n'
@@ -112,4 +112,32 @@ describe('listSubtitles / subtitleVtt', () => {
     expect((await listSubtitles(make('multi.mkv', 'fre')))[0]).toMatchObject({ lang: 'fr', default: false })
     expect((await listSubtitles(make('vo.mkv', 'eng')))[0]).toMatchObject({ lang: 'fr', default: true })
   }, 30_000)
+})
+
+describe('audioTracks', () => {
+  const stream = (i: number, lang?: string, extra: object = {}) => ({
+    index: i, codec_type: 'audio', codec_name: 'aac', channels: 6, ...(lang ? { tags: { language: lang } } : {}), ...extra,
+  })
+  it('names each track by its language, the flagged one being the default', () => {
+    const tracks = audioTracks({
+      format: {},
+      streams: [
+        { index: 0, codec_type: 'video', codec_name: 'h264' },
+        stream(1, 'eng'),
+        stream(2, 'fre', { disposition: { default: 1 } }),
+        stream(3, 'und', { tags: { language: 'und', title: 'Commentaires' }, channels: 2 }),
+        stream(4),
+      ],
+    })
+    expect(tracks.map((t) => t.label)).toEqual(['Anglais', 'Français', 'Commentaires', 'Piste 4'])
+    expect(tracks.map((t) => t.index)).toEqual([0, 1, 2, 3])
+    expect(tracks.map((t) => t.lang)).toEqual(['en', 'fr', null, null])
+    expect(tracks.map((t) => t.default)).toEqual([false, true, false, false])
+    expect(tracks[2].channels).toBe(2)
+  })
+  it('takes the first as default when none is flagged, and numbers twins', () => {
+    const tracks = audioTracks({ format: {}, streams: [stream(0, 'fre'), stream(1, 'fra')] })
+    expect(tracks.map((t) => t.label)).toEqual(['Français', 'Français 2'])
+    expect(tracks.map((t) => t.default)).toEqual([true, false])
+  })
 })

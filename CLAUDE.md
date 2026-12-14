@@ -74,7 +74,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `anisama.py --latest`, a followed title showing with a new card is checked at once — `checkLatest`), `downloadNotifications.ts` + `push.ts` send web push.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.
   movix.py: API calls from a movix.college page (`PageApi`); VOSTFR without a VOSTFR player = Vodix's stream from the
-  watch page with the original audio only + French subtitles beside it (`vo_with_subtitles`, `<video>.fr.default.srt`).
+  watch page with the original audio (+ the French one for a film) + French subtitles beside it (`vo_with_subtitles`).
+  One file per film: a language asked when the other is there joins its file (`add_language`: only the missing sound when
+  the file is Vodix's video, else the film again from Vodix with both sounds, same path); subtitles `.fr.srt` then.
   The films site moves domains: `films.py` keeps the working address in `downloaders/data/films_site.json` and follows
   the site itself (`site_url()`: redirect, « nouvelle adresse » page, addresses seen before; never private hosts); admins
   see / paste it in Réglages › Bibliothèque › Site de films (`services/filmsSite.ts`, `GET|PUT /api/downloads/films-site`).
@@ -163,7 +165,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   Video subtitles (« Sous-titres » in `pages/player/VideoPlayer.tsx`): `services/subtitles.ts` + `GET /api/files/subtitles|subtitle`
   (files next to the video with its name — Jellyfin's `.fr.default.srt`, `.forced` — and text tracks inside it, as WebVTT,
   `offset` for a converted stream), `<track>`s drawn by the browser (iPhone full screen too); the choice per folder
-  (`pages/player/subtitleChoice.ts`, localStorage).
+  (`pages/player/subtitleChoice.ts`, localStorage). « Langue » (same panel) for several sound tracks: `play-info.audioTracks`,
+  Safari's `audioTracks`, else converted with `POST /api/files/transcode?audio=N` (`-map 0:a:N`); the sound kept per device
+  (`nexus-audio`: fr / vo), subtitles per folder and sound (`pickTrack(…, audioLang)`).
   Manga reader (`pages/player/MangaReaderPage.tsx`): on touch screens its own zoom (`components/media/readerZoom.ts`:
   pinch, double tap via `utils/doubleTap.ts`; vertical = the column's width, page by page = transform + pan, `PageFlip`
   `isLocked` while enlarged); the browser's page zoom is blocked there (`gesturestart`, two-finger `touchmove`).

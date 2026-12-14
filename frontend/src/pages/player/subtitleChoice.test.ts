@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { SubtitleTrack } from '@/services/playbackService'
-import { folderOf, pickTrack, readPref, savePref } from './subtitleChoice'
+import type { AudioTrack, SubtitleTrack } from '@/services/playbackService'
+import {
+  channelsLabel, folderOf, pickAudio, pickTrack, readAudioPref, readPref, saveAudioPref, savePref, variantOf,
+} from './subtitleChoice'
 
 const t = (id: string, lang: string | null, extra: Partial<SubtitleTrack> = {}): SubtitleTrack =>
   ({ id, label: lang === 'fr' ? 'Français' : lang === 'en' ? 'Anglais' : 'Sous-titres', lang, default: false, forced: false, ...extra })
@@ -25,6 +27,46 @@ describe('pickTrack', () => {
   })
 })
 
+describe('pickTrack with a film in French and in its original sound', () => {
+  const vostfr = [t('f:a.fr.srt', 'fr'), t('f:a.fr.forced.srt', 'fr', { forced: true, label: 'Français (forcés)' })]
+  it('French sound: only the forced subtitles', () => {
+    expect(pickTrack(vostfr, null, 'fr')).toBe('f:a.fr.forced.srt')
+    expect(pickTrack([t('f:a.fr.default.srt', 'fr', { default: true })], null, 'fr')).toBeNull()
+  })
+  it('original sound: French subtitles', () => {
+    expect(pickTrack(vostfr, null, 'en')).toBe('f:a.fr.srt')
+    expect(pickTrack([t('e:3', 'en'), t('e:4', 'fr', { default: true })], null, 'en')).toBe('e:4')
+    expect(pickTrack([t('e:3', 'en')], null, 'en')).toBeNull()
+  })
+  it('a choice made for that sound wins', () => {
+    expect(pickTrack(vostfr, { off: true }, 'en')).toBeNull()
+    expect(pickTrack(vostfr, { lang: 'fr', label: 'Français' }, 'fr')).toBe('f:a.fr.srt')
+  })
+})
+
+const a = (index: number, lang: string | null, extra: Partial<AudioTrack> = {}): AudioTrack =>
+  ({ index, label: lang ?? `Piste ${index + 1}`, lang, default: false, channels: 6, ...extra })
+
+describe('pickAudio', () => {
+  const multi = [a(0, 'fr', { default: true }), a(1, 'en')]
+  it('plays the file\'s own track until a sound was chosen', () => {
+    expect(pickAudio(multi, null)).toBe(0)
+    expect(pickAudio([a(0, 'en'), a(1, 'fr', { default: true })], null)).toBe(1)
+    expect(pickAudio([a(0, 'fr', { default: true })], 'vo')).toBe(0)
+  })
+  it('then the sound chosen last: French or original', () => {
+    expect(pickAudio(multi, 'vo')).toBe(1)
+    expect(pickAudio(multi, 'fr')).toBe(0)
+    expect(pickAudio([a(0, 'fr', { default: true }), a(1, null)], 'vo')).toBe(1)
+    expect(pickAudio([a(0, 'en', { default: true }), a(1, 'ja')], 'fr')).toBe(0)
+  })
+  it('names the sound', () => {
+    expect(variantOf(multi[0])).toBe('fr')
+    expect(variantOf(multi[1])).toBe('vo')
+    expect([1, 2, 6, 8, 3, null].map(channelsLabel)).toEqual(['Mono', 'Stéréo', '5.1', '7.1', '3 canaux', undefined])
+  })
+})
+
 describe('preference', () => {
   beforeEach(() => localStorage.clear())
 
@@ -35,5 +77,20 @@ describe('preference', () => {
     savePref('/media/series/Show/Season 01/Show S01E02.mp4', null)
     expect(readPref('/media/series/Show/Season 01/Show S01E03.mp4')).toEqual({ off: true })
     expect(folderOf('/a/b.mp4')).toBe('/a')
+  })
+
+  it('is kept per sound for a film in French and in its original sound', () => {
+    const film = '/media/films/Heat (1995) [tmdbid-949]/Heat (1995).mp4'
+    savePref(film, null, 'fr')
+    savePref(film, t('f:x', 'fr'), 'vo')
+    expect(readPref(film, 'fr')).toEqual({ off: true })
+    expect(readPref(film, 'vo')).toEqual({ lang: 'fr', label: 'Français' })
+    expect(readPref(film)).toBeNull()
+  })
+
+  it('remembers the sound chosen, for every film', () => {
+    expect(readAudioPref()).toBeNull()
+    saveAudioPref('vo')
+    expect(readAudioPref()).toBe('vo')
   })
 })

@@ -41,6 +41,16 @@ export default function PlayerPanel({ open, title, onClose, children }: Props) {
   )
 }
 
+/** A group of rows (« Langue », « Sous-titres »), its name above it like an iOS list section. */
+export function PanelSection({ title, children }: { title?: string; children: React.ReactNode }) {
+  return (
+    <section aria-label={title} className="[&+&]:mt-2">
+      {title && <h3 className="px-3 pt-2 pb-1 text-[13px] font-semibold text-white/60">{title}</h3>}
+      {children}
+    </section>
+  )
+}
+
 /** A row of a player panel (episode, TV…): 44 pt minimum, selected = tinted. */
 export function PanelRow({ icon, title, subtitle, selected, disabled, onClick }: {
   icon?: React.ReactNode; title: React.ReactNode; subtitle?: React.ReactNode; selected?: boolean; disabled?: boolean; onClick?: () => void

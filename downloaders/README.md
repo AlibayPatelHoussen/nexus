@@ -38,7 +38,16 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   `vo_tracks`), read by ffmpeg with that track only (`ffmpeg_download(…, more_inputs, output_args)`), and the French
   subtitles go next to it as `<video>.fr.default.srt`: Vodix's text ones (`subtitles.json`, `format: text`, not the
   « bitmap » pictures nor the forced ones; WebVTT → SubRip), else subs.wing.st's of the same length. No French subtitles:
-  nothing is downloaded. Films say VOSTFR available when Vodix has them in « MULTi » (`_vodix_vo`).
+  nothing is downloaded. Films say VOSTFR available when Vodix has them in « MULTi » (`_vodix_vo`); a film's VOSTFR from
+  Vodix keeps the French audio too (`keep_french`: VO first and default, then the VF; subtitles `<video>.fr.srt`).
+- One file per film: before a film download, `film_files` finds the film's files there (`FILMS_DIR/VF|VOSTFR/<slug>_<year>.mp4`,
+  `* [tmdbid-N]` folders, `.X.nexus.json` hints with its TMDB id) and `film_versions` reads what each holds (ffprobe's audio
+  languages, else the hint's `lang` / the folder or name, French by default; French subtitles beside or inside it). The
+  language there: skipped. The other one there: `add_language` takes both sounds from Vodix (`master_tracks`) — the file is
+  Vodix's video (same size, codec, length ± 2 s: `_same_video`) → only the missing audio is downloaded and remuxed with the
+  file (`-c copy`, the asked language first and default, languages tagged); another video → the film again from Vodix with
+  both sounds, in its place (same path; `.mp4`). The VO already there without subtitles → only subtitles. Vodix without both
+  sounds → the film apart, as before.
 - `oxtorrent.py`: the site's address comes from its portal; when the portal's address refuses the server, the addresses of
   `SITES` are tried (`www.oxtorrent.co`), and the one that answers is kept a day (`data/oxtorrent.json`, or forced with
   `OXTORRENT_URL`). Two kinds of pages are read: `/detail/<n>` (the portal's site) and `/torrent/<n>/<name>` (oxtorrent.co:

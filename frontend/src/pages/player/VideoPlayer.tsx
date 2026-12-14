@@ -9,13 +9,16 @@ import toast from 'react-hot-toast'
 import Spinner from '@/components/ui/Spinner'
 import { castService, type CastDevice, type CastStatus } from '@/services/castService'
 import { serverError, showError } from '@/utils/errorToast'
-import PlayerPanel, { PanelRow } from './PlayerPanel'
+import PlayerPanel, { PanelRow, PanelSection } from './PlayerPanel'
 import type Hls from 'hls.js'
 import { filesService } from '@/services/filesService'
 import {
-  getPlayInfo, getSubtitles, getTranscodeStatus, startTranscode, stopTranscode, subtitleUrl, type SubtitleTrack,
+  getPlayInfo, getSubtitles, getTranscodeStatus, startTranscode, stopTranscode, subtitleUrl,
+  type AudioTrack, type PlayInfo, type SubtitleTrack,
 } from '@/services/playbackService'
-import { pickTrack, readPref, savePref } from './subtitleChoice'
+import {
+  channelsLabel, pickAudio, pickTrack, readAudioPref, readPref, saveAudioPref, savePref, variantOf,
+} from './subtitleChoice'
 
 interface Props {
   /** Video file on the server */
@@ -85,6 +88,10 @@ type Panel = 'episodes' | 'cast' | 'pip' | 'subs'
 /** <track> elements of the player's subtitles (their TextTrack has the same id) */
 const SUB_ID = 'nx-sub-'
 
+/** Safari's sound tracks of a video played as it is (Chrome and Firefox have none) */
+type NativeAudioTracks = { length: number; [i: number]: { enabled: boolean } }
+const nativeAudio = (v: HTMLVideoElement | null) => (v as (HTMLVideoElement & { audioTracks?: NativeAudioTracks }) | null)?.audioTracks
+
 export default function VideoPlayer({
   filePath, streamToken, onTimeUpdate, onEnded, initialTime, seekTo, title, artwork, episodes, onSelectEpisode, onNext, toolbarSlot, belowSlot,
 }: Props) {
@@ -145,6 +152,16 @@ export default function VideoPlayer({
   const subIdRef = useRef(subId)
   subsRef.current  = subs
   subIdRef.current = subId
+  /** Sound tracks (a film in French and in its original sound: « Langue »), the one played */
+  const [audios,     setAudios]     = useState<AudioTrack[]>([])
+  const [audioIdx,   setAudioIdx]   = useState(0)
+  const [audioReady, setAudioReady] = useState(false)
+  const audiosRef   = useRef(audios)
+  const audioIdxRef = useRef(audioIdx)
+  audiosRef.current   = audios
+  audioIdxRef.current = audioIdx
+  const infoRef     = useRef<PlayInfo | null>(null)
+  const multiAudio  = audios.length > 1
   const [pip,     setPip]     = useState(false)
   const [wireless, setWireless] = useState(false)
   const [devices, setDevices] = useState<CastDevice[] | null>(null)
@@ -198,6 +215,7 @@ export default function VideoPlayer({
     }
     const onLoaded = () => {
       setDuration(total())
+      nativeAudioRef.current()
       applyResume()
       if (resumePlay.current) { resumePlay.current = false; v.play().catch(() => {}) }
     }
@@ -274,7 +292,7 @@ export default function VideoPlayer({
     const gen = ++generation.current
     setLoading(true); setConverting(true); setError(null); setPrepared(null)
     try {
-      const session = await startTranscode(filePath, at)
+      const session = await startTranscode(filePath, at, audioIdxRef.current)
       sourceRef.current = { kind: 'hls', jobId: session.id, offset: session.start, total: session.duration ?? 0 }
       setSubOffset(session.start)
       setCurrent(at)
@@ -330,26 +348,70 @@ export default function VideoPlayer({
     }
   }
 
+  /** The file as it is, from `at` seconds. */
+  function playDirect(at: number, autoplay?: boolean) {
+    const v = videoRef.current
+    if (!v) return
+    if (sourceRef.current) detach()
+    setLoading(true); setError(null); setConverting(false); setPrepared(null)
+    sourceRef.current = { kind: 'direct' }
+    setSubOffset(0)
+    pendingSeek.current = at > 0 ? at : null
+    pendingSince.current = 0
+    if (autoplay !== undefined) resumePlay.current = autoplay
+    v.src = filesService.buildStreamUrl(filePath, streamToken)
+    v.load()
+  }
+
+  /**
+   * The file as it is when the browser can play it with the sound track chosen: the file's own
+   * one, or any with Safari (its audioTracks). Otherwise converted with that track.
+   */
+  function startPlayback(at: number, autoplay?: boolean) {
+    const info = infoRef.current
+    const tracks = audiosRef.current
+    const own = tracks.find((t) => t.default)?.index ?? 0
+    const direct = !info || info.mode === 'direct'
+    if (direct && (tracks.length < 2 || audioIdxRef.current === own || nativeAudio(videoRef.current))) playDirect(at, autoplay)
+    else playConverted(at, autoplay ?? false)
+  }
+
+  /** Safari playing the file as it is: the sound track chosen on, the others off. */
+  function applyNativeAudio() {
+    const v = videoRef.current
+    const tracks = audiosRef.current
+    const list = nativeAudio(v)
+    if (!v || !list || tracks.length < 2 || sourceRef.current?.kind !== 'direct') return
+    const own = tracks.find((t) => t.default)?.index ?? 0
+    if (list.length !== tracks.length) {
+      // Not the file's tracks: the chosen one converted
+      if (audioIdxRef.current !== own) playConverted(pendingSeek.current ?? v.currentTime, !v.paused || resumePlay.current)
+      return
+    }
+    for (let i = 0; i < list.length; i++) list[i].enabled = i === audioIdxRef.current
+  }
+  const nativeAudioRef = useRef(applyNativeAudio)
+  nativeAudioRef.current = applyNativeAudio
+
   useEffect(() => {
     const v = videoRef.current
     if (!v || !filePath || !streamToken) return
     let cancelled = false
     setLoading(true); setError(null); setConverting(false)
+    infoRef.current = null
+    audiosRef.current = []; audioIdxRef.current = 0
+    setAudios([]); setAudioIdx(0); setAudioReady(false)
 
     getPlayInfo(filePath)
       .catch(() => null)
       .then((info) => {
         if (cancelled) return
-        if (!info || info.mode === 'direct') {
-          sourceRef.current = { kind: 'direct' }
-          setSubOffset(0)
-          pendingSeek.current = initialTime && initialTime > 0 ? initialTime : null
-          pendingSince.current = 0
-          v.src = filesService.buildStreamUrl(filePath, streamToken)
-          v.load()
-        } else {
-          playConverted(initialTime && initialTime > 0 ? initialTime : 0, false)
-        }
+        infoRef.current = info
+        const tracks = info?.audioTracks ?? []
+        const idx = pickAudio(tracks, readAudioPref())
+        audiosRef.current = tracks; audioIdxRef.current = idx
+        setAudios(tracks); setAudioIdx(idx); setAudioReady(true)
+        startPlayback(initialTime && initialTime > 0 ? initialTime : 0)
       })
 
     return () => {
@@ -369,18 +431,52 @@ export default function VideoPlayer({
     let cancelled = false
     setSubs([]); setSubId(null)
     getSubtitles(filePath)
-      .then((tracks) => {
-        if (cancelled) return
-        setSubs(tracks)
-        setSubId(pickTrack(tracks, readPref(filePath)))
-      })
+      .then((tracks) => { if (!cancelled) setSubs(tracks) })
       .catch(() => { /* no subtitles: no button */ })
     return () => { cancelled = true }
   }, [filePath, streamToken])
 
+  /** Subtitles shown with the sound played (a film in French and in its original sound: one choice per sound) */
+  function subsFor(idx: number): string | null {
+    const tracks = audiosRef.current
+    if (tracks.length < 2) return pickTrack(subsRef.current, readPref(filePath))
+    const heard = tracks[idx]
+    return pickTrack(subsRef.current, readPref(filePath, variantOf(heard)), heard?.lang ?? null)
+  }
+
+  // Chosen once both the subtitles and the sound tracks are known
+  useEffect(() => {
+    if (audioReady) setSubId(subsFor(audioIdxRef.current))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subs, audioReady])
+
   function chooseSub(id: string | null) {
     setSubId(id)
-    savePref(filePath, subsRef.current.find((t) => t.id === id) ?? null)
+    const tracks = audiosRef.current
+    savePref(filePath, subsRef.current.find((t) => t.id === id) ?? null,
+      tracks.length > 1 ? variantOf(tracks[audioIdxRef.current]) : undefined)
+  }
+
+  const chooseSubRef = useRef(chooseSub)
+  chooseSubRef.current = chooseSub
+
+  /** « Langue »: another sound track (Safari switches at once, other browsers convert from here) */
+  function chooseAudio(idx: number) {
+    const tracks = audiosRef.current
+    if (!tracks[idx] || idx === audioIdxRef.current) return
+    audioIdxRef.current = idx
+    setAudioIdx(idx)
+    saveAudioPref(variantOf(tracks[idx]))
+    setSubId(subsFor(idx))
+    const v = videoRef.current
+    const s = sourceRef.current
+    if (!v || !s) return
+    const list = nativeAudio(v)
+    if (s.kind === 'direct' && list && list.length === tracks.length) {
+      for (let i = 0; i < list.length; i++) list[i].enabled = i === idx
+      return
+    }
+    startPlayback(now(), !v.paused || resumePlay.current)
   }
 
   // The chosen track shown, the others off (again when the stream restarts elsewhere)
@@ -401,7 +497,7 @@ export default function VideoPlayer({
     const onChange = () => {
       const showing = Array.from(v.textTracks).find((tt) => tt.id.startsWith(SUB_ID) && tt.mode === 'showing')
       const id = showing ? subsRef.current[Number(showing.id.slice(SUB_ID.length))]?.id ?? null : null
-      if (id !== subIdRef.current) chooseSub(id)
+      if (id !== subIdRef.current) chooseSubRef.current(id)
     }
     v.textTracks.addEventListener('change', onChange)
     return () => v.textTracks.removeEventListener('change', onChange)
@@ -844,9 +940,11 @@ export default function VideoPlayer({
   }
   const actions = (glass: 'media' | 'bar') => (
     <div className={`flex items-center rounded-pill p-0.5 shrink-0 ${glass === 'media' ? 'glass-media' : 'glass-clear text-white'}`}>
-      {subs.length > 0 && (
+      {(subs.length > 0 || multiAudio) && (
         <button type="button" className={`${glass === 'media' ? iconBtn : iconBtnBar} ${subId ? 'bg-white/20' : ''}`} onClick={() => setPanel('subs')}
-          aria-haspopup="dialog" aria-label={`Sous-titres : ${subs.find((t) => t.id === subId)?.label ?? 'désactivés'}`} title="Sous-titres (C)">
+          aria-haspopup="dialog"
+          aria-label={`${multiAudio ? `Langue : ${audios[audioIdx]?.label ?? ''}, sous-titres` : 'Sous-titres'} : ${subs.find((t) => t.id === subId)?.label ?? 'désactivés'}`}
+          title={multiAudio ? 'Langue et sous-titres' : 'Sous-titres (C)'}>
           <Captions size={glass === 'media' ? 20 : 19} strokeWidth={1.75} />
         </button>
       )}
@@ -1109,13 +1207,27 @@ export default function VideoPlayer({
         </div>
       </PlayerPanel>
 
-      <PlayerPanel open={panel === 'subs'} title="Sous-titres" onClose={() => setPanel(null)}>
-        {[{ id: null, label: 'Désactivés' } as const, ...subs].map((t) => (
-          <PanelRow key={t.id ?? 'off'} title={t.label} selected={t.id === subId}
-            icon={t.id === subId ? <Check size={20} strokeWidth={2.25} aria-hidden="true" /> : <span aria-hidden="true" />}
-            subtitle={t.id?.startsWith('e:') ? 'Dans la vidéo' : undefined}
-            onClick={() => { chooseSub(t.id); setPanel(null) }} />
-        ))}
+      <PlayerPanel open={panel === 'subs'} title={multiAudio ? 'Langue et sous-titres' : 'Sous-titres'} onClose={() => setPanel(null)}>
+        {multiAudio && (
+          <PanelSection title="Langue">
+            {audios.map((t) => (
+              <PanelRow key={t.index} title={t.label} selected={t.index === audioIdx}
+                icon={t.index === audioIdx ? <Check size={20} strokeWidth={2.25} aria-hidden="true" /> : <span aria-hidden="true" />}
+                subtitle={channelsLabel(t.channels)}
+                onClick={() => { chooseAudio(t.index); setPanel(null) }} />
+            ))}
+          </PanelSection>
+        )}
+        {subs.length > 0 && (
+          <PanelSection title={multiAudio ? 'Sous-titres' : undefined}>
+            {[{ id: null, label: 'Désactivés' } as const, ...subs].map((t) => (
+              <PanelRow key={t.id ?? 'off'} title={t.label} selected={t.id === subId}
+                icon={t.id === subId ? <Check size={20} strokeWidth={2.25} aria-hidden="true" /> : <span aria-hidden="true" />}
+                subtitle={t.id?.startsWith('e:') ? 'Dans la vidéo' : undefined}
+                onClick={() => { chooseSub(t.id); setPanel(null) }} />
+            ))}
+          </PanelSection>
+        )}
       </PlayerPanel>
 
       <PlayerPanel open={panel === 'episodes'} title="Épisodes" onClose={() => setPanel(null)}>

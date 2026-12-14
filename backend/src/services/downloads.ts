@@ -512,7 +512,9 @@ export async function writeHints(row: DownloadRow) {
   const m = row.source_id.match(/^movix:(tv|movie):(\d+)$/)
   const files = (row.progress.files as string[] | undefined) ?? []
   if (!m || !files.length || !row.dest_path) return
-  const hint = JSON.stringify({ source: 'movix', media_type: m[1], tmdb_id: Number(m[2]), title: row.title }) + '\n'
+  // A film: the language asked too (« VOSTFR »: a player's video has its subtitles in the picture)
+  const lang = m[1] === 'movie' && typeof row.options.lang === 'string' && /^(VF|VOSTFR)$/.test(row.options.lang) ? { lang: row.options.lang } : {}
+  const hint = JSON.stringify({ source: 'movix', media_type: m[1], tmdb_id: Number(m[2]), title: row.title, ...lang }) + '\n'
   const targets = new Set<string>()
   for (const file of files) {
     const rel = path.relative(row.dest_path, file)

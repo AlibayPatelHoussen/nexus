@@ -4,6 +4,18 @@ import { withStreamToken } from './streamToken'
 
 export type PlayMode = 'direct' | 'remux' | 'transcode'
 
+/** A sound track of the video (a film kept with its French and original sound) */
+export interface AudioTrack {
+  /** Position among the file's sound tracks */
+  index:    number
+  label:    string
+  /** ISO 639-1 (« fr », « en ») when known */
+  lang:     string | null
+  /** The one a player takes by itself */
+  default:  boolean
+  channels: number | null
+}
+
 export interface PlayInfo {
   mode:     PlayMode
   duration: number | null
@@ -11,6 +23,7 @@ export interface PlayInfo {
   audio:    string | null
   reason:   string
   ffmpeg:   boolean
+  audioTracks?: AudioTrack[]
 }
 
 export interface TranscodeSession {
@@ -47,10 +60,10 @@ export async function getPlayInfo(path: string): Promise<PlayInfo> {
   return data.data
 }
 
-/** Start an on-the-fly conversion (HLS) at `start` seconds. */
-export async function startTranscode(path: string, start: number): Promise<TranscodeSession> {
+/** Start an on-the-fly conversion (HLS) at `start` seconds, with the sound track `audio`. */
+export async function startTranscode(path: string, start: number, audio = 0): Promise<TranscodeSession> {
   const { data } = await api.post<{ success: boolean; data: TranscodeSession }>(
-    '/files/transcode', {}, { params: { path, start: Math.max(0, Math.floor(start)), webm: webmFlag() } },
+    '/files/transcode', {}, { params: { path, start: Math.max(0, Math.floor(start)), webm: webmFlag(), ...(audio > 0 ? { audio } : {}) } },
   )
   return data.data
 }

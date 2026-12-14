@@ -1,4 +1,5 @@
 import fs from 'fs'
+import { execFileSync } from 'child_process'
 import os from 'os'
 import path from 'path'
 import request from 'supertest'
@@ -106,6 +107,23 @@ describe('Films', () => {
     const matrix = path.join(FILMS, 'The Matrix (1999) [tmdbid-603]')
     expect(fs.readdirSync(matrix).sort()).toEqual(['The Matrix (1999).mkv', 'poster.jpg'])
     expect(await pathOf('media_items', b)).toBe(path.join(matrix, 'The Matrix (1999).mkv'))
+  })
+
+  it('a film with its French and its original sound (movix joined them): no version in its name, its subtitles follow', async () => {
+    try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }) } catch { return }   // (ffmpeg needed)
+    const multi = path.join(FILMS, 'VOSTFR', 'Heat_1995.mp4')
+    fs.mkdirSync(path.dirname(multi), { recursive: true })
+    execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10', '-f', 'lavfi', '-i', 'sine',
+      '-f', 'lavfi', '-i', 'sine=frequency=880', '-map', '0:v', '-map', '1:a', '-map', '2:a', '-t', '1', '-c:v', 'libx264', '-c:a', 'aac',
+      '-metadata:s:a:0', 'language=eng', '-metadata:s:a:1', 'language=fre', multi])
+    const old = new Date(Date.now() - 3600_000)
+    fs.utimesSync(multi, old, old)
+    write(path.join(FILMS, 'VOSTFR', 'Heat_1995.fr.srt'))
+    const a = await item('film', multi, 'Heat', 1995, 949)
+    await applyRenames()
+    const folder = path.join(FILMS, 'Heat (1995) [tmdbid-949]')
+    expect(await pathOf('media_items', a)).toBe(path.join(folder, 'Heat (1995).mp4'))
+    expect(fs.readdirSync(folder).sort()).toEqual(['Heat (1995).fr.srt', 'Heat (1995).mp4'])
   })
 
   it('another version already has the name: « - 1080p » (Jellyfin versions); a file being written is left', async () => {

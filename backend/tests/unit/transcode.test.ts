@@ -32,6 +32,14 @@ describe('decide', () => {
     expect(decide(probe('matroska,webm', ['hevc'], 'opus'), { webm: true }).mode).toBe('transcode')
   })
 
+  it('judges the audio track chosen (a film with its French and original sound)', () => {
+    const multi = probe(MP4, ['h264'], 'aac')
+    multi.streams.push({ index: 2, codec_type: 'audio', codec_name: 'ac3', channels: 6 })
+    expect(decide(multi).mode).toBe('direct')
+    expect(decide(multi, {}, 1)).toMatchObject({ mode: 'remux', audio: 'ac3', audioCopy: false })
+    expect(decide(multi, {}, 5).audio).toBe('aac')   // no such track: the first
+  })
+
   it('reports duration and codecs', () => {
     expect(decide(probe('matroska,webm', ['hevc'], 'ac3'))).toMatchObject({ duration: 120.5, video: 'hevc', audio: 'ac3' })
   })
@@ -67,6 +75,12 @@ describe('ffmpegArgs', () => {
     const a = ffmpegArgs('/in.mkv', 'transcode', 360, '/tmp/x', 60).join(' ')
     expect(a).toContain('-ss 360.000 -i /in.mkv')
     expect(a).toContain('-output_ts_offset 360.000 -start_number 60')
+  })
+  it('keeps the audio track asked for, the first by default', () => {
+    expect(ffmpegArgs('/in.mkv', 'remux', 0, '/tmp/x').join(' ')).toContain('-map 0:a:0?')
+    const a = ffmpegArgs('/in.mkv', 'transcode', 0, '/tmp/x', undefined, false, 1).join(' ')
+    expect(a).toContain('-map 0:v:0 -map 0:a:1?')
+    expect(a).not.toContain('0:a:0')
   })
   it('copies AAC / MP3 stereo audio instead of re-encoding it (what made a remux slow)', () => {
     const a = ffmpegArgs('/in.mkv', 'remux', 0, '/tmp/x', undefined, true).join(' ')
