@@ -8,6 +8,7 @@ movix.py - Téléchargeur de séries/films pour movix.college
 
 import asyncio
 import atexit
+import html
 import json
 import os
 import re
@@ -15,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin, urlparse
 
 import requests
 from playwright.async_api import async_playwright
@@ -549,8 +550,9 @@ async def download_episode(tmdb_id, season, episode, lang_filter, output_file):
             if success:
                 return
 
-    movix_url = f"https://movix.college/watch/tv/{tmdb_id}/s/{season}/e/{episode}"
-    await download_from_embed(movix_url, output_file)
+    if lang_filter.upper() == "VF":       # movix's own player plays the French dub (VOSTFR: vo_with_subtitles)
+        movix_url = f"https://movix.college/watch/tv/{tmdb_id}/s/{season}/e/{episode}"
+        await download_from_embed(movix_url, output_file)
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 
@@ -735,7 +737,7 @@ def _media(kind, tmdb_id):
         nexus_cli.fail("Titre introuvable sur TMDB")
     return {"title": d.get("name") or d.get("title") or "?", "year": _year(d),
             "poster_url": TMDB_IMG + d["poster_path"] if d.get("poster_path") else None,
-            "description": _short(d.get("overview"))}
+            "description": _short(d.get("overview")), "original_language": d.get("original_language")}
 
 
 def _movie_file(title, year, lang):
@@ -753,14 +755,26 @@ def _episode_file(series_dir, lang, season_num, ep):
     return os.path.join(series_dir, lang, slugify(f"Saison {season_num}"), f"{slugify(ep['title'])}.mp4")
 
 
+def _vodix_vo(tmdb_id):
+    """True when movix's own source (Vodix) has the film with several audio tracks (« MULTi »: the VO
+    too), what a VOSTFR download takes when no VOSTFR player is left (vo_with_subtitles)."""
+    d = _api(f"/vodix/movie/{tmdb_id}")
+    sources = d.get("sources") if isinstance(d, dict) else None
+    if not isinstance(sources, list):
+        return False
+    return any(isinstance(s, dict) and re.search(r"multi|\bvo", str(s.get("language") or ""), re.I) for s in sources)
+
+
 def json_details(id_):
     kind, tmdb_id = _parse_id(id_)
     m = _media(kind, tmdb_id)
+    m.pop("original_language", None)
     if kind == "movie":
         langs = _movie_langs(tmdb_id)
+        vo = langs is not None and not langs["VOSTFR"] and _vodix_vo(tmdb_id)
         nexus_cli.emit("details", id=id_, kind="film", **m, langs=[
             {"lang": l, "downloaded": os.path.exists(_movie_file(m["title"], m["year"], l)),
-             "available": langs is None or bool(langs[l])} for l in ("VF", "VOSTFR")])
+             "available": langs is None or bool(langs[l]) or (l == "VOSTFR" and vo)} for l in ("VF", "VOSTFR")])
         return
     seasons = get_seasons(tmdb_id)
     series_dir = _series_dir(m["title"], tmdb_id)   # also merges a second folder of this series
@@ -994,6 +1008,234 @@ def subtitles_file(video):
     return os.path.splitext(video)[0] + ".fr.default.srt"
 
 
+# ── VOSTFR from the VO (Vodix) ────────────────────────────────────────────────
+# Nexus copy, December 2026: many films have no VOSTFR player any more; movix's site plays them in
+# VO (« Lecteurs VO/VOSTFR ») with French subtitles over the picture. Its own source, Vodix
+# (« MULTi »), has the French and the original audio side by side and French subtitles as text:
+# movix's page asks Vodix for the stream (a small calculation the page does by itself), Nexus keeps
+# the video with the original audio, and the French subtitles go in a file next to it.
+
+VODIX_API = re.compile(r"/api/vodix/(?:movie|tv)\b")
+VODIX_SOURCE = re.compile(r"/e/[A-Za-z0-9_-]+/source(?:$|\?)")
+VODIX_HEADERS = {"User-Agent": UA, "Referer": MOVIX_SITE + "/", "Origin": MOVIX_SITE}
+FRENCH_AUDIO = {"fr", "fre", "fra"}
+ISO_639_2 = {"en": ("eng",), "ja": ("jpn",), "ko": ("kor",), "es": ("spa",), "it": ("ita",), "de": ("ger", "deu"),
+             "zh": ("chi", "zho"), "cn": ("chi", "zho"), "pt": ("por",), "ru": ("rus",), "hi": ("hin",),
+             "nl": ("dut", "nld"), "sv": ("swe",), "da": ("dan",), "no": ("nor",), "fi": ("fin",), "pl": ("pol",),
+             "tr": ("tur",), "th": ("tha",), "ar": ("ara",), "he": ("heb",), "id": ("ind",), "ta": ("tam",),
+             "te": ("tel",), "cs": ("cze", "ces"), "el": ("gre", "ell"), "hu": ("hun",), "uk": ("ukr",)}
+
+
+def _stream_ok(url):
+    """An address given by a page never sends the server to its own network."""
+    import ipaddress
+    u = urlparse(url)
+    host = (u.hostname or "").lower()
+    if u.scheme != "https" or not host or host == "localhost" or host.endswith((".local", ".localhost", ".internal", ".lan", ".home")):
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." in host
+
+
+def _audio_code(a):
+    return (a.get("LANGUAGE") or "").strip().lower().split("-")[0]
+
+
+def _vo_audio(tracks, original=None):
+    """The original audio among a stream's audio tracks (#EXT-X-MEDIA attributes), or None. Never a
+    French one; when the film's language is known, only that one (an English dub of an anime is no VO)."""
+    def french(a):
+        return _audio_code(a) in FRENCH_AUDIO or re.match(r"\s*(vf|vff|vfq|vfi|truefrench|fran[cç])", (a.get("NAME") or "").lower())
+
+    def named_vo(a):
+        return re.match(r"\s*(vo|original)\b", (a.get("NAME") or "").lower())
+    others = [a for a in tracks if a.get("URI") and not french(a)]
+    if original:
+        want = {original.lower(), *ISO_639_2.get(original.lower(), ())}
+        return (next((a for a in others if _audio_code(a) in want), None)
+                or next((a for a in others if _audio_code(a) in ("", "und") and named_vo(a)), None))
+    return next((a for a in others if named_vo(a)), None) or (others[0] if len(others) == 1 else None)
+
+
+def _lang3(a):
+    """ISO 639-2 code of an audio track, for the file (« eng »), « und » when unknown."""
+    code = _audio_code(a)
+    if len(code) == 3 and code.isalpha():
+        return code
+    return ISO_639_2.get(code, ("und",))[0]
+
+
+def vo_tracks(text, base, original=None):
+    """(video playlist, original audio playlist, its ISO code) of a master playlist, or None without the VO."""
+    lines = [l.strip() for l in text.splitlines()]
+    audio, best = {}, None
+    for i, line in enumerate(lines):
+        if line.startswith("#EXT-X-MEDIA:"):
+            a = nexus_cli._hls_attrs(line)
+            if a.get("TYPE") == "AUDIO":
+                audio.setdefault(a.get("GROUP-ID"), []).append(a)
+        elif line.startswith("#EXT-X-STREAM-INF:"):
+            a = nexus_cli._hls_attrs(line)
+            uri = next((l for l in lines[i + 1:] if l and not l.startswith("#")), None)
+            try:
+                bw = int(a.get("BANDWIDTH") or 0)
+            except ValueError:
+                bw = 0
+            if uri and (best is None or bw > best[0]):
+                best = (bw, uri, a.get("AUDIO"))
+    if not best:
+        return None
+    vo = _vo_audio(audio.get(best[2], []), original)
+    return (urljoin(base, best[1]), urljoin(base, vo["URI"]), _lang3(vo)) if vo else None
+
+
+VTT_TIME = re.compile(r"(?:(\d+):)?(\d{1,2}):(\d{2})[.,](\d{3})")
+
+
+def vtt_to_srt(text):
+    """WebVTT → SubRip (what Jellyfin, Nexus and every player read), None for fewer than 10 lines."""
+    def stamp(m):
+        h, mi, s, ms = m.groups()
+        return f"{int(h or 0):02d}:{int(mi):02d}:{int(s):02d},{ms}"
+    cues = []
+    for block in re.split(r"\r?\n[ \t]*\r?\n", text.replace("\ufeff", "")):
+        lines = block.strip("\r\n").splitlines()
+        i = next((k for k, l in enumerate(lines) if "-->" in l), None)
+        if i is None:                     # WEBVTT header, NOTE, STYLE, REGION
+            continue
+        start, _, end = lines[i].partition("-->")
+        a, b = VTT_TIME.match(start.strip()), VTT_TIME.match(end.strip())
+        # Only <i> <b> <u> (SubRip's), never voices / classes / karaoke times
+        body = [html.unescape(re.sub(r"<(?!/?[ibu]>)[^>]*>", "", l)).strip() for l in lines[i + 1:]]
+        body = [l for l in body if l]
+        if a and b and body:
+            cues.append(f"{len(cues) + 1}\n{stamp(a)} --> {stamp(b)}\n" + "\n".join(body) + "\n")
+    return "\n".join(cues) if len(cues) >= 10 else None
+
+
+def _vodix_fetch(url, **kw):
+    return requests.get(url, headers=VODIX_HEADERS, timeout=30, **kw)
+
+
+def vodix_french_subtitles(master, fetch=None):
+    """The French subtitles (SubRip text) Vodix keeps next to a stream, or None. Its list
+    (subtitles.json) also has them as pictures (« bitmap ») and forced ones: only full text ones."""
+    fetch = fetch or _vodix_fetch
+    where = urljoin(master, "subtitles.json")
+    try:
+        r = fetch(where)
+        listing = r.json() if r.status_code == 200 else None
+    except Exception as e:
+        print(f"vodix sous-titres : {e}")
+        return None
+    for s in listing if isinstance(listing, list) else []:
+        if (not isinstance(s, dict) or not isinstance(s.get("url"), str) or s.get("forced")
+                or str(s.get("language") or "").lower()[:2] != "fr"
+                or str(s.get("format") or "").lower() not in ("text", "vtt", "webvtt", "srt")):
+            continue
+        url = urljoin(where, s["url"])
+        if urlparse(url).netloc != urlparse(where).netloc and not _stream_ok(url):
+            continue
+        try:
+            r = fetch(url)
+            text = _srt_text(r.content) if r.status_code == 200 and len(r.content) < 4_000_000 else ""
+        except Exception as e:
+            print(f"vodix sous-titres {s['url']}: {e}")
+            continue
+        srt = vtt_to_srt(text) if "WEBVTT" in text[:20] or re.search(r"\d\d:\d\d\.\d{3}\s*-->", text) else (
+            text if _srt_end(text) else None)
+        if srt:
+            return srt
+    return None
+
+
+async def vodix_streams(watch_url, wait_s=45):
+    """The Vodix streams (index.m3u8 addresses) movix's page asks for, in its order; [] without any."""
+    found, state = [], {"vodix": None}
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
+        try:
+            ctx = await browser.new_context(user_agent=UA, locale="fr-FR", viewport={"width": 1280, "height": 800})
+            page = await ctx.new_page()
+
+            async def seen(r):
+                try:
+                    if VODIX_API.search(r.url):     # movix: what Vodix has for this title
+                        d = await r.json() if r.status < 400 else {}
+                        state["vodix"] = not (r.status >= 400 or isinstance(d, dict) and (
+                            d.get("success") is False or d.get("sources") == []))
+                    elif r.request.method == "POST" and VODIX_SOURCE.search(r.url):
+                        d = await r.json()
+                        u = urljoin(r.url, d["url"]) if isinstance(d, dict) and isinstance(d.get("url"), str) else ""
+                        if ".m3u8" in u and _stream_ok(u) and u not in found:
+                            found.append(u)
+                except Exception:
+                    pass
+            page.on("response", lambda r: asyncio.ensure_future(seen(r)))
+            try:
+                await page.goto(watch_url, wait_until="domcontentloaded", timeout=40000)
+            except Exception as e:
+                print(f"vodix : {watch_url} : {e}")
+            t0 = time.monotonic()
+            # Until the page has its stream; not long when movix says Vodix has nothing
+            while not found and time.monotonic() - t0 < wait_s and state["vodix"] is not False:
+                if state["vodix"] is None and time.monotonic() - t0 > 20:
+                    break
+                await page.wait_for_timeout(500)
+            if found:
+                await page.wait_for_timeout(1500)      # its other Vodix sources come at once
+        finally:
+            await browser.close()
+    return found
+
+
+def _written(path):
+    return os.path.exists(path) and os.path.getsize(path) > 0
+
+
+async def vo_with_subtitles(watch_url, part, subs_path, original=None, query=(), item="", fetch=None):
+    """VOSTFR without a VOSTFR player: the video with its original audio (Vodix) into `part`, the
+    French subtitles into subs_path. None when both are written, else why not (shown in Nexus)."""
+    fetch = fetch or _vodix_fetch
+    reason = "Pas de VOSTFR sur movix, ni de VO avec des sous-titres français"
+    for master in await vodix_streams(watch_url):
+        try:
+            r = fetch(master)
+            tracks = vo_tracks(r.text, r.url, original) if r.status_code == 200 else None
+        except Exception as e:
+            print(f"vodix {master[:60]}: {e}")
+            continue
+        if not tracks:
+            continue
+        video, audio, lang3 = tracks
+        srt = vodix_french_subtitles(master, fetch)
+        if not srt:                      # subs.wing.st's, the ones movix lays over its VO players
+            try:
+                v = fetch(video).text
+                duration = sum(float(l[8:].split(",")[0]) for l in v.splitlines() if l.startswith("#EXTINF:"))
+            except Exception:
+                duration = None
+            srt = french_subtitles(*query, duration=duration) if query else None
+        if not srt:
+            reason = "VO sur movix, mais sans sous-titres français"
+            continue
+        step(f"VO ({lang3}) + sous-titres français : {master.split('/')[2]}")
+        headers = "".join(f"{k}: {v}\r\n" for k, v in VODIX_HEADERS.items())
+        if nexus_cli.ffmpeg_download(video, part, item, headers, more_inputs=[audio],
+                                     output_args=["-map", "0:v:0", "-map", "1:a:0", "-metadata:s:a:0", f"language={lang3}"]):
+            with open(subs_path, "w", encoding="utf-8") as f:
+                f.write(srt)
+            return None
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        reason = None                    # the stream failed: « Aucune source… »
+    return reason
+
+
 _CURRENT_ITEM = {"name": ""}
 
 
@@ -1020,6 +1262,15 @@ def _ffmpeg_json(m3u8_url, headers, output_file):
             pass
 
 
+def _drop_lone_subtitles(final):
+    """Subtitles written for a video that did not end up there (its file failed at the last step)."""
+    if not os.path.exists(final) and os.path.exists(subtitles_file(final)):
+        try:
+            os.remove(subtitles_file(final))
+        except OSError:
+            pass
+
+
 async def _download_one(item, final, coro_factory, lang=None):
     if os.path.exists(final):
         nexus_cli.emit("item_skipped", name=item, reason="exists", path=final)
@@ -1027,14 +1278,16 @@ async def _download_one(item, final, coro_factory, lang=None):
     os.makedirs(os.path.dirname(final), exist_ok=True)
     part = str(nexus_cli.part_path(final))
     _CURRENT_ITEM["name"] = item
+    reason = None
     try:
-        await coro_factory(part)
+        reason = await coro_factory(part)     # a text: why nothing was found (shown in Nexus)
     except Exception as e:
         print(f"{item}: {e}")
     if nexus_cli.finish(part, final):
         nexus_cli.emit("item_done", name=item, path=final)
         return "ok"
-    nexus_cli.emit("error", message=f"Aucune source en {lang} n'a fonctionné" if lang else "Aucune source n'a fonctionné",
+    nexus_cli.emit("error", message=reason if isinstance(reason, str) else
+                   (f"Aucune source en {lang} n'a fonctionné" if lang else "Aucune source n'a fonctionné"),
                    item=item, fatal=False)
     return "failed"
 
@@ -1055,7 +1308,8 @@ async def json_download(args):
         nexus_cli.emit("item_start", name=item, index=1, total=1)
         langs = _movie_langs(tmdb_id)
         final = _movie_file(m["title"], m["year"], lang)
-        if langs is not None and not langs[lang] and not os.path.exists(final):
+        none_here = langs is not None and not langs[lang]
+        if none_here and lang == "VF" and not os.path.exists(final):
             other = [l for l in langs if langs[l]]
             nexus_cli.emit("error", message=f"Pas disponible en {lang} sur movix (seulement {', '.join(other)})",
                            item=item, fatal=False)
@@ -1064,8 +1318,14 @@ async def json_download(args):
             async def get_movie(part, urls=list((langs or {}).get(lang) or [])):
                 if urls and await _try_embeds(urls, part):
                     return
-                await download_movie(tmdb_id, m["title"], lang, part)
-            stats[await _download_one(item, final, get_movie, lang)] += 1
+                if not none_here:
+                    await download_movie(tmdb_id, m["title"], lang, part)
+                if lang == "VOSTFR" and not _written(part):     # the VO with French subtitles
+                    return await vo_with_subtitles(f"{MOVIX_SITE}/watch/movie/{tmdb_id}", part, subtitles_file(final),
+                                                   m["original_language"], (tmdb_id, None, None), item)
+            result = await _download_one(item, final, get_movie, lang)
+            _drop_lone_subtitles(final)
+            stats[result] += 1
     else:
         if args.dest:
             SERIES_DIR = args.dest
@@ -1087,7 +1347,7 @@ async def json_download(args):
                 nexus_cli.emit("item_start", name=item, index=i, total=len(wanted))
                 hosted = _season_langs(tmdb_id, season_num).get(n) or {}
                 langs = _ep_langs(hosted)
-                if langs and lang not in langs:
+                if langs and lang not in langs and lang == "VF":
                     nexus_cli.emit("error", message=f"Pas disponible en {lang} sur movix (seulement {', '.join(langs)})",
                                    item=item, fatal=False)
                     stats["failed"] += 1
@@ -1101,12 +1361,20 @@ async def json_download(args):
             else:
                 hosted = {}
 
-            async def get_ep(part, ep=ep, urls=list(hosted.get(lang) or [])):
+            async def get_ep(part, ep=ep, final=final, urls=list(hosted.get(lang) or []),
+                             none_here=bool(hosted and _ep_langs(hosted) and lang not in _ep_langs(hosted))):
                 # Players of the asked language first (fstream / wiflix), then the original sources
                 if urls and await _try_embeds(urls, part):
                     return
-                await download_episode(tmdb_id=tmdb_id, season=season_num, episode=ep["num"], lang_filter=lang, output_file=part)
-            stats[await _download_one(item, final, get_ep, lang)] += 1
+                if not none_here:
+                    await download_episode(tmdb_id=tmdb_id, season=season_num, episode=ep["num"], lang_filter=lang, output_file=part)
+                if lang == "VOSTFR" and not _written(part):     # the VO with French subtitles
+                    return await vo_with_subtitles(f"{MOVIX_SITE}/watch/tv/{tmdb_id}/s/{season_num}/e/{ep['num']}", part,
+                                                   subtitles_file(final), m["original_language"],
+                                                   (tmdb_id, season_num, ep["num"]), item)
+            result = await _download_one(item, final, get_ep, lang)
+            _drop_lone_subtitles(final)
+            stats[result] += 1
     nexus_cli.emit("done", **stats)
     return 0 if stats["failed"] == 0 else 2
 

@@ -73,6 +73,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `follows.ts` auto-downloads new episodes (every title every 6 h; anime-sama's home « derniers ajouts » read every 10 min by
   `anisama.py --latest`, a followed title showing with a new card is checked at once — `checkLatest`), `downloadNotifications.ts` + `push.ts` send web push.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.
+  movix.py: API calls from a movix.college page (`PageApi`); VOSTFR without a VOSTFR player = Vodix's stream from the
+  watch page with the original audio only + French subtitles beside it (`vo_with_subtitles`, `<video>.fr.default.srt`).
   The films site moves domains: `films.py` keeps the working address in `downloaders/data/films_site.json` and follows
   the site itself (`site_url()`: redirect, « nouvelle adresse » page, addresses seen before; never private hosts); admins
   see / paste it in Réglages › Bibliothèque › Site de films (`services/filmsSite.ts`, `GET|PUT /api/downloads/films-site`).

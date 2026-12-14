@@ -255,17 +255,21 @@ def probe_duration(url, headers_arg=None):
         return None
 
 
-def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_input=()):
-    """ffmpeg -i <m3u8> -c copy <output>, with progress lines. True when the file is written."""
+def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_input=(), more_inputs=(), output_args=()):
+    """ffmpeg -i <m3u8> -c copy <output>, with progress lines. True when the file is written.
+    more_inputs: other streams read with the same headers (an audio track apart), taken by output_args (-map…)."""
     duration = probe_duration(input_url, headers_arg)
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y"]
-    if headers_arg:
-        cmd += ["-headers", headers_arg]
-    # A host that stops answering ends the download after a minute (the job fails, it can be
-    # tried again) instead of leaving ffmpeg waiting forever
-    cmd += ["-rw_timeout", str(FFMPEG_RW_TIMEOUT_S * 1_000_000)]
-    cmd += list(extra_before_input)
-    cmd += ["-i", input_url, "-c", "copy", "-progress", "pipe:1", "-f", "mp4", str(output)]
+
+    def source(url):
+        args = ["-headers", headers_arg] if headers_arg else []
+        # A host that stops answering ends the download after a minute (the job fails, it can be
+        # tried again) instead of leaving ffmpeg waiting forever
+        return args + ["-rw_timeout", str(FFMPEG_RW_TIMEOUT_S * 1_000_000)]
+    cmd += source(input_url) + list(extra_before_input) + ["-i", input_url]
+    for url in more_inputs:
+        cmd += source(url) + ["-i", url]
+    cmd += list(output_args) + ["-c", "copy", "-progress", "pipe:1", "-f", "mp4", str(output)]
     t0 = time.monotonic()
     throttle = Throttle()
     out_time = 0.0
@@ -294,6 +298,7 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
             total = size * duration / out_time if duration and out_time > 1 else None
             eta = (duration - out_time) * elapsed / out_time if duration and out_time > 1 else None
             video_progress(item, size, total, speed, pct, eta, throttle, force=(val == "end"))
+    proc.stdout.close()
     proc.wait()
     done = proc.returncode == 0 and Path(output).exists() and Path(output).stat().st_size > 0
     # A segment that never comes (the timeout above) ends the stream there, and ffmpeg says « done »:
