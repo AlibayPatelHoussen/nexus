@@ -1,5 +1,7 @@
 import { query } from '../config/database'
 import { proxied } from './images'
+import { titleOf, versionsOf } from './filmVersions'
+import { episodeOf, episodeVersions, seriesLanguages } from './episodeVersions'
 
 export interface MediaFilters {
   type?:    string
@@ -98,7 +100,7 @@ export class MediaService {
               file_path, file_size, created_at, channel, imdb_id, imdb_rating, imdb_votes,
               key_art_path, logo_path, hero_backdrop_path, origin, webtoon
          FROM media_items
-        WHERE type = $1
+        WHERE type = $1 AND version_of IS NULL
         ORDER BY (backdrop_path IS NOT NULL AND COALESCE(overview, '') <> '') DESC,
                  (poster_path IS NOT NULL OR backdrop_path IS NOT NULL) DESC,
                  md5(id::text || ':' || $3::text)
@@ -113,7 +115,8 @@ export class MediaService {
       sortBy = 'title', sortDir = 'asc',
     } = filters
 
-    const conditions: string[] = []
+    // The other files of a film (its versions) are not titles of their own
+    const conditions: string[] = ['version_of IS NULL']
     const params: unknown[]    = []
     let   i = 1
 
@@ -126,7 +129,7 @@ export class MediaService {
       i++
     }
 
-    const where  = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+    const where  = `WHERE ${conditions.join(' AND ')}`
     const offset = (page - 1) * limit
 
     const validSort = ['title', 'year', 'rating', 'created_at'].includes(sortBy) ? sortBy : 'title'
@@ -157,9 +160,13 @@ export class MediaService {
     }
   }
 
+  /**
+   * A title with its episodes / chapters, or a film with its versions (`versions`, when it has
+   * several files). The id of a version gives the film it belongs to (its own id is in `versions`).
+   */
   static async getById(id: string) {
     const item = await query(
-      `SELECT * FROM media_items WHERE id = $1`,
+      `SELECT * FROM media_items WHERE id = (SELECT COALESCE(version_of, id) FROM media_items WHERE id = $1)`,
       [id],
     )
     if (!item.rows[0]) return null
@@ -167,15 +174,34 @@ export class MediaService {
     const type = item.rows[0].type
     const mapped = mapMedia(item.rows[0])
 
+    if (type === 'film') {
+      const versions = await versionsOf(mapped.id)
+      return versions.length ? { ...mapped, versions } : mapped
+    }
+
     if (type === 'serie' || type === 'anime') {
       const episodes = await query(
-        `SELECT * FROM episodes WHERE media_item_id = $1 ORDER BY season, episode_number`,
-        [id],
+        `SELECT * FROM episodes WHERE media_item_id = $1 ORDER BY season, episode_number, created_at, file_path`,
+        [mapped.id],
       )
-      const eps = episodes.rows.map(mapEpisode)
-      // A series' size is that of its episodes (media_items.file_size is only a film's file)
-      const total = eps.reduce((sum, e) => sum + (e.fileSize ?? 0), 0)
-      return { ...mapped, fileSize: mapped.fileSize ?? (total > 0 ? total : null), episodes: eps }
+      // A series' size is that of its files (media_items.file_size is only a film's file)
+      const total = episodes.rows.reduce((sum, e) => sum + (Number(e.file_size) || 0), 0)
+      // The VF and the VOSTFR of an episode are one episode with `versions` (a version pointing
+      // to another title's episode, before that title's next scan, is an episode here)
+      type EpisodeRow = { id: string; file_path: string; file_size: string | null; duration: number | null; version_of: string | null; season: number | null; episode_number: number }
+      const all = episodes.rows as EpisodeRow[]
+      const ids = new Set(all.map((e) => e.id))
+      const rows = all.map((e) => (e.version_of && !ids.has(e.version_of) ? { ...e, version_of: null } : e))
+      const versions = episodeVersions(rows, mapped.filePath ?? '')
+      const eps = rows.filter((e) => !e.version_of).map((e) => {
+        const ep = mapEpisode(e)
+        const v = versions.get(ep.id)
+        return v ? { ...ep, versions: v } : ep
+      })
+      const sized = { ...mapped, fileSize: mapped.fileSize ?? (total > 0 ? total : null), episodes: eps }
+      // In VF and in VOSTFR: the languages to choose from, for the whole series
+      const languages = versions.size ? seriesLanguages(rows, mapped.filePath ?? '') : []
+      return languages.length > 1 ? { ...sized, versionLanguages: languages } : sized
     }
 
     if (type === 'manga' || type === 'webtoon') {
@@ -190,7 +216,7 @@ export class MediaService {
   }
 
   static async getRecentlyAdded(type?: string, limit = 12) {
-    const where = type ? 'WHERE type = $2' : ''
+    const where = type ? 'WHERE type = $2 AND version_of IS NULL' : 'WHERE version_of IS NULL'
     const params = type ? [limit, type] : [limit]
     const result = await query(
       `SELECT id, type, title, poster_path, backdrop_path, overview, genres, year, rating, duration
@@ -234,7 +260,8 @@ export class MediaService {
   }
 
   /** « Retirer de Reprendre »: progress is kept, watching again brings the title back */
-  static async dismissContinue(userId: string, mediaId: string): Promise<void> {
+  static async dismissContinue(userId: string, id: string): Promise<void> {
+    const mediaId = await titleOf(id)
     await query('UPDATE watch_history SET dismissed = TRUE WHERE user_id = $1 AND media_item_id = $2', [userId, mediaId])
   }
 
@@ -250,7 +277,9 @@ export class MediaService {
     return result.rows.map(mapMedia)
   }
 
-  static async toggleFavorite(userId: string, mediaId: string): Promise<boolean> {
+  static async toggleFavorite(userId: string, id: string): Promise<boolean> {
+    // A film's version: its film goes in the list
+    const mediaId = await titleOf(id)
     const existing = await query(
       'SELECT id FROM favorites WHERE user_id = $1 AND media_item_id = $2',
       [userId, mediaId],
@@ -267,11 +296,14 @@ export class MediaService {
 
   static async saveProgress(
     userId: string,
-    mediaId: string,
+    id: string,
     progress: number,
     duration: number,
     episodeId?: string,
   ): Promise<void> {
+    // Whichever version of a film / an episode is watched, the progress is the film's / the episode's
+    const mediaId = episodeId ? id : await titleOf(id)
+    if (episodeId) episodeId = await episodeOf(episodeId)
     const completed = duration > 0 && (progress / duration) > 0.9
 
     // Update-then-insert (works whatever the unique index flavour; IS NOT DISTINCT
@@ -300,7 +332,9 @@ export class MediaService {
     }
   }
 
-  static async getProgress(userId: string, mediaId: string, episodeId?: string) {
+  static async getProgress(userId: string, id: string, episodeId?: string) {
+    const mediaId = episodeId ? id : await titleOf(id)
+    if (episodeId) episodeId = await episodeOf(episodeId)
     const result = await query(
       `SELECT progress, duration, completed, episode_id FROM watch_history
        WHERE user_id = $1 AND media_item_id = $2 AND episode_id IS NOT DISTINCT FROM $3`,

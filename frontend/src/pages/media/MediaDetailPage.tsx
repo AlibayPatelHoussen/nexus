@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, Download, Play, Plus, RotateCw, Star, Tv } from 'lucide-react'
+import { AlertTriangle, Check, ChevronsUpDown, Download, Play, Plus, RotateCw, Star, Trash2, Tv } from 'lucide-react'
 import MediaRow from '@/components/media/MediaRow'
 import DetailHero from '@/components/media/DetailHero'
 import { mangaPills } from '@/components/media/mangaKind'
@@ -24,7 +24,11 @@ import { readingService } from '@/services/readingService'
 import { mediaService } from '@/services/mediaService'
 import { formatDuration, formatBytes, statusLabel } from '@/utils'
 import EpisodesSection from '@/components/media/EpisodesSection'
-import type { Episode, Chapter, MediaItem } from '@/types'
+import type { Episode, Chapter, MediaItem, MediaVersion } from '@/types'
+import PullDownMenu from '@/components/ui/PullDownMenu'
+import { useContextMenu } from '@/components/ui/useContextMenu'
+import { pickEpisodeVersion, pickVersion, readSeriesLang, readVersionPref, saveSeriesLang, saveVersionPref, versionDetails, versionLang } from '@/components/media/filmVersions'
+import { readAudioPref } from '@/pages/player/subtitleChoice'
 import toast from 'react-hot-toast'
 import Page from '@/components/shell/Page'
 import { useShell } from '@/components/shell/shellContext'
@@ -32,7 +36,7 @@ import Button from '@/components/ui/Button'
 import EmptyState from '@/components/ui/EmptyState'
 import { Group, ListRow } from '@/components/ui/GroupedList'
 import { useAuthStore } from '@/stores/authStore'
-import { rating } from '@/components/media/mediaActions'
+import { rating, useDeleteFromLibrary } from '@/components/media/mediaActions'
 import { cn } from '@/utils'
 
 /** Where the back button leads (the library of this kind of title) */
@@ -64,6 +68,12 @@ export default function MediaDetailPage() {
   const [dlWanted, setDlWanted] = useState(false)
   // « Pas le bon titre ? » (mangas, admins)
   const [matchOpen, setMatchOpen] = useState(false)
+  // A film with several files: the « Version » chosen here (kept per film on this device)
+  const [chosenVersion, setChosenVersion] = useState<string | null>(null)
+  // A series in VF and in VOSTFR: the language its episodes play in (kept per series on this device)
+  const [chosenLang, setChosenLang] = useState<string | null>(null)
+  const versionMenu = useContextMenu()
+  const removeFromLibrary = useDeleteFromLibrary()
 
   const { data: media, isLoading, isError, refetch, isPlaceholderData } = useQuery({
     queryKey: ['media', id],
@@ -95,6 +105,11 @@ export default function MediaDetailPage() {
     enabled:  !!id && readingTitle,
     retry:    false,
   })
+
+  // Opened from one of a film's versions (a notification, an old link): the film's own page
+  useEffect(() => {
+    if (media && !isPlaceholderData && id && media.id !== id) navigate(`/media/${media.id}`, { replace: true })
+  }, [media, isPlaceholderData, id, navigate])
 
   // Tab bar / sidebar: this title's library stays selected (Manga for a manga…)
   useSection(media ? libraryOf(media.type).to.split('?')[0] : null)
@@ -214,6 +229,42 @@ export default function MediaDetailPage() {
     qc.setQueryData(['reading', id], rows)
   }
 
+  // Films with several files: the version the play button starts
+  const versions: MediaVersion[] = media.versions ?? []
+  const currentVersion = versions.length > 1 ? pickVersion(versions, chosenVersion ?? readVersionPref(media.id), readAudioPref()) : undefined
+  function chooseVersion(versionId: string) {
+    setChosenVersion(versionId)
+    saveVersionPref(media!.id, versionId)
+  }
+  const versionLine = (v: MediaVersion) => versionDetails(v, formatDuration, formatBytes)
+  // Series: the language chosen, else the one the next episode would play in
+  const seriesLangs = isShow ? media.versionLanguages ?? [] : []
+  const known = (l: string | null | undefined) => (l && seriesLangs.some((x) => x.label === l) ? l : undefined)
+  const sampleVersions = nextEpisode?.versions ?? episodes.find((e) => e.versions)?.versions ?? []
+  const sampled = pickEpisodeVersion(sampleVersions, null, readAudioPref())
+  const seriesLang = seriesLangs.length > 1
+    ? known(chosenLang) ?? known(readSeriesLang(media.id)) ?? known(sampled && versionLang(sampled)) ?? seriesLangs[0].label
+    : undefined
+  function chooseLang(lang: string) {
+    setChosenLang(lang)
+    saveSeriesLang(media!.id, lang)
+  }
+  async function deleteVersion(v: MediaVersion) {
+    if (!(await removeFromLibrary(media!, { id: v.id, label: v.label }))) return
+    // The film's own file gone: its next version is the film now
+    if (v.id === media!.id) {
+      const next = versions.find((x) => x.id !== v.id)
+      if (next) navigate(`/media/${next.id}`, { replace: true })
+    }
+  }
+  const versionItems = (v: MediaVersion) => [
+    { label: 'Lire cette version', icon: <Play />, onSelect: () => { chooseVersion(v.id); navigate(`/player/${media!.id}?v=${v.id}`) } },
+    ...(isAdmin ? [
+      { separator: true } as const,
+      { label: 'Supprimer cette version…', icon: <Trash2 />, destructive: true, onSelect: () => { void deleteVersion(v) } },
+    ] : []),
+  ]
+
   function play(episodeId?: string, chapterId?: string, version?: string, page?: number) {
     if (isReading) {
       const target = chapterId ? { id: chapterId, version, page } : continueTo
@@ -225,9 +276,9 @@ export default function MediaDetailPage() {
       // A series is never played as a whole: always open a specific episode
       const epId = episodeId || resumeEpisode?.id || episodes[0]?.id
       if (!epId) { toast.error('Aucun épisode : lance une analyse.'); return }
-      navigate(`/player/${id}?ep=${epId}`)
+      navigate(`/player/${id}?ep=${epId}${version ? `&v=${version}` : ''}`)
     } else {
-      navigate(`/player/${id}`)
+      navigate(`/player/${media!.id}${currentVersion ? `?v=${currentVersion.id}` : ''}`)
     }
   }
 
@@ -297,6 +348,29 @@ export default function MediaDetailPage() {
           onDownload={openDownload}
           downloadBusy={dlBusy}
           upNext={nextEpisode && isShow && watch.started && !watch.finished ? `S${nextEpisode.season ?? 1}, É${nextEpisode.episodeNumber}${nextEpisode.title ? ` · ${nextEpisode.title}` : ''}` : null}
+          versionMenu={seriesLang ? (
+            <PullDownMenu
+              label="Version"
+              value={seriesLang}
+              options={seriesLangs.map((l) => ({ value: l.label, label: l.label, detail: `${l.episodes} épisode${l.episodes > 1 ? 's' : ''}` }))}
+              onChange={chooseLang}
+              className={cn('glass-clear text-white font-semibold', phone ? 'h-9 px-4 text-[15px]' : 'h-11 pl-4 pr-3.5 text-[15px]')}
+            >
+              <span className="truncate max-w-[60vw] md:max-w-[220px]">{seriesLang}</span>
+              <ChevronsUpDown size={15} strokeWidth={2.25} className="shrink-0 opacity-80" aria-hidden="true" />
+            </PullDownMenu>
+          ) : currentVersion && (
+            <PullDownMenu
+              label="Version"
+              value={currentVersion.id}
+              options={versions.map((v) => ({ value: v.id, label: v.label, detail: versionLine(v) }))}
+              onChange={chooseVersion}
+              className={cn('glass-clear text-white font-semibold', phone ? 'h-9 px-4 text-[15px]' : 'h-11 pl-4 pr-3.5 text-[15px]')}
+            >
+              <span className="truncate max-w-[60vw] md:max-w-[220px]">{currentVersion.label}</span>
+              <ChevronsUpDown size={15} strokeWidth={2.25} className="shrink-0 opacity-80" aria-hidden="true" />
+            </PullDownMenu>
+          )}
         />
       )}
     >
@@ -362,7 +436,7 @@ export default function MediaDetailPage() {
           onSeasonChange={setActiveSeason}
           progress={progressByEpisode}
           nextEpisodeId={watch.finished ? undefined : nextEpisode?.id}
-          onPlay={(epId) => play(epId)}
+          onPlay={(epId, versionId) => play(epId, undefined, versionId)}
           onMark={markEpisodes}
         />
       )}
@@ -391,7 +465,7 @@ export default function MediaDetailPage() {
       )}
 
       {/* Information */}
-      {(media.genres?.length > 0 || media.year || media.duration || media.status || media.language || media.fileSize || (isReading && isAdmin)) ? (
+      {(media.genres?.length > 0 || media.year || media.duration || media.status || media.language || media.fileSize || (isReading && isAdmin) || currentVersion) ? (
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] mb-10">
         <Group header="Informations">
           {media.originalTitle && media.originalTitle !== media.title && <ListRow title="Titre original" detail={media.originalTitle} />}
@@ -400,18 +474,35 @@ export default function MediaDetailPage() {
           {media.duration ? <ListRow title="Durée" detail={formatDuration(media.duration)} /> : null}
           {media.status && <ListRow title="Statut" detail={statusLabel(media.status)} />}
           {media.language && <ListRow title="Langue" detail={media.language.toUpperCase()} />}
-          {media.fileSize && media.fileSize > 0 ? <ListRow title="Taille" detail={formatBytes(media.fileSize)} /> : null}
+          {!currentVersion && media.fileSize && media.fileSize > 0 ? <ListRow title="Taille" detail={formatBytes(media.fileSize)} /> : null}
           {/* The automatic MangaDex match can be wrong: the right work, chosen by hand */}
           {isReading && isAdmin && (
             <ListRow title="Pas le bon titre ?" subtitle="Choisir la bonne œuvre (titre, couverture, résumé)" onClick={() => setMatchOpen(true)} />
           )}
         </Group>
+        {/* A film with several files (the VF from one site, the VOSTFR from another…): one title, its versions here */}
+        {currentVersion && (
+          <Group header="Versions" footer={isAdmin ? 'Pour supprimer une version, touche-la longuement (clic droit sur ordinateur).' : undefined}>
+            {versions.map((v) => (
+              <ListRow
+                key={v.id}
+                title={v.label}
+                subtitle={versionLine(v)}
+                onClick={() => chooseVersion(v.id)}
+                press={versionMenu.bind(versionItems(v), v.label)}
+                aria-label={`${v.label}${v.id === currentVersion.id ? ', version choisie' : ''}`}
+                accessory={v.id === currentVersion.id ? <Check size={18} strokeWidth={2.5} className="shrink-0 text-accent" aria-hidden="true" /> : undefined}
+              />
+            ))}
+          </Group>
+        )}
       </div>
       ) : null}
 
       {/* More like this */}
       {similar.length > 0 && <MediaRow title="Titres similaires" items={similar} />}
       <DetailSheet result={dlSheet} onClose={() => setDlSheet(null)} />
+      {versionMenu.element}
       {isReading && isAdmin && <MangaMatchSheet open={matchOpen} onClose={() => setMatchOpen(false)} mediaId={media.id} />}
     </Page>
   )

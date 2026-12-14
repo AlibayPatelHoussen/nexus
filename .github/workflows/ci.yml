@@ -46,6 +46,8 @@ jobs:
   test-backend:
     name: Backend Tests
     runs-on: ubuntu-latest
+    # A test stuck (an ffmpeg fixture that never ends) fails the run instead of holding it for 6 h
+    timeout-minutes: 30
     needs: lint
 
     services:

@@ -8,6 +8,8 @@ import { FilesService, assertNotProtected } from './files'
 import { forgetIndex } from './keyframes'
 import { listJobs, stopJob } from './transcode'
 import { deleteDownload } from './downloads'
+import { handOverVersions } from './filmVersions'
+import { handOverEpisodes } from './episodeVersions'
 
 /*
  * « Supprimer de la bibliothèque » removes the title everywhere: its files on the disk
@@ -15,7 +17,8 @@ import { deleteDownload } from './downloads'
  * favourites and ratings go with it), the downloads that made it (stopped if running),
  * its follow (so new episodes are not downloaded again), the conversions being played
  * and the keyframe indexes. Deleting library files in the file manager also removes
- * what pointed to them (forgetPaths).
+ * what pointed to them (forgetPaths). A film with several versions goes with all of them; « Supprimer
+ * cette version » (`only`) deletes one file and the film stays with the others.
  */
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.flv', '.ts', '.wmv'])
@@ -32,12 +35,15 @@ function categoryFolders(): string[] {
 
 const isVideo = (n: string) => !n.startsWith('.') && VIDEO_EXTS.has(path.extname(n).toLowerCase())
 
-/** True when `dir` holds this video and no other one (not even in a sub-folder): a collection is never deleted whole. */
-async function onlyVideoOf(dir: string, video: string): Promise<boolean> {
+/**
+ * True when `dir` holds this video and no other one but those given (the versions of the same film
+ * deleted with it), not even in a sub-folder: a collection is never deleted whole.
+ */
+async function onlyVideoOf(dir: string, video: string, alongside: string[] = []): Promise<boolean> {
   const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => null)
   if (!entries) return false
   const videos = entries.filter((e) => e.isFile() && isVideo(e.name)).map((e) => e.name)
-  if (videos.length !== 1 || videos[0] !== video) return false
+  if (!videos.includes(video) || videos.some((v) => v !== video && !alongside.includes(v))) return false
   for (const sub of entries.filter((e) => e.isDirectory())) {
     const inner = await fs.readdir(path.join(dir, sub.name), { recursive: true }).catch(() => [] as string[])
     if (inner.some((n) => isVideo(path.basename(String(n))))) return false
@@ -45,8 +51,8 @@ async function onlyVideoOf(dir: string, video: string): Promise<boolean> {
   return true
 }
 
-/** The files / folders that hold a title, all inside the library. */
-export async function mediaPaths(row: { type: string; file_path: string }): Promise<string[]> {
+/** The files / folders that hold a title, all inside the library (`versions`: the other files of the film deleted with it). */
+export async function mediaPaths(row: { type: string; file_path: string }, versions: string[] = []): Promise<string[]> {
   const target = path.resolve(row.file_path)
   if (!['film', 'youtube'].includes(row.type)) return [target]       // series, animes, mangas: their folder
 
@@ -54,7 +60,8 @@ export async function mediaPaths(row: { type: string; file_path: string }): Prom
   const dir = path.dirname(target)
   const categories = categoryFolders()
   if (!categories.includes(dir) && !LANG_FOLDER.test(path.basename(dir)) && strictlyInside(libraryRoots(), dir)) {
-    if (await onlyVideoOf(dir, path.basename(target))) return [dir]
+    const alongside = versions.filter((v) => path.dirname(path.resolve(v)) === dir).map((v) => path.basename(v))
+    if (await onlyVideoOf(dir, path.basename(target), alongside)) return [dir]
   }
   // Else the file and what goes with it: same name (« Film.srt », « Film.fr.srt », « Film.info.json »,
   // « Film.jpg »…) and the hint left by the download (« .Film.mkv.nexus.json »)
@@ -90,12 +97,18 @@ export async function forgetPaths(paths: string[]): Promise<{ media: number; dow
     `SELECT id, source_id FROM downloads WHERE EXISTS (
        SELECT 1 FROM jsonb_array_elements_text(COALESCE(progress->'files', '[]'::jsonb)) f WHERE ${under('f')})`, [list])
   for (const d of dl.rows) await deleteDownload(d.id).catch(() => {})
+  // A film's version that stays becomes the title (with the users' progress) when the title's file goes
+  const gone = await query<{ id: string }>(`SELECT id FROM media_items WHERE ${under('file_path')}`, [list])
+  await handOverVersions(gone.rows.map((r) => r.id))
   // Follow of that title: else its next episodes would be downloaded again
   const sources = [...new Set(dl.rows.map((d) => d.source_id))]
   const fol = sources.length
     ? await query('DELETE FROM follows WHERE source_id = ANY($1::text[]) RETURNING id', [sources])
     : { rows: [] }
 
+  // Same for an episode: deleting its VF keeps « vu » on its VOSTFR
+  const goneEps = await query<{ id: string }>(`SELECT id FROM episodes WHERE ${under('file_path')}`, [list])
+  await handOverEpisodes(goneEps.rows.map((r) => r.id))
   await query(`DELETE FROM episodes WHERE ${under('file_path')}`, [list])
   await query(`DELETE FROM chapters WHERE ${under('folder_path')}`, [list])
   const media = await query(`DELETE FROM media_items WHERE ${under('file_path')} RETURNING id`, [list])
@@ -114,19 +127,25 @@ export interface DeleteResult {
  * (owned by root…) nothing else is touched and the error says so (code NEEDS_PASSWORD
  * with `paths`: the UI forces it with the sudo password, then asks again).
  */
-export async function deleteMediaEverywhere(id: string): Promise<DeleteResult> {
+export async function deleteMediaEverywhere(id: string, only = false): Promise<DeleteResult> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new NotFoundError('Titre')
-  const { rows } = await query<{ id: string; type: string; file_path: string }>(
-    'SELECT id, type, file_path FROM media_items WHERE id = $1', [id])
+  type Row = { id: string; type: string; file_path: string; version_of: string | null }
+  const { rows } = await query<Row>('SELECT id, type, file_path, version_of FROM media_items WHERE id = $1', [id])
   const row = rows[0]
   if (!row) throw new NotFoundError('Titre')
+  // A film: all its versions (one alone with `only`)
+  const group = only ? [row] : (await query<Row>(
+    'SELECT id, type, file_path, version_of FROM media_items WHERE id = $1 OR version_of = $1', [row.version_of ?? row.id])).rows
+  const files = group.map((r) => r.file_path)
 
-  const paths = await mediaPaths(row)
+  const all = (await Promise.all(group.map((r) => mediaPaths(r, files)))).flat()
+  // A folder and what it holds: the folder alone
+  const paths = [...new Set(all)].filter((p, _, list) => !list.some((q) => q !== p && inside(p, q)))
   for (const p of paths) checkPath(p)
 
   // Keyframe indexes are named after each file's size and date: read them before deleting
-  const eps = await query<{ file_path: string }>('SELECT file_path FROM episodes WHERE media_item_id = $1', [id])
-  await Promise.all([row.file_path, ...eps.rows.map((e) => e.file_path)].map((f) => forgetIndex(f)))
+  const eps = await query<{ file_path: string }>('SELECT file_path FROM episodes WHERE media_item_id = ANY($1::uuid[])', [group.map((r) => r.id)])
+  await Promise.all([...files, ...eps.rows.map((e) => e.file_path)].map((f) => forgetIndex(f)))
 
   const present: string[] = []
   for (const p of paths) if (await fs.lstat(p).then(() => true, () => false)) present.push(p)
@@ -137,10 +156,13 @@ export async function deleteMediaEverywhere(id: string): Promise<DeleteResult> {
     throw e
   }
 
-  // The row itself even if its path was elsewhere, plus everything under the deleted paths
-  const forgotten = await forgetPaths([...paths, row.file_path])
-  await query('DELETE FROM media_items WHERE id = $1', [id])
-  logger.info(`Library: « ${row.file_path} » deleted everywhere (${present.length} path(s), ` +
+  // The rows themselves even if their path was elsewhere, plus everything under the deleted paths
+  const ids = group.map((r) => r.id)
+  await handOverVersions(ids)
+  const forgotten = await forgetPaths([...paths, ...files])
+  await query('DELETE FROM media_items WHERE id = ANY($1::uuid[])', [ids])
+  logger.info(`Library: « ${row.file_path} »${group.length > 1 ? ` and its ${group.length - 1} other version(s)` : ''}` +
+    `${only ? ' (this version only)' : ''} deleted everywhere (${present.length} path(s), ` +
     `${forgotten.downloads} download(s), ${forgotten.follows} follow(s))`)
-  return { files: present, media: Math.max(1, forgotten.media), downloads: forgotten.downloads, follows: forgotten.follows }
+  return { files: present, media: Math.max(group.length, forgotten.media), downloads: forgotten.downloads, follows: forgotten.follows }
 }

@@ -37,6 +37,9 @@ interface Props {
   episodes?: { id: string; title: string; subtitle?: string; current?: boolean }[]
   onSelectEpisode?: (id: string) => void
   onNext?: () => void
+  /** A film with several files (VF from one site, VOSTFR from another…): « Version » in the language panel */
+  versions?: { id: string; label: string; subtitle?: string; current?: boolean }[]
+  onSelectVersion?: (id: string) => void
   /** Outside full screen the Diffuser / Image dans l’image / lock buttons sit in the page's top bar */
   toolbarSlot?: HTMLElement | null
   /** Touch, outside full screen: « Épisodes » / « Épisode suivant » go under the video */
@@ -94,6 +97,7 @@ const nativeAudio = (v: HTMLVideoElement | null) => (v as (HTMLVideoElement & { 
 
 export default function VideoPlayer({
   filePath, streamToken, onTimeUpdate, onEnded, initialTime, seekTo, title, artwork, episodes, onSelectEpisode, onNext, toolbarSlot, belowSlot,
+  versions, onSelectVersion,
 }: Props) {
   const videoRef     = useRef<HTMLVideoElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -162,6 +166,9 @@ export default function VideoPlayer({
   audioIdxRef.current = audioIdx
   const infoRef     = useRef<PlayInfo | null>(null)
   const multiAudio  = audios.length > 1
+  const multiVersion = (versions?.length ?? 0) > 1
+  // The panel's title: « Langue et sous-titres » as soon as there is a choice of sound (versions first)
+  const languagePanel = multiVersion || multiAudio ? 'Langue et sous-titres' : 'Sous-titres'
   const [pip,     setPip]     = useState(false)
   const [wireless, setWireless] = useState(false)
   const [devices, setDevices] = useState<CastDevice[] | null>(null)
@@ -439,7 +446,8 @@ export default function VideoPlayer({
   /** Subtitles shown with the sound played (a film in French and in its original sound: one choice per sound) */
   function subsFor(idx: number): string | null {
     const tracks = audiosRef.current
-    if (tracks.length < 2) return pickTrack(subsRef.current, readPref(filePath))
+    // One sound: French = forced subtitles only, another language (a VOSTFR) = the French subtitles
+    if (tracks.length < 2) return pickTrack(subsRef.current, readPref(filePath), tracks[0]?.lang ?? null)
     const heard = tracks[idx]
     return pickTrack(subsRef.current, readPref(filePath, variantOf(heard)), heard?.lang ?? null)
   }
@@ -940,11 +948,15 @@ export default function VideoPlayer({
   }
   const actions = (glass: 'media' | 'bar') => (
     <div className={`flex items-center rounded-pill p-0.5 shrink-0 ${glass === 'media' ? 'glass-media' : 'glass-clear text-white'}`}>
-      {(subs.length > 0 || multiAudio) && (
+      {(subs.length > 0 || multiAudio || multiVersion) && (
         <button type="button" className={`${glass === 'media' ? iconBtn : iconBtnBar} ${subId ? 'bg-white/20' : ''}`} onClick={() => setPanel('subs')}
           aria-haspopup="dialog"
-          aria-label={`${multiAudio ? `Langue : ${audios[audioIdx]?.label ?? ''}, sous-titres` : 'Sous-titres'} : ${subs.find((t) => t.id === subId)?.label ?? 'désactivés'}`}
-          title={multiAudio ? 'Langue et sous-titres' : 'Sous-titres (C)'}>
+          aria-label={[
+            multiVersion && `Version : ${versions?.find((v) => v.current)?.label ?? ''}`,
+            multiAudio && `Langue : ${audios[audioIdx]?.label ?? ''}`,
+            `Sous-titres : ${subs.find((t) => t.id === subId)?.label ?? 'désactivés'}`,
+          ].filter(Boolean).join(', ')}
+          title={multiVersion || multiAudio ? languagePanel : 'Sous-titres (C)'}>
           <Captions size={glass === 'media' ? 20 : 19} strokeWidth={1.75} />
         </button>
       )}
@@ -1207,7 +1219,16 @@ export default function VideoPlayer({
         </div>
       </PlayerPanel>
 
-      <PlayerPanel open={panel === 'subs'} title={multiAudio ? 'Langue et sous-titres' : 'Sous-titres'} onClose={() => setPanel(null)}>
+      <PlayerPanel open={panel === 'subs'} title={languagePanel} onClose={() => setPanel(null)}>
+        {multiVersion && (
+          <PanelSection title="Version">
+            {versions!.map((v) => (
+              <PanelRow key={v.id} title={v.label} selected={v.current} subtitle={v.subtitle}
+                icon={v.current ? <Check size={20} strokeWidth={2.25} aria-hidden="true" /> : <span aria-hidden="true" />}
+                onClick={() => { setPanel(null); if (!v.current) onSelectVersion?.(v.id) }} />
+            ))}
+          </PanelSection>
+        )}
         {multiAudio && (
           <PanelSection title="Langue">
             {audios.map((t) => (
@@ -1219,7 +1240,7 @@ export default function VideoPlayer({
           </PanelSection>
         )}
         {subs.length > 0 && (
-          <PanelSection title={multiAudio ? 'Sous-titres' : undefined}>
+          <PanelSection title={multiAudio || multiVersion ? 'Sous-titres' : undefined}>
             {[{ id: null, label: 'Désactivés' } as const, ...subs].map((t) => (
               <PanelRow key={t.id ?? 'off'} title={t.label} selected={t.id === subId}
                 icon={t.id === subId ? <Check size={20} strokeWidth={2.25} aria-hidden="true" /> : <span aria-hidden="true" />}

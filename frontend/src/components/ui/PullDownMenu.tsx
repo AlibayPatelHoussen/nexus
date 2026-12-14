@@ -9,6 +9,8 @@ import { cn } from '@/utils'
 export interface PullDownOption<T extends string | number> {
   value: T
   label: string
+  /** Grey line under the label (« 2 h 32 min · 4,2 Go ») */
+  detail?: string
 }
 
 interface PullDownMenuProps<T extends string | number> {
@@ -116,7 +118,12 @@ export default function PullDownMenu<T extends string | number>({ value, options
                   <span className="w-4 flex justify-center shrink-0" aria-hidden="true">
                     {o.value === value && <Check size={phone ? 16 : 13} strokeWidth={2.5} />}
                   </span>
-                  <span className="flex-1 truncate">{o.label}</span>
+                  {o.detail ? (
+                    <span className="flex-1 min-w-0">
+                      <span className="block truncate">{o.label}</span>
+                      <span className={cn('block truncate tabular', phone ? 'text-[13px]' : 'text-caption', !phone && active === i ? 'text-white/80' : 'text-label2')}>{o.detail}</span>
+                    </span>
+                  ) : <span className="flex-1 truncate">{o.label}</span>}
                 </button>
               ))}
             </motion.div>

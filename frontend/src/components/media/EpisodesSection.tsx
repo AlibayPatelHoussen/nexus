@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Check, CheckCheck, ChevronsUpDown, Circle, ListChecks, Play, Tv } from 'lucide-react'
+import { Check, CheckCheck, ChevronsUpDown, Circle, Languages, ListChecks, Play, Tv } from 'lucide-react'
 import type { Episode } from '@/types'
 import type { EpisodeProgress } from '@/services/mediaService'
 import Button from '@/components/ui/Button'
@@ -19,7 +19,8 @@ interface Props {
   onSeasonChange:  (season: number) => void
   progress:        Map<string, EpisodeProgress>
   nextEpisodeId?:  string
-  onPlay:          (episodeId: string) => void
+  /** An episode in VF and in VOSTFR: `versionId` plays that one (« Lire en VOSTFR ») */
+  onPlay:          (episodeId: string, versionId?: string) => void
   /** « Marquer comme vu / non vu » */
   onMark:          (episodeIds: string[], watched: boolean) => Promise<void>
 }
@@ -85,6 +86,7 @@ export default function EpisodesSection({ episodes, seasons, activeSeason, onSea
     const where = seasons.length > 1 ? `S${ep.season ?? 1}, É${ep.episodeNumber}` : `l’épisode ${ep.episodeNumber}`
     return [
       { label: resume ? 'Reprendre' : 'Lire', icon: <Play />, onSelect: () => onPlay(ep.id) },
+      ...(ep.versions ?? []).map((v) => ({ label: `Lire en ${v.label}`, icon: <Languages />, onSelect: () => onPlay(ep.id, v.id) })),
       done
         ? { label: 'Marquer comme non vu', icon: <Circle />, onSelect: () => void mark([ep.id], false) }
         : { label: 'Marquer comme vu', icon: <Check />, onSelect: () => void mark([ep.id], true) },
@@ -223,6 +225,8 @@ export default function EpisodesSection({ episodes, seasons, activeSeason, onSea
                     <span className="relative block text-caption text-label2 mt-1 tabular">
                       {[ep.duration ? formatDuration(ep.duration) : null,
                         ep.airDate ? new Date(ep.airDate).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : null,
+                        // In VF and in VOSTFR (its versions)
+                        ep.versions?.map((v) => v.label).join(', '),
                       ].filter(Boolean).join(' · ')}
                     </span>
                   </span>

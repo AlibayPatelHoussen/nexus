@@ -1,0 +1,46 @@
+import { distinctLabels, languagesInName, languagesOf, qualityInName, qualityOf } from '../../src/services/filmVersions'
+import type { ProbeResult } from '../../src/services/transcode'
+
+const probe = (...langs: (string | undefined)[]): ProbeResult => ({
+  format: {},
+  streams: [{ index: 0, codec_type: 'video', width: 1920, height: 800 },
+    ...langs.map((language, i) => ({ index: i + 1, codec_type: 'audio', tags: language ? { language } : undefined }))],
+})
+
+describe('film versions: what each file is', () => {
+  it('quality from the picture (width first: 1920×800 is 1080p), else from the name', () => {
+    expect(qualityOf(3840, 1600)).toBe('4K')
+    expect(qualityOf(1920, 800)).toBe('1080p')
+    expect(qualityOf(1280, 534)).toBe('720p')
+    expect(qualityOf(720, 576)).toBe('576p')
+    expect(qualityOf(null, null)).toBeNull()
+    expect(qualityInName('Film.2010.MULTi.2160p.WEB.mkv')).toBe('4K')
+    expect(qualityInName('Film.2010.1080p.mkv')).toBe('1080p')
+    expect(qualityInName('Film 2010.mkv')).toBeNull()
+  })
+
+  it('languages from the sound tracks: French + another = MULTi, French = VF, other + French subtitles = VOSTFR', () => {
+    expect(languagesOf(probe('fre', 'eng'), false, null, 'x.mkv')).toBe('MULTi')
+    expect(languagesOf(probe('fra'), false, null, 'x.VOSTFR.mkv')).toBe('VF')
+    expect(languagesOf(probe('eng'), true, null, 'x.mkv')).toBe('VOSTFR')
+    expect(languagesOf(probe('jpn'), false, null, 'x.mkv')).toBe('VO')
+  })
+
+  it('no language in the file: the download’s hint, else the name and its folder', () => {
+    expect(languagesOf(probe(undefined), false, 'VOSTFR', 'x.mkv')).toBe('VOSTFR')
+    expect(languagesOf(probe(undefined, undefined), false, 'VF', 'x.mkv')).toBe('MULTi')
+    expect(languagesOf(probe('und'), false, null, 'VOSTFR/Film_2010.mp4')).toBe('VOSTFR')
+    expect(languagesOf(null, false, null, 'Film.2010.TRUEFRENCH.1080p.mkv')).toBe('VF')
+    expect(languagesOf(null, false, null, 'Film.2010.MULTi.VFF.1080p.mkv')).toBe('MULTi')
+    expect(languagesOf(null, false, null, 'Film (2010).mkv')).toBeNull()
+    expect(languagesInName('Film (2010) - VOSTFR.mkv')).toBe('VOSTFR')
+    // (a word inside a title is not a language)
+    expect(languagesInName('Vostok.Multiplex.mkv')).toBeNull()
+  })
+
+  it('labels told apart, and never empty', () => {
+    const v = [{ label: 'VF · 1080p' }, { label: 'VF · 1080p' }, { label: '' }, { label: 'VOSTFR' }]
+    distinctLabels(v)
+    expect(v.map((x) => x.label)).toEqual(['VF · 1080p (1)', 'VF · 1080p (2)', 'Version 3', 'VOSTFR'])
+  })
+})

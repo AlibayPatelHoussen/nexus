@@ -104,6 +104,9 @@ CREATE TABLE IF NOT EXISTS media_items (
   duration        INTEGER, -- seconds
   mime_type       VARCHAR(100),
   channel         VARCHAR(300),   -- YouTube videos
+  -- Films: another file of the same film (same TMDB id: VF from one site, VOSTFR from another…) points to
+  -- the title shown (one card, « Version » to choose); NULL: the title itself (services/filmVersions.ts)
+  version_of      UUID REFERENCES media_items(id) ON DELETE SET NULL,
 
   -- Timestamps
   created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -116,6 +119,7 @@ CREATE INDEX IF NOT EXISTS idx_media_tmdb     ON media_items(tmdb_id);
 CREATE INDEX IF NOT EXISTS idx_media_imdb     ON media_items(imdb_id);
 CREATE INDEX IF NOT EXISTS idx_media_anilist  ON media_items(anilist_id);
 CREATE INDEX IF NOT EXISTS idx_media_title    ON media_items USING gin(title gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_media_version_of ON media_items(version_of) WHERE version_of IS NOT NULL;
 
 -- ─── EPISODES (séries & animes) ──────────────────────
 CREATE TABLE IF NOT EXISTS episodes (
@@ -130,10 +134,14 @@ CREATE TABLE IF NOT EXISTS episodes (
   duration        INTEGER,
   thumbnail_path  VARCHAR(500),
   air_date        DATE,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  -- The VF and the VOSTFR of an episode (same season, same number) are one episode: the other file
+  -- points to the one shown (services/episodeVersions.ts); NULL: the episode itself
+  version_of      UUID REFERENCES episodes(id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_episodes_media ON episodes(media_item_id);
+CREATE INDEX IF NOT EXISTS idx_episodes_version_of ON episodes(version_of) WHERE version_of IS NOT NULL;
 DO $$ BEGIN
   ALTER TABLE episodes ADD CONSTRAINT episodes_file_path_key UNIQUE (file_path);
 EXCEPTION WHEN duplicate_object OR duplicate_table THEN NULL; END $$;

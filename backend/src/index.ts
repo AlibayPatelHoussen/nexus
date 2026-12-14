@@ -40,6 +40,9 @@ import usersRoutes    from './routes/users'
 import transfersRoutes from './routes/transfers'
 import renameRoutes from './routes/rename'
 import { startTransfersWorker } from './services/transfers'
+import { groupFilmVersions } from './services/filmVersions'
+import { groupEpisodeVersions } from './services/episodeVersions'
+import { withTransaction } from './config/database'
 import { iptvPublicUrl, startIptvWorker } from './services/iptv'
 import { registerSocketHandlers } from './socket'
 
@@ -214,6 +217,12 @@ if (require.main === module) {
     startKeyframeIndexer()
     startJarvisNotifier()
     startTransfersWorker()
+    // Films downloaded twice (VF here, VOSTFR there) before versions existed: one title each
+    groupFilmVersions().catch((err: Error) => logger.error(`Film versions: ${err.message}`))
+    // Same for the episodes of a series downloaded in VF and in VOSTFR
+    withTransaction((c) => groupEpisodeVersions(null, c))
+      .then((n) => { if (n) logger.info(`Episode versions: ${n} episode(s) grouped`) })
+      .catch((err: Error) => logger.error(`Episode versions: ${err.message}`))
   })
 }
 
