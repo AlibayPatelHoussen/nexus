@@ -33,6 +33,8 @@ export interface ProbeStream {
   width?:      number
   height?:     number
   channels?:   number
+  tags?:       { language?: string; title?: string }
+  disposition?: { default?: number }
 }
 export interface ProbeResult {
   format:   { format_name?: string; duration?: string }
@@ -67,7 +69,7 @@ export async function probe(filePath: string): Promise<ProbeResult> {
 
   const { stdout } = await execFileAsync(FFPROBE, [
     '-v', 'error',
-    '-show_entries', 'format=format_name,duration:stream=index,codec_type,codec_name,pix_fmt,width,height,channels',
+    '-show_entries', 'format=format_name,duration:stream=index,codec_type,codec_name,pix_fmt,width,height,channels:stream_tags=language,title:stream_disposition=default',
     '-of', 'json',
     filePath,
   ], { timeout: 20_000, maxBuffer: 4 * 1024 * 1024 })
@@ -107,9 +109,11 @@ const BROWSER_PIX_FMTS = ['yuv420p', 'yuvj420p']
  * - remux     : H.264 video in another container or with another audio codec → copy video, convert audio to AAC
  * - transcode : anything else (HEVC, MPEG-4, 10-bit…) → re-encode with libx264
  */
-export function decide(p: ProbeResult, caps: ClientCaps = {}): PlayDecision {
+export function decide(p: ProbeResult, caps: ClientCaps = {}, audio = 0): PlayDecision {
   const v = p.streams.find((s) => s.codec_type === 'video')
-  const a = p.streams.find((s) => s.codec_type === 'audio')
+  // The audio track played (a film with its French and original sound: the one chosen)
+  const audios = p.streams.filter((s) => s.codec_type === 'audio')
+  const a = audios[audio] ?? audios[0]
   const fmt = p.format.format_name ?? ''
   const dur = p.format.duration ? Number(p.format.duration) : NaN
   const audioCopy = !!a && (a.codec_name === 'aac' || a.codec_name === 'mp3') && (a.channels ?? 2) <= 2
@@ -136,7 +140,7 @@ export function decide(p: ProbeResult, caps: ClientCaps = {}): PlayDecision {
  * timestamps start at `start`, so they fit the full-length playlist the player has.
  */
 export function ffmpegArgs(
-  input: string, mode: Exclude<PlayMode, 'direct'>, start: number, outDir: string, firstSegment?: number, audioCopy = false,
+  input: string, mode: Exclude<PlayMode, 'direct'>, start: number, outDir: string, firstSegment?: number, audioCopy = false, audio = 0,
 ): string[] {
   const video = mode === 'remux'
     ? ['-c:v', 'copy']
@@ -153,7 +157,7 @@ export function ffmpegArgs(
     '-hide_banner', '-loglevel', 'error', '-nostdin',
     ...(start > 0 ? ['-ss', start.toFixed(3)] : []),
     '-i', input,
-    '-map', '0:v:0', '-map', '0:a:0?',
+    '-map', '0:v:0', '-map', `0:a:${audio}?`,
     ...video,
     ...(audioCopy ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
     ...(firstSegment != null ? ['-output_ts_offset', start.toFixed(3), '-start_number', String(firstSegment)] : []),
@@ -179,7 +183,7 @@ const TS_OFFSET = '10'
  * Timestamps are the source's (-copyts) shifted by TS_OFFSET, the same in every run.
  */
 export function remuxSegmentArgs(
-  input: string, cuts: number[], k: number, landing: number, outDir: string, listFile: string, audioCopy = false,
+  input: string, cuts: number[], k: number, landing: number, outDir: string, listFile: string, audioCopy = false, audio = 0,
 ): { args: string[]; junk: number | null } {
   const hasJunk = k > 0 && landing < cuts[k] - 0.05
   const times = [...(hasJunk ? [cuts[k]] : []), ...cuts.slice(k + 1, -1)]
@@ -190,7 +194,7 @@ export function remuxSegmentArgs(
       // Just after the keyframe: the seek goes back to the keyframe at or before it
       ...(k > 0 ? ['-ss', (cuts[k] + 0.001).toFixed(4)] : []),
       '-copyts', '-i', input,
-      '-map', '0:v:0', '-map', '0:a:0?',
+      '-map', '0:v:0', '-map', `0:a:${audio}?`,
       '-c:v', 'copy',
       ...(audioCopy ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '192k', '-ac', '2']),
       '-output_ts_offset', TS_OFFSET,
@@ -235,6 +239,8 @@ export interface TranscodeJob {
   total:      number | null
   /** The audio is copied as it is (AAC / MP3 stereo) */
   audioCopy:  boolean
+  /** Audio track kept (index among the file's audio tracks: the language chosen) */
+  audio:      number
   /**
    * Remux on demand: segment boundaries from the file's keyframe index (null while the
    * index is being built). Segments are copied when asked, like the re-encode on demand.
@@ -286,7 +292,7 @@ export function stopJob(id: string, reason = 'stopped'): void {
 }
 
 export async function startJob(
-  userId: string, filePath: string, mode: Exclude<PlayMode, 'direct'>, start: number, total: number | null = null, audioCopy = false,
+  userId: string, filePath: string, mode: Exclude<PlayMode, 'direct'>, start: number, total: number | null = null, audioCopy = false, audio = 0,
 ): Promise<TranscodeJob> {
   // One playback per user and file at a time, and a global cap for the CPU
   for (const j of jobs.values()) if (j.userId === userId && j.filePath === filePath) stopJob(j.id, 'replaced')
@@ -303,7 +309,7 @@ export async function startJob(
   const known = !!total && total > 0
   const vod = known && (mode === 'transcode' || mode === 'remux')
   const job: TranscodeJob = {
-    id, userId, filePath, mode, start: vod || mode === 'remux' ? 0 : start, vod, total, audioCopy,
+    id, userId, filePath, mode, start: vod || mode === 'remux' ? 0 : start, vod, total, audioCopy, audio,
     cuts: null, complete: new Map(), runDir: null, listFile: null, junk: null, gen: 0, wanted: null, wantedAt: 0, indexing: null, segStart: 0, restartedAt: 0, dir,
     proc: null, done: false, failed: null, lastAccess: Date.now(), createdAt: Date.now(),
   }
@@ -327,7 +333,7 @@ export async function startJob(
   } else {
     launch(job, vod ? Math.floor(start / SEGMENT_SECONDS) : 0)
   }
-  logger.info(`Transcode ${id}: ${mode}${vod ? ' (on demand)' : ''}${audioCopy ? ', audio copied' : ''} from ${start}s — ${filePath}`)
+  logger.info(`Transcode ${id}: ${mode}${vod ? ' (on demand)' : ''}${audioCopy ? ', audio copied' : ''}${audio ? `, audio track ${audio + 1}` : ''} from ${start}s — ${filePath}`)
   return job
 }
 
@@ -340,7 +346,7 @@ function launch(job: TranscodeJob, segment: number) {
   job.failed = null
   if (job.vod && job.cuts) { void launchRemux(job, segment); return }
   const from = job.vod ? segment * SEGMENT_SECONDS : job.start
-  spawnJob(job, ffmpegArgs(job.filePath, job.mode, from, job.dir, job.vod ? segment : undefined, job.audioCopy))
+  spawnJob(job, ffmpegArgs(job.filePath, job.mode, from, job.dir, job.vod ? segment : undefined, job.audioCopy, job.audio))
 }
 
 /** Remux on demand: a copy run from segment `k` (finished segments of earlier runs are kept). */
@@ -355,7 +361,7 @@ async function launchRemux(job: TranscodeJob, k: number) {
   await fs.promises.mkdir(runDir, { recursive: true })
   if (gen !== job.gen || !jobs.has(job.id)) return
   const listFile = path.join(runDir, 'segments.csv')
-  const { args, junk } = remuxSegmentArgs(job.filePath, cuts, k, landing, runDir, listFile, job.audioCopy)
+  const { args, junk } = remuxSegmentArgs(job.filePath, cuts, k, landing, runDir, listFile, job.audioCopy, job.audio)
   job.runDir = runDir
   job.listFile = listFile
   job.junk = junk

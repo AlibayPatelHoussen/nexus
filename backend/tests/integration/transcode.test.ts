@@ -20,6 +20,7 @@ const files = {
   transcode: path.join(DIR, 'hevc.mkv'),       // hevc + aac
   irregular: path.join(DIR, 'irregular.mkv'),  // h264 + aac, 60 s, keyframes at irregular times
   long:      path.join(DIR, 'long.avi'),       // mpeg4 + mp3, 10 min (conversion keeps running)
+  multi:     path.join(DIR, 'multi.mp4'),      // h264 + French aac stereo (default) + English aac mono
 }
 const auth = { Authorization: `Bearer ${makeToken('user')}` }
 const stream = () => makeToken('user', 'stream')
@@ -41,6 +42,14 @@ beforeAll(() => {
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '1000', '-sc_threshold', '0', '-force_key_frames', kf,
       '-c:a', 'aac', '-ac', '2', files.irregular])
   }
+  if (!fs.existsSync(files.multi)) {
+    // (every input before « -t »: after the third one it would only limit that input, and the film never ends)
+    ffmpeg(['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440',
+      '-f', 'lavfi', '-i', 'sine=frequency=880', '-t', '20',
+      '-map', '0:v', '-map', '1:a', '-map', '2:a', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '48',
+      '-c:a', 'aac', '-ac:a:0', '2', '-ac:a:1', '1', '-metadata:s:a:0', 'language=fre', '-metadata:s:a:1', 'language=eng',
+      '-disposition:a:0', 'default', '-disposition:a:1', '0', files.multi])
+  }
   if (!fs.existsSync(files.long)) {
     ffmpeg(['-f', 'lavfi', '-i', 'testsrc=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '600', '-c:v', 'mpeg4', '-q:v', '10', '-c:a', 'libmp3lame', files.long])
   }
@@ -54,6 +63,17 @@ d('play-info', () => {
     expect(res.status).toBe(200)
     expect(res.body.data.mode).toBe(mode)
     expect(res.body.data.duration).toBeGreaterThan(19)
+  })
+
+  it('lists the sound tracks of a film kept with its French and original sound', async () => {
+    const res = await request(app).get(`/api/files/play-info?${q(files.multi)}`).set(auth)
+    expect(res.body.data.mode).toBe('direct')
+    expect(res.body.data.audioTracks).toEqual([
+      { index: 0, label: 'Français', lang: 'fr', default: true, channels: 2 },
+      { index: 1, label: 'Anglais', lang: 'en', default: false, channels: 1 },
+    ])
+    const one = await request(app).get(`/api/files/play-info?${q(files.direct)}`).set(auth)
+    expect(one.body.data.audioTracks).toHaveLength(1)
   })
 
   it('refuses files outside the media library for regular users', async () => {
@@ -100,6 +120,34 @@ d('HLS conversion', () => {
     expect(job.mode).toBe('remux')
     expect(listJobs().find((j) => j.id === job.id)?.audioCopy).toBe(true)
     expect(probeSegment(segment)).toEqual({ video: 'h264', audio: 'aac' })
+  }, 60_000)
+
+  it('the sound track chosen (« Langue ») is the one converted', async () => {
+    const channels = (buf: Buffer) => {
+      const f = path.join(DIR, `probe-${Date.now()}.ts`)
+      fs.writeFileSync(f, buf)
+      const out = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=channels', '-of', 'json', f]).toString())
+      fs.unlinkSync(f)
+      return out.streams.map((s: { channels: number }) => s.channels)
+    }
+    const res = await request(app).post(`/api/files/transcode?${q(files.multi)}&audio=1`).set(auth)
+    expect(res.status).toBe(201)
+    expect(res.body.data).toMatchObject({ mode: 'remux', audio: 1 })
+    expect(listJobs().find((j) => j.id === res.body.data.id)?.audio).toBe(1)
+    const { job, segment } = await startAndFetch(files.multi)          // no audio asked: the first track
+    expect(listJobs().find((j) => j.id === job.id)?.audio).toBe(0)
+    expect(channels(segment)).toEqual([2])
+    const pl = await request(app).post(`/api/files/transcode?${q(files.multi)}&audio=1`).set(auth)
+    const token = stream()
+    const list = await request(app).get(`${pl.body.data.playlist}?token=${token}`)
+    const seg = list.text.split('\n').find((l) => l.startsWith('seg'))!
+    const ts = await request(app).get(pl.body.data.playlist.replace('index.m3u8', '') + seg).buffer(true).parse((r, cb) => {
+      const chunks: Buffer[] = []
+      r.on('data', (c: Buffer) => chunks.push(c)); r.on('end', () => cb(null, Buffer.concat(chunks)))
+    })
+    expect(channels(ts.body as Buffer)).toEqual([1])                   // the English (mono) track
+    expect((await request(app).post(`/api/files/transcode?${q(files.multi)}&audio=7`).set(auth)).body.data.audio).toBe(0)
+    expect((await request(app).post(`/api/files/transcode?${q(files.multi)}&audio=x`).set(auth)).status).toBe(422)
   }, 60_000)
 
   it('transcode: HEVC is re-encoded to h264 + aac', async () => {

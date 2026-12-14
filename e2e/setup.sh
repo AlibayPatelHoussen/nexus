@@ -90,6 +90,13 @@ for n in 1 2 3; do
   printf '{"title": "Vidéo de démo %s", "channel": "Chaîne Démo", "duration": %s, "upload_date": "2024050%s"}' "$n" "$((n * 75))" "$n" > "$YT/Vidéo de démo $n [demovideo0$n].info.json"
 done
 cp "$MEDIA/films/Tu.ne.tueras.point.2016.MULTi.1080p.mp4" "$MEDIA/youtube/Vieille_video.mp4"
+# The MULTi film really has its French sound (default) and its original sound, French subtitles beside it:
+# « Langue » in the player (the copies above keep one sound track)
+ffmpeg -loglevel error -y -f lavfi -i "testsrc=size=320x180:rate=24" -f lavfi -i "sine=frequency=440" -f lavfi -i "sine=frequency=880" \
+  -map 0:v -map 1:a -map 2:a -t 6 -c:v libx264 -pix_fmt yuv420p -g 48 -c:a aac -ac 2 \
+  -metadata:s:a:0 language=fre -metadata:s:a:1 language=eng -disposition:a:0 default -disposition:a:1 0 \
+  -movflags +faststart "$MEDIA/films/Tu.ne.tueras.point.2016.MULTi.1080p.mp4"
+printf '1\n00:00:00,500 --> 00:00:05,500\nJe ne toucherai pas une arme\n' > "$MEDIA/films/Tu.ne.tueras.point.2016.MULTi.1080p.fr.srt"
 S="$MEDIA/series/Georgie and Mandys First Marriage S02E12-22 FINAL"
 for e in 12 13 14; do vid "$S/Georgie.and.Mandys.First.Marriage.S02E$e.1080p.WEB.H264.mp4" 4; done
 vid "$MEDIA/series/Breaking Bad/Saison 1/Episode 1.mp4" 4

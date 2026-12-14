@@ -7,7 +7,7 @@ import { logger } from '../utils/logger'
 import { AppError, ConflictError } from '../utils/errors'
 import { canSudo, isPermissionError, owner, sudoRun } from '../utils/sudo'
 import { MediaScanner, hintFor } from './scanner'
-import { listJobs } from './transcode'
+import { listJobs, probe } from './transcode'
 import { onDownloadFinished } from './downloads'
 
 /**
@@ -142,6 +142,20 @@ async function sidecars(video: string): Promise<{ file: string; rest: string }[]
 
 const naming = (r: ItemRow): Naming => ({ title: r.title, year: r.year, tmdbId: r.tmdb_id })
 
+/**
+ * A film with its French and its original sound in one file (movix joins the language asked to
+ * the file there): no « - VF » / « - VOSTFR » in its name, whatever folder it was in.
+ */
+async function bothLanguages(video: string): Promise<boolean> {
+  try {
+    const langs = new Set((await probe(video)).streams
+      .filter((s) => s.codec_type === 'audio')
+      .map((s) => (s.tags?.language ?? '').toLowerCase())
+      .filter((l) => l && l !== 'und'))
+    return langs.size > 1 && [...langs].some((l) => ['fre', 'fra', 'fr'].includes(l))
+  } catch { return false }
+}
+
 async function planFilm(r: ItemRow): Promise<TitlePlan | null> {
   const root = roots().film
   const video = r.file_path
@@ -149,7 +163,7 @@ async function planFilm(r: ItemRow): Promise<TitlePlan | null> {
   const plan: TitlePlan = { mediaId: r.id, type: 'film', title: r.title, tmdbId: r.tmdb_id, from: video, to: video, moves: [], episodes: [], skipped: [] }
   const inLang = path.dirname(dir) === root && LANG_FOLDER.test(path.basename(dir))
   const own = dir !== root && !inLang
-  const version = inLang ? path.basename(dir).toUpperCase() : null
+  const version = inLang && !(await bothLanguages(video)) ? path.basename(dir).toUpperCase() : null
   const targetDir = path.join(root, titleFolder(naming(r)))
   const base = `${baseName(naming(r))}${version ? ` - ${version}` : ''}`
   if (path.join(targetDir, `${base}${path.extname(video).toLowerCase()}`) === video) return null

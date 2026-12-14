@@ -1627,6 +1627,45 @@ test('conversion: play-info picks direct / remux / transcode', async () => {
   eq(hevc.mode, 'transcode', 'hevc'); assert(hevc.duration > 89, `duration ${hevc.duration}`)
 })
 
+test('UI: « Langue » — a film in French and in its original sound: the sound chosen, subtitles following it, kept', async () => {
+  const file = sql(`SELECT file_path FROM media_items WHERE file_path ILIKE '%tueras%'`)
+  const id = sql(`SELECT id FROM media_items WHERE file_path ILIKE '%tueras%'`)
+  const info = await api(`/api/files/play-info?path=${encodeURIComponent(file)}`, { token: admin.accessToken })
+  eq(info.json.data.audioTracks.map((t) => `${t.label}:${t.lang}:${t.default}`), ['Français:fr:true', 'Anglais:en:false'], 'sound tracks')
+  const page = await newPage(admin)
+  const posts = []
+  page.on('request', (r) => { if (r.url().includes('/api/files/transcode?') && r.method() === 'POST') posts.push(r.url()) })
+  const tracks = () => page.evaluate(() => Array.from(document.querySelector('video')?.textTracks ?? []).map((t) => `${t.label}:${t.mode}`).join(' '))
+  await page.goto(`${B}/player/${id}`, { waitUntil: 'domcontentloaded' })
+  // In French: the file as it is, no subtitles
+  await page.waitForFunction(() => (document.querySelector('video')?.textTracks.length ?? 0) === 1, null, { timeout: 15000 })
+  await page.waitForFunction(() => document.querySelector('video')?.src.includes('/api/files/stream'), null, { timeout: 15000 })
+  await sleep(500)
+  assert(!/showing/.test(await tracks()), `subtitles with the French sound: ${await tracks()}`)
+  await page.tap('button[aria-label^="Langue"]')
+  await page.waitForSelector('[role="dialog"][aria-label="Langue et sous-titres"]')
+  await sleep(400)
+  await page.screenshot({ path: `${SHOTS}/player-language-menu.png` })
+  // Chromium has no audioTracks: the film converted with the English sound, French subtitles on
+  await page.tap('[role="dialog"] section[aria-label="Langue"] button:has-text("Anglais")')
+  await page.waitForFunction(() => Array.from(document.querySelector('video').textTracks).some((t) => t.label === 'Français' && t.mode === 'showing'), null, { timeout: 10000 })
+    .catch(async () => { throw new Error(`French subtitles not on with the English sound: ${await tracks()}`) })
+  for (let i = 0; i < 50 && !posts.length; i++) await sleep(200)
+  assert(posts.length === 1 && new URL(posts[0]).searchParams.get('audio') === '1', `conversion with the English sound: ${posts}`)
+  await page.waitForFunction(() => document.querySelector('video')?.src.startsWith('blob:') || document.querySelector('video')?.src.includes('/transcode/'), null, { timeout: 30000 })
+  // Opened again: still in English, subtitles on
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  for (let i = 0; i < 75 && posts.length < 2; i++) await sleep(200)
+  assert(posts.length === 2 && new URL(posts[1]).searchParams.get('audio') === '1', `sound kept: ${posts}`)
+  await page.waitForFunction(() => Array.from(document.querySelector('video')?.textTracks ?? []).some((t) => t.label === 'Français' && t.mode === 'showing'), null, { timeout: 10000 })
+  // Back to French: the file as it is again, subtitles off
+  await page.tap('button[aria-label^="Langue"]')
+  await page.tap('[role="dialog"] section[aria-label="Langue"] button:has-text("Français")')
+  await page.waitForFunction(() => document.querySelector('video')?.src.includes('/api/files/stream'), null, { timeout: 15000 })
+  await page.waitForFunction(() => Array.from(document.querySelector('video').textTracks).every((t) => t.mode !== 'showing'), null, { timeout: 5000 })
+  await page.context().close()
+})
+
 test('conversion: HEVC film shows a spinner + "Préparation de la vidéo…", then plays', async () => {
   const id = sql(`SELECT id FROM media_items WHERE file_path LIKE '%Hevc Test%'`)
   sql(`DELETE FROM watch_history WHERE media_item_id='${id}'`)

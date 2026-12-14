@@ -255,9 +255,10 @@ def probe_duration(url, headers_arg=None):
         return None
 
 
-def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_input=(), more_inputs=(), output_args=()):
+def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_input=(), more_inputs=(), output_args=(), fmt="mp4"):
     """ffmpeg -i <m3u8> -c copy <output>, with progress lines. True when the file is written.
-    more_inputs: other streams read with the same headers (an audio track apart), taken by output_args (-map…)."""
+    more_inputs: other streams read with the same headers (an audio track apart), taken by output_args (-map…).
+    fmt: the container written (« matroska » for a film kept in its .mkv)."""
     duration = probe_duration(input_url, headers_arg)
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y"]
 
@@ -269,7 +270,7 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
     cmd += source(input_url) + list(extra_before_input) + ["-i", input_url]
     for url in more_inputs:
         cmd += source(url) + ["-i", url]
-    cmd += list(output_args) + ["-c", "copy", "-progress", "pipe:1", "-f", "mp4", str(output)]
+    cmd += list(output_args) + ["-c", "copy", "-progress", "pipe:1", "-f", fmt, str(output)]
     t0 = time.monotonic()
     throttle = Throttle()
     out_time = 0.0

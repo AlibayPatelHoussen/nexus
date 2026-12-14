@@ -4,6 +4,14 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — One film for both languages: « Langue » in the player
+- Asking for a film in VF when its VOSTFR is there (or the other way round) no longer makes a second film in the library: the language asked joins the file there, like a « MULTi » release — the French sound, the original sound and the French subtitles in one film, its progress and favourites kept
+- When the file there came from movix's own source (Vodix: the VOSTFR it gives since last week, or the VF of movix's own player), only the sound missing is downloaded (a few hundred MB, a few minutes) and put in the file. Otherwise the film is taken again from Vodix with both sounds and replaces the one there (same name, same film in Nexus).; an .mkv (OxTorrent) stays an .mkv Without Vodix for that film, it is downloaded apart as before; without the room on the disk, Nexus says so
+- A new VOSTFR from Vodix keeps the French sound too (the VF asked later is already there); its French subtitles are then « Film.fr.srt »: shown with the original sound only
+- The player has a « Langue » menu (with « Sous-titres », behind the same button) for a video with several sound tracks: Français / Anglais…, 5.1 or stéréo. Safari changes the sound at once; other browsers play the film converted with the sound chosen (from where it was). The sound chosen is kept for the next films, and the subtitles follow it: none in French (forced ones only), French ones with the original sound — each kept apart per sound
+- The details of a film say « déjà téléchargé » for the languages its file really has (its sound tracks, else its folder / name / the language asked); the Jellyfin names leave « - VF » / « - VOSTFR » out of a film with both sounds
+- A film already there twice (VF and VOSTFR files) stays so: delete one (Médias › the film › Supprimer) and ask for it again, it then joins the other
+
 ### Added — movix: VOSTFR from the VO with French subtitles
 - Most films no longer have a VOSTFR player on movix (The Dark Knight, Matrix…): the site now plays them in VO with French subtitles over the picture, and the download said « Pas disponible en VOSTFR sur movix (seulement VF) »
 - A VOSTFR download now takes, when no VOSTFR player works, movix's own source (Vodix « MULTi »: the French and the original sound side by side, as on the site): the film is kept with its original sound only, and its French subtitles go in a file next to it (« Film.fr.default.srt »), shown by themselves in Nexus' player (« Sous-titres ») and in Jellyfin. Subtitles from Vodix (as text), else from the service movix uses for its VO players; without French subtitles nothing is downloaded (« VO sur movix, mais sans sous-titres français »)

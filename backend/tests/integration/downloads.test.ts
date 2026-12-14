@@ -587,11 +587,11 @@ describe('Exact title hint for the library (.nexus.json)', () => {
     await writeHints({ ...base, source_id: 'movix:tv:37854', source_script: 'movix', kind: 'serie', title: 'One Piece',
       dest_path: dest, progress: { files: [ep, '/etc/passwd'] } } as never)
     await writeHints({ ...base, source_id: 'movix:movie:900667', source_script: 'movix', kind: 'film', title: 'Red',
-      dest_path: path.join(OUT, 'films-hint'), progress: { files: [film] } } as never)
+      options: { lang: 'VOSTFR' }, dest_path: path.join(OUT, 'films-hint'), progress: { files: [film] } } as never)
     expect(JSON.parse(fs.readFileSync(path.join(dest, 'One_Piece', '.nexus.json'), 'utf8'))).toEqual(
       expect.objectContaining({ tmdb_id: 37854, media_type: 'tv' }))
     expect(JSON.parse(fs.readFileSync(path.join(OUT, 'films-hint', 'VF', '.One_Piece_Film_Red_2022.mp4.nexus.json'), 'utf8')))
-      .toEqual(expect.objectContaining({ tmdb_id: 900667, media_type: 'movie' }))
+      .toEqual(expect.objectContaining({ tmdb_id: 900667, media_type: 'movie', lang: 'VOSTFR' }))   // the language asked: a film
     expect(fs.existsSync('/etc/.nexus.json')).toBe(false)
   })
 })

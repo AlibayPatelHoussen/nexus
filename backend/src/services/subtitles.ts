@@ -2,7 +2,7 @@ import { execFile } from 'child_process'
 import { promisify } from 'util'
 import fs from 'fs'
 import path from 'path'
-import { FFMPEG, FFPROBE } from './transcode'
+import { FFMPEG, FFPROBE, type ProbeResult } from './transcode'
 
 const execFileAsync = promisify(execFile)
 
@@ -256,4 +256,37 @@ function remember(key: string, vtt: string) {
   if (vttCache.has(key)) return
   if (vttCache.size >= 40) vttCache.delete(vttCache.keys().next().value as string)
   vttCache.set(key, vtt)
+}
+
+/**
+ * The sound tracks of a video, for the player's « Langue » menu: a film kept with its French and
+ * original sound (movix: one file per film). Index = position among the audio tracks (-map 0:a:N).
+ */
+export interface AudioTrack {
+  index:    number
+  label:    string
+  /** ISO 639-1 when known (« fr », « en ») */
+  lang:     string | null
+  /** What a player takes by itself (flagged default, else the first) */
+  default:  boolean
+  channels: number | null
+}
+
+export function audioTracks(p: ProbeResult): AudioTrack[] {
+  const audios = p.streams.filter((s) => s.codec_type === 'audio')
+  const flagged = audios.findIndex((s) => s.disposition?.default === 1)
+  const tracks = audios.map((s, i): AudioTrack => {
+    const lang = langCode(s.tags?.language)
+    return {
+      index: i, lang, default: i === (flagged >= 0 ? flagged : 0), channels: s.channels ?? null,
+      label: langName(lang) ?? (s.tags?.title?.trim() || `Piste ${i + 1}`),
+    }
+  })
+  const seen = new Map<string, number>()
+  for (const t of tracks) {
+    const n = (seen.get(t.label) ?? 0) + 1
+    seen.set(t.label, n)
+    if (n > 1) t.label = `${t.label} ${n}`
+  }
+  return tracks
 }

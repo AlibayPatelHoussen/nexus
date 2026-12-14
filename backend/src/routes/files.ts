@@ -18,7 +18,7 @@ import { contentDisposition } from '../utils/contentDisposition'
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 import { query } from '../config/database'
 import { archivePages, chapterKind } from '../services/chapters'
-import { listSubtitles, subtitleVtt } from '../services/subtitles'
+import { audioTracks, listSubtitles, subtitleVtt } from '../services/subtitles'
 import {
   decide, getJob, hasFfmpeg, jobStatus, probe, rewritePlaylist, segmentFile, startJob, stopJob,
   vodPlaylist, waitForPlaylist, type ClientCaps,
@@ -141,15 +141,17 @@ router.get('/play-info', authenticateStream, requireMedia, asyncHandler(async (r
   const filePath = await resolveReadable(req)
   await statFile(filePath)
   if (!(await hasFfmpeg())) {
-    res.json({ success: true, data: { mode: 'direct', duration: null, video: null, audio: null, reason: 'ffmpeg not installed', ffmpeg: false } })
+    res.json({ success: true, data: { mode: 'direct', duration: null, video: null, audio: null, reason: 'ffmpeg not installed', ffmpeg: false, audioTracks: [] } })
     return
   }
   try {
-    const decision = decide(await probe(filePath), capsFrom(req))
-    res.json({ success: true, data: { ...decision, ffmpeg: true } })
+    const info = await probe(filePath)
+    const decision = decide(info, capsFrom(req))
+    // Several sound tracks (French and original): the player offers « Langue »
+    res.json({ success: true, data: { ...decision, ffmpeg: true, audioTracks: audioTracks(info) } })
   } catch (err) {
     // Unreadable by ffprobe: let the browser try the file as-is
-    res.json({ success: true, data: { mode: 'direct', duration: null, video: null, audio: null, reason: `probe failed: ${(err as Error).message}`, ffmpeg: true } })
+    res.json({ success: true, data: { mode: 'direct', duration: null, video: null, audio: null, reason: `probe failed: ${(err as Error).message}`, ffmpeg: true, audioTracks: [] } })
   }
 }))
 
@@ -180,18 +182,22 @@ router.get('/subtitle', authenticateStream, requireMedia, asyncHandler(async (re
   res.send(vtt)
 }))
 
-/** Start a conversion at `start` seconds; returns the HLS playlist URL. */
+/** Start a conversion at `start` seconds (`audio`: the sound track kept); returns the HLS playlist URL. */
 router.post('/transcode', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
   await statFile(filePath)
   if (!(await hasFfmpeg())) throw new AppError('ffmpeg is not installed on the server', 501)
 
-  const decision = decide(await probe(filePath), capsFrom(req))
+  const info = await probe(filePath)
+  const asked = req.query.audio === undefined ? 0 : Number(req.query.audio)
+  if (!Number.isInteger(asked) || asked < 0 || asked > 63) throw new ValidationError('audio is invalid')
+  const audio = asked < audioTracks(info).length ? asked : 0
+  const decision = decide(info, capsFrom(req), audio)
   const mode = decision.mode === 'direct' ? 'remux' : decision.mode
   let start = Math.max(0, Number(req.query.start) || 0)
   if (decision.duration) start = Math.min(start, Math.max(0, decision.duration - 1))
 
-  const job = await startJob(req.user!.userId, filePath, mode, start, decision.duration, !!decision.audioCopy)
+  const job = await startJob(req.user!.userId, filePath, mode, start, decision.duration, !!decision.audioCopy, audio)
   res.status(201).json({
     success: true,
     data: {
@@ -201,6 +207,7 @@ router.post('/transcode', authenticateStream, requireMedia, asyncHandler(async (
       start:    job.start,
       at:       start,
       vod:      job.vod,
+      audio,
       duration: decision.duration,
       playlist: `/api/files/transcode/${job.id}/index.m3u8`,
     },
