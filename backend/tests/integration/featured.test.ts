@@ -48,4 +48,11 @@ describe('« À la une »', () => {
     expect((await request(app).get('/api/media/featured').set(auth).query({ type: 'x; DROP' })).status).toBe(400)
     expect((await request(app).get('/api/media/featured').query({ type: 'film' })).status).toBe(401)
   })
+
+  it('gives each title its TMDB id (the iPhone banner knows the posters that already show the title)', async () => {
+    await query(`UPDATE media_items SET tmdb_id = 4242 WHERE file_path = $1`, [`${PREFIX}a0`])
+    const all = (await draw(20)) as unknown as { title: string; tmdbId: number | null }[]
+    expect(all.find((m) => m.title === 'Avec visuel 0')?.tmdbId).toBe(4242)
+    expect(all.find((m) => m.title === 'Avec visuel 1')?.tmdbId).toBeNull()
+  })
 })

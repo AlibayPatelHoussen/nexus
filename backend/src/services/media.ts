@@ -98,7 +98,7 @@ export class MediaService {
       `SELECT id, type, title, original_title, poster_path, backdrop_path,
               genres, year, rating, vote_count, status, overview, duration,
               file_path, file_size, created_at, channel, imdb_id, imdb_rating, imdb_votes,
-              key_art_path, logo_path, hero_backdrop_path, origin, webtoon
+              key_art_path, logo_path, hero_backdrop_path, origin, webtoon, tmdb_id
          FROM media_items
         WHERE type = $1 AND version_of IS NULL
         ORDER BY (backdrop_path IS NOT NULL AND COALESCE(overview, '') <> '') DESC,
