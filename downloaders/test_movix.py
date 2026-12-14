@@ -524,14 +524,16 @@ class OneFilePerFilm(unittest.TestCase):
     def flow(self, existing, info, lang, streams=(BASE,), files=None, subs_site=None):
         import asyncio
         calls = []
+        formats = self.formats = []
 
         class Cli:
             _hls_attrs = staticmethod(__import__("nexus_cli")._hls_attrs)
             part_path = staticmethod(__import__("nexus_cli").part_path)
 
             @staticmethod
-            def ffmpeg_download(url, part, item, headers, more_inputs=(), output_args=()):
+            def ffmpeg_download(url, part, item, headers, more_inputs=(), output_args=(), fmt="mp4"):
                 calls.append((url, list(more_inputs), list(output_args)))
+                formats.append(fmt)
                 with open(part, "wb") as f:
                     f.write(b"both")
                 return True
@@ -582,11 +584,19 @@ class OneFilePerFilm(unittest.TestCase):
             self.assertIn("Réplique 30", f.read())
         self.assertEqual(wing, [])
 
-    def test_another_container_becomes_an_mp4(self):
-        film = self.touch("VOSTFR/heat_1995.mkv", b"vo")
-        (path, why), calls, _ = self.flow(film, {"duration": 10.0, "codec": "h264", "width": 1280, "height": 720, "audio": ["eng"]}, "VF")
-        self.assertEqual(path, film[:-4] + ".mp4")
-        self.assertFalse(os.path.exists(film))
+    def test_an_mkv_stays_an_mkv(self):
+        # An OxTorrent VF (.mkv), VOSTFR asked: the film from Vodix keeps its name (same film in Nexus, progress kept)
+        film = self.touch("Heat (1995) [tmdbid-949]/Heat (1995).mkv", b"vf")
+        (path, why), calls, _ = self.flow(film, {"duration": 10.0, "codec": "h264", "width": 1920, "height": 800, "audio": ["fre"]}, "VOSTFR")
+        self.assertEqual(path, film)
+        self.assertEqual(self.formats, ["matroska"])
+        with open(film, "rb") as f:
+            self.assertEqual(f.read(), b"both")
+        avi = self.touch("VOSTFR/heat_1995.avi", b"vo")
+        (path, why), calls, _ = self.flow(avi, {"duration": 10.0, "codec": "mpeg4", "width": 1280, "height": 720, "audio": ["eng"]}, "VF")
+        self.assertEqual(path, avi[:-4] + ".mp4")                     # HEVC does not go in an AVI
+        self.assertEqual(self.formats, ["mp4"])
+        self.assertFalse(os.path.exists(avi))
 
     def test_the_vo_there_only_its_subtitles_missing(self):
         film = self.touch("Film.2008.MULTi.mkv", b"multi")
@@ -661,11 +671,11 @@ class OneFilePerFilmWithFfmpeg(unittest.TestCase):
             part_path = staticmethod(nexus_cli.part_path)
 
             @staticmethod
-            def ffmpeg_download(url, part, item, headers=None, more_inputs=(), output_args=()):
+            def ffmpeg_download(url, part, item, headers=None, more_inputs=(), output_args=(), fmt="mp4"):
                 # The sound from Vodix: a local file here; the rest is the real thing
                 if url.startswith("https://"):
                     url, headers = fre, None
-                return nexus_cli.ffmpeg_download(url, part, item, headers, more_inputs=more_inputs, output_args=output_args)
+                return nexus_cli.ffmpeg_download(url, part, item, headers, more_inputs=more_inputs, output_args=output_args, fmt=fmt)
         info = vo_scope()["probe_film"](film)
         self.assertEqual((info["codec"], info["width"], info["audio"]), ("h264", 320, ["eng"]))
         master = MASTER.replace("RESOLUTION=3840x2160", "RESOLUTION=320x180").replace("hvc1.2.4.L150.90", "avc1.64000d")

@@ -46,7 +46,7 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   language there: skipped. The other one there: `add_language` takes both sounds from Vodix (`master_tracks`) — the file is
   Vodix's video (same size, codec, length ± 2 s: `_same_video`) → only the missing audio is downloaded and remuxed with the
   file (`-c copy`, the asked language first and default, languages tagged); another video → the film again from Vodix with
-  both sounds, in its place (same path; `.mp4`). The VO already there without subtitles → only subtitles. Vodix without both
+  both sounds, in its place (same path: an `.mkv` is written as Matroska, `fmt`). The VO already there without subtitles → only subtitles. Vodix without both
   sounds → the film apart, as before.
 - `oxtorrent.py`: the site's address comes from its portal; when the portal's address refuses the server, the addresses of
   `SITES` are tried (`www.oxtorrent.co`), and the one that answers is kept a day (`data/oxtorrent.json`, or forced with

@@ -1472,7 +1472,10 @@ async def add_language(watch_url, existing, lang, original=None, query=(), item=
         return existing, None
 
     headers = "".join(f"{k}: {v}\r\n" for k, v in VODIX_HEADERS.items())
-    final = existing if existing.lower().endswith(".mp4") else os.path.splitext(existing)[0] + ".mp4"
+    # Same file name, so the same film in Nexus (its progress): an .mkv (OxTorrent) stays one
+    ext = os.path.splitext(existing)[1].lower()
+    final = existing if ext in (".mp4", ".m4v", ".mov", ".mkv") else os.path.splitext(existing)[0] + ".mp4"
+    fmt = "matroska" if ext == ".mkv" else "mp4"
     part = str(nexus_cli.part_path(final))
     reason = None
     for t in streams:
@@ -1496,7 +1499,7 @@ async def add_language(watch_url, existing, lang, original=None, query=(), item=
             done = nexus_cli.ffmpeg_download(url, sound, item, headers)
             if done:
                 own = [(0, i, a or (orig3 if have["vo"] else "fre")) for i, a in enumerate(info.get("audio") or [])]
-                done = nexus_cli.ffmpeg_download(existing, part, item, None, more_inputs=[sound],
+                done = nexus_cli.ffmpeg_download(existing, part, item, None, more_inputs=[sound], fmt=fmt,
                                                  output_args=["-map", "0:v:0", *_audio_args([(1, 0, lang3), *own])])
             _remove(sound)
         else:
@@ -1505,7 +1508,7 @@ async def add_language(watch_url, existing, lang, original=None, query=(), item=
                 return None, "Pas assez de place sur le disque pour reprendre le film avec les deux langues"
             step(f"Film repris depuis Vodix avec la VF et la VO : {host}")
             asked, other = (t["vo"], t["fr"]) if want_vo else (t["fr"], t["vo"])
-            done = nexus_cli.ffmpeg_download(t["video"], part, item, headers, more_inputs=[asked[0], other[0]],
+            done = nexus_cli.ffmpeg_download(t["video"], part, item, headers, more_inputs=[asked[0], other[0]], fmt=fmt,
                                              output_args=["-map", "0:v:0", *_audio_args([(1, 0, asked[1]), (2, 0, other[1])])])
         if not done:
             _remove(part)
