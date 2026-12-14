@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { AudioTrack, SubtitleTrack } from '@/services/playbackService'
 import {
-  channelsLabel, folderOf, pickAudio, pickTrack, readAudioPref, readPref, saveAudioPref, savePref, variantOf,
+  browserPick, channelsLabel, folderOf, pickAudio, pickTrack, readAudioPref, readPref, saveAudioPref, savePref, variantOf,
 } from './subtitleChoice'
 
 const t = (id: string, lang: string | null, extra: Partial<SubtitleTrack> = {}): SubtitleTrack =>
@@ -92,5 +92,26 @@ describe('preference', () => {
     expect(readAudioPref()).toBeNull()
     saveAudioPref('vo')
     expect(readAudioPref()).toBe('vo')
+  })
+})
+
+describe('browserPick', () => {
+  it('outside the browser’s own player, a track the browser turned on is not the viewer’s choice', () => {
+    // Chromium turns « Anglais » on next to the « Français » the player chose
+    expect(browserPick(['en', 'fr'], 'fr', false)).toBeUndefined()
+    expect(browserPick(['en'], 'fr', false)).toBeUndefined()
+    expect(browserPick(['en'], null, false)).toBeUndefined()
+  })
+
+  it('in the iPhone’s full screen, the track chosen in its menu', () => {
+    expect(browserPick(['en'], 'fr', true)).toBe('en')
+    expect(browserPick([], 'fr', true)).toBeNull()
+    expect(browserPick(['en'], null, true)).toBe('en')
+  })
+
+  it('the player’s track still shown: it stays', () => {
+    expect(browserPick(['fr'], 'fr', true)).toBeUndefined()
+    expect(browserPick(['en', 'fr'], 'fr', true)).toBeUndefined()
+    expect(browserPick([], null, true)).toBeUndefined()
   })
 })

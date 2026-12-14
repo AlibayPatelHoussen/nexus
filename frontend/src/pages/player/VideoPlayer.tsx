@@ -17,7 +17,7 @@ import {
   type AudioTrack, type PlayInfo, type SubtitleTrack,
 } from '@/services/playbackService'
 import {
-  channelsLabel, pickAudio, pickTrack, readAudioPref, readPref, saveAudioPref, savePref, variantOf,
+  browserPick, channelsLabel, pickAudio, pickTrack, readAudioPref, readPref, saveAudioPref, savePref, variantOf,
 } from './subtitleChoice'
 
 interface Props {
@@ -487,25 +487,35 @@ export default function VideoPlayer({
     startPlayback(now(), !v.paused || resumePlay.current)
   }
 
+  /** Track `id` shown, the others off */
+  function showSub(v: HTMLVideoElement, id: string | null) {
+    for (const tt of Array.from(v.textTracks)) {
+      if (!tt.id.startsWith(SUB_ID)) continue
+      const mode = subsRef.current[Number(tt.id.slice(SUB_ID.length))]?.id === id ? 'showing' : 'disabled'
+      if (tt.mode !== mode) tt.mode = mode
+    }
+  }
+
   // The chosen track shown, the others off (again when the stream restarts elsewhere)
   useEffect(() => {
     const v = videoRef.current
-    if (!v) return
-    for (const tt of Array.from(v.textTracks)) {
-      if (!tt.id.startsWith(SUB_ID)) continue
-      const mode = subs[Number(tt.id.slice(SUB_ID.length))]?.id === subId ? 'showing' : 'disabled'
-      if (tt.mode !== mode) tt.mode = mode
-    }
+    if (v) showSub(v, subId)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subs, subId, subOffset])
 
-  // Chosen elsewhere: the subtitles menu of the iPhone's full-screen player
+  // Chosen elsewhere: the subtitles menu of the iPhone's full-screen player. A track the browser turns on
+  // by itself (Chromium: the one in the device's language, as the tracks arrive) goes off again
   useEffect(() => {
-    const v = videoRef.current
+    const v = videoRef.current as (HTMLVideoElement & { webkitDisplayingFullscreen?: boolean }) | null
     if (!v) return
     const onChange = () => {
-      const showing = Array.from(v.textTracks).find((tt) => tt.id.startsWith(SUB_ID) && tt.mode === 'showing')
-      const id = showing ? subsRef.current[Number(showing.id.slice(SUB_ID.length))]?.id ?? null : null
-      if (id !== subIdRef.current) chooseSubRef.current(id)
+      const shown = Array.from(v.textTracks)
+        .filter((tt) => tt.id.startsWith(SUB_ID) && tt.mode === 'showing')
+        .map((tt) => subsRef.current[Number(tt.id.slice(SUB_ID.length))]?.id)
+        .filter((id): id is string => !!id)
+      const id = browserPick(shown, subIdRef.current, !!v.webkitDisplayingFullscreen)
+      if (id === undefined) showSub(v, subIdRef.current)
+      else chooseSubRef.current(id)
     }
     v.textTracks.addEventListener('change', onChange)
     return () => v.textTracks.removeEventListener('change', onChange)

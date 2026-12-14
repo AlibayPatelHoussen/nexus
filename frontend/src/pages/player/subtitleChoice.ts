@@ -52,6 +52,18 @@ export function pickTrack(tracks: SubtitleTrack[], pref: SubPref | null, audioLa
   return (tracks.find((t) => t.default && !t.forced) ?? tracks.find((t) => t.default))?.id ?? null
 }
 
+/**
+ * The subtitles shown changed without the player's menu (`shown`: the tracks now showing). The viewer's
+ * choice only in the browser's own player (`nativePlayer`: the iPhone's full screen, its subtitles menu);
+ * anywhere else the browser turned a track on by itself (Chromium: the one in the device's language, as
+ * the tracks arrive), over the player's. `undefined`: the player's track stays, the others go off.
+ */
+export function browserPick(shown: string[], mine: string | null, nativePlayer: boolean): string | null | undefined {
+  if (!nativePlayer || (mine && shown.includes(mine))) return undefined
+  const id = shown[0] ?? null
+  return id === mine ? undefined : id
+}
+
 /** « fr » for a French sound track, « vo » for any other */
 export const variantOf = (track: AudioTrack | undefined): AudioVariant => (track?.lang === 'fr' ? 'fr' : 'vo')
 

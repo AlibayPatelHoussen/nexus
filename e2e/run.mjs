@@ -349,6 +349,12 @@ test('UI: « Sous-titres » in the player: on by itself for a VOSTFR file, choic
   await page.waitForFunction(() => (document.querySelector('video')?.textTracks.length ?? 0) === 2, null, { timeout: 15000 })
   await page.waitForFunction(() => Array.from(document.querySelector('video').textTracks).some((t) => t.label === 'Français' && t.mode === 'showing'), null, { timeout: 5000 })
     .catch(async () => { throw new Error(`French not shown by itself: ${await tracks()}`) })
+  // A track the browser turns on by itself (Chromium: the device's language, as the tracks arrive) goes off
+  // again and is not kept as the folder's choice
+  await page.evaluate(() => { Array.from(document.querySelector('video').textTracks).find((t) => t.label === 'Anglais').mode = 'showing' })
+  await page.waitForFunction(() => Array.from(document.querySelector('video').textTracks).every((t) => (t.label === 'Français') === (t.mode === 'showing')), null, { timeout: 5000 })
+    .catch(async () => { throw new Error(`the browser's own track kept: ${await tracks()}`) })
+  eq(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('nexus-subs:')).length), 0, 'no choice saved')
   // The browser has the cues (the file read and converted by the server)
   await page.waitForFunction(() => Array.from(document.querySelector('video').textTracks).find((t) => t.mode === 'showing')?.cues?.length === 2, null, { timeout: 10000 })
   await playVideo(page)
