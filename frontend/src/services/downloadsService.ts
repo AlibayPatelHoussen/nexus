@@ -1,7 +1,10 @@
 import { api } from './api'
 
 export type DownloadKind = 'anime' | 'manga' | 'film' | 'serie' | 'youtube'
-export type DownloadSource = 'anisama' | 'movix' | 'films' | 'oxtorrent' | 'youtube'
+export type DownloadSource = 'anisama' | 'movix' | 'films' | 'oxtorrent' | 'torrent911' | 'youtube'
+
+/** Torrent sites: one card per film / series with its versions inside (TorrentSheet) */
+export const isTorrent = (source: string | undefined): boolean => source === 'oxtorrent' || source === 'torrent911'
 export type DownloadStatus = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
 
 /** One search result card (fields sent by the scripts) */
@@ -18,11 +21,11 @@ export interface SearchResult {
   channel?:      string | null
   langs?:        string[]
   seasons?:      { id: string | number; label: string; langs?: string[]; episodes_count?: number }[]
-  /** oxtorrent: one card per film (versions) or per series (torrentSeasons, sent as « seasons ») */
+  /** torrents (OxTorrent, Torrent911): one card per film (versions) or per series (torrentSeasons, sent as « seasons ») */
   versions?:     TorrentVersion[]
 }
 
-/** One release of a film / episode on OxTorrent */
+/** One release of a film / episode on a torrent site (OxTorrent, Torrent911) */
 export interface TorrentVersion {
   id: string; release: string; resolution: string | null; source: string | null; codec: string | null
   language: string | null; language_family: 'MULTI' | 'VF' | 'VOSTFR' | null
@@ -31,7 +34,7 @@ export interface TorrentVersion {
 export interface TorrentEpisode { number: number; title: string | null; versions: TorrentVersion[] }
 export interface TorrentPack { label: string; episodes: number[] | null; versions: TorrentVersion[] }
 export interface TorrentSeason { number: number; episodes: TorrentEpisode[]; packs: TorrentPack[] }
-/** An OxTorrent series card: its « seasons » are torrent seasons */
+/** A torrent series card: its « seasons » are torrent seasons */
 export type TorrentGroup = Omit<SearchResult, 'seasons'> & { seasons?: TorrentSeason[] }
 
 /** anime-sama scan editions: « VFNB » = VF, black & white; « VFCO » = VF, colour */
@@ -105,6 +108,7 @@ export const SOURCE_INFO: Record<DownloadSource, { site: string; script: string 
   movix:   { site: 'movix', script: 'movix.py' },
   films:   { site: 'tiprov', script: 'films.py' },
   oxtorrent: { site: 'OxTorrent', script: 'oxtorrent.py' },
+  torrent911: { site: 'Torrent911', script: 'torrent911.py' },
   youtube: { site: 'YouTube', script: 'youtube.py' },
 }
 

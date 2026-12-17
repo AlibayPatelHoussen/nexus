@@ -14,9 +14,13 @@ import { iptvProxyEnv } from './iptvVpn'
  * variables they need, never Nexus' secrets.
  */
 
-export type Source = 'anisama' | 'films' | 'movix' | 'oxtorrent' | 'youtube'
+export type Source = 'anisama' | 'films' | 'movix' | 'oxtorrent' | 'torrent911' | 'youtube'
 export type Kind = 'anime' | 'manga' | 'film' | 'serie' | 'youtube'
-export const SOURCES: Source[] = ['anisama', 'movix', 'films', 'oxtorrent', 'youtube']
+export const SOURCES: Source[] = ['anisama', 'movix', 'films', 'oxtorrent', 'torrent911', 'youtube']
+
+/** Torrent sites (oxtorrent.py and its engine's other site, torrent911.py): one torrent = one job, versions, « Remplacer » */
+export const TORRENT_SOURCES: readonly Source[] = ['oxtorrent', 'torrent911']
+export const isTorrent = (source: string): boolean => (TORRENT_SOURCES as readonly string[]).includes(source)
 
 export const scriptsDir = () => process.env.DOWNLOADERS_DIR || path.resolve(__dirname, '../../../downloaders')
 const python = () => process.env.PYTHON_BIN || 'python3'
@@ -24,7 +28,8 @@ const python = () => process.env.PYTHON_BIN || 'python3'
 /** The download sources, and the IPTV module (catalogue, stream checks, guide) */
 export type ScriptName = Source | 'iptv'
 const SCRIPT_FILE: Record<ScriptName, string> = {
-  anisama: 'anisama.py', films: 'films.py', movix: 'movix.py', oxtorrent: 'oxtorrent.py', youtube: 'youtube.py',
+  anisama: 'anisama.py', films: 'films.py', movix: 'movix.py', oxtorrent: 'oxtorrent.py', torrent911: 'torrent911.py',
+  youtube: 'youtube.py',
   iptv: 'iptv_cli.py',
 }
 
@@ -38,6 +43,8 @@ const ID_RULES: { source: Source; re: RegExp; kind: (m: RegExpMatchArray) => Kin
   // oxtorrent:<kind>:<id of the site's detail page> — one torrent = one job (no episode choice);
   // oxtorrent.co's pages need their name too: oxtorrent:film:130579-avatar-fire-and-ash-2025-multi-2160p
   { source: 'oxtorrent', re: /^oxtorrent:(film|serie|anime):\d{1,10}(-[A-Za-z0-9_%-]{1,400})?$/, kind: (m) => m[1] as Kind },
+  // Torrent911: same pages as oxtorrent.co, torrent911:film:84438-dune-truefrench-webrip-1080p-2021
+  { source: 'torrent911', re: /^torrent911:(film|serie|anime):\d{1,10}-[A-Za-z0-9_%-]{1,400}$/, kind: (m) => m[1] as Kind },
 ]
 
 export function parseSourceId(id: unknown): { source: Source; kind: Kind } {
@@ -94,7 +101,7 @@ export function selectionArg(list: unknown): string | null {
 
 /** Variables the scripts may see (no DB password, no JWT secret…). The IPTV's go through its VPN. */
 function scriptEnv(source?: ScriptName): NodeJS.ProcessEnv {
-  const keep = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'USER', 'TMDB_API_KEY', 'PLAYWRIGHT_BROWSERS_PATH', 'OXTORRENT_URL',
+  const keep = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'USER', 'TMDB_API_KEY', 'PLAYWRIGHT_BROWSERS_PATH', 'OXTORRENT_URL', 'TORRENT911_URL',
     'IPTV_API_BASE', 'IPTV_PLAYLIST_URL', 'IPTV_FREETV_URL', 'IPTV_YTDLP', 'IPTV_DATA_DIR', 'IPTV_ALLOW_PRIVATE',
     'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy']
   const env: NodeJS.ProcessEnv = { PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' }

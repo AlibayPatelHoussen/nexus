@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Torrent911: a new source in Téléchargements
+- Torrent911 (www.torrent911.app) is searched with the other sites: one card per film and per series, its versions inside (720p, 1080p, MULTI, VOSTFR…), the same sheet as OxTorrent's (« Recommandé », preferred quality for the episodes), downloaded whole with aria2 into the library
+- Its result list gives neither the size nor the seeds: Nexus reads the page of each torrent that matches the search (a few at a time, about 3 seconds), and takes the quality and the language from the exact release name (« MULTi » where the list says « TRUEFRENCH »)
+- The same film (or episode) on OxTorrent and on Torrent911 is one: already downloaded from one site, the other says « Déjà téléchargé en 1080p MULTI » and offers « Remplacer »
+- Jarvis searches Torrent911 too
+
 ### Fixed — OxTorrent: searches found nothing
 - OxTorrent's portal now sends to Torrent911, another site whose pages Nexus does not read: Nexus followed it and every search ended with « aucun résultat ». The site the portal gives is now used only if it is OxTorrent; otherwise Nexus goes to www.oxtorrent.co, as when the portal's site refuses the server. An address kept by the server before this check is checked again at the next search
 - A results page Nexus can no longer read (torrents on it, but no results table) now says so under the search (« OxTorrent inaccessible : … sa page de résultats a changé ») instead of « aucun résultat »

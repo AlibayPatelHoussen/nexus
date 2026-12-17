@@ -88,11 +88,11 @@ if ! command -v pdftoppm &> /dev/null; then
   fi
 fi
 
-# ── aria2 downloads the torrents of downloaders/oxtorrent.py ──
+# ── aria2 downloads the torrents of downloaders/oxtorrent.py and torrent911.py ──
 if ! command -v aria2c &> /dev/null; then
-  echo "📦 Installing aria2 (OxTorrent downloads)..."
+  echo "📦 Installing aria2 (OxTorrent / Torrent911 downloads)..."
   if ! sudo -n apt-get install -y aria2; then
-    echo "⚠️  aria2 could not be installed: OxTorrent downloads will fail."
+    echo "⚠️  aria2 could not be installed: OxTorrent / Torrent911 downloads will fail."
     echo "   Install it with: sudo apt-get install -y aria2"
   fi
 fi

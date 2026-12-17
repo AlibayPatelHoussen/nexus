@@ -87,6 +87,11 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `follows.ts` auto-downloads new episodes (every title every 6 h; anime-sama's home « derniers ajouts » read every 10 min by
   `anisama.py --latest`, a followed title showing with a new card is checked at once — `checkLatest`), `downloadNotifications.ts` + `push.ts` send web push.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.
+  Torrents (aria2): `oxtorrent.py` (OxTorrent) is also the engine of `torrent911.py` (Torrent911, same torrent pages: `use_site`
+  gives the site's ids `torrent911:<kind>:<n>-<name>`, address, kept address `data/torrent911.json`; its result cards have no size /
+  seeds, the matching ones' pages are read, `fill_cards`). The backend treats both alike (`isTorrent`, `TORRENT_SOURCES`): one job per
+  torrent, the versions sheet (`TorrentSheet`), and the same film / episode on both sites is one `item` (site prefix dropped):
+  « Déjà téléchargé en … » / « Remplacer » across them.
   movix.py: API calls from a movix page (`MOVIX_SITE`, movix.ninja since December 2026; `PageApi`); VOSTFR without a VOSTFR player = Vodix's stream from the
   watch page with the original audio (+ the French one for a film) + French subtitles beside it (`vo_with_subtitles`).
   One file per film: a language asked when the other is there joins its file (`add_language`: only the missing sound when

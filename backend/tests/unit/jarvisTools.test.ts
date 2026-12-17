@@ -108,7 +108,7 @@ describe('downloads', () => {
          { type: 'result', id: 'anisama:manga:one-piece', source, kind: 'manga', title: 'One Piece', langs: ['VF'] }]
       : source === 'movix' ? [{ type: 'error', message: 'site injoignable' }] : [] }))
     const out = await runTool('nexus_chercher_telechargement', { recherche: 'One Piece', type: 'anime' }, 'owner')
-    expect(mCollect).toHaveBeenCalledTimes(5)
+    expect(mCollect).toHaveBeenCalledTimes(6)      // anime-sama, movix, tiprov, OxTorrent, Torrent911, YouTube
     expect(out).toContain('One Piece · anime · langues VOSTFR/VF · 1 saison(s) · id anisama:anime:one-piece')
     expect(out).not.toContain('anisama:manga')
   })
@@ -155,6 +155,19 @@ describe('downloads', () => {
     expect(mCreate).toHaveBeenLastCalledWith(expect.objectContaining({
       id: 'oxtorrent:film:102', item: 'oxtorrent:film:9', version: { resolution: '1080p', language: 'MULTI' },
     }), ADMIN.id)
+  })
+
+  it('Torrent911 versions go the same way', async () => {
+    mCollect.mockImplementation(async (source: string) => ({ events: source === 'torrent911' ? [{
+      type: 'result', id: 'torrent911:film:9-dune-2021', source, kind: 'film', title: 'Dune', versions: [
+        { id: 'torrent911:film:84437-dune-720p', resolution: '720p', language: 'TRUEFRENCH', language_family: 'VF', size: '4.2Go', size_bytes: 4.2e9, seeders: 497 },
+        { id: 'torrent911:film:84438-dune-1080p', resolution: '1080p', language: 'MULTI', language_family: 'MULTI', size: '10.3Go', size_bytes: 1e10, seeders: 538 },
+      ] }] : [] }))
+    const found = await runTool('nexus_chercher_telechargement', { recherche: 'Dune' }, 'owner')
+    expect(found).toContain('2 version(s) torrent')
+    expect(await runTool('nexus_details_telechargement', { id: 'torrent911:film:9-dune-2021' }, 'owner')).toContain('1080p · MULTI · 10.3Go · 538 sources')
+    expect(await runTool('nexus_telecharger', { id: 'torrent911:film:9-dune-2021' }, 'owner')).toBe('« Dune » ajouté à la file (1080p · MULTI · 10.3Go).')
+    expect(mCreate).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'torrent911:film:84438-dune-1080p', item: 'torrent911:film:9-dune-2021' }), ADMIN.id)
   })
 
   it('lists the queue', async () => {

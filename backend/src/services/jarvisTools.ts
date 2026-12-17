@@ -1,7 +1,7 @@
 import fs from 'fs'
 import { query } from '../config/database'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
-import { collect, parseSourceId, SOURCES, langLabel, type Source } from './downloadScripts'
+import { collect, isTorrent, parseSourceId, SOURCES, langLabel, type Source } from './downloadScripts'
 import { actOn, createDownload, getDetails, listDownloads } from './downloads'
 import { addFavorite, assertChannelId, getChannel, listChannels, removeFavorite } from './iptv'
 import { deleteMediaEverywhere } from './libraryDelete'
@@ -240,7 +240,7 @@ const TOOLS: ToolDef[] = [
   // ── Downloads ──
   {
     name: 'nexus_chercher_telechargement',
-    description: 'Cherche un film, une série, un anime, un manga ou une vidéo YouTube à télécharger, sur toutes les sources de Nexus (anime-sama, movix, tiprov, OxTorrent, YouTube). Renvoie des identifiants à passer à nexus_details_telechargement puis nexus_telecharger.',
+    description: 'Cherche un film, une série, un anime, un manga ou une vidéo YouTube à télécharger, sur toutes les sources de Nexus (anime-sama, movix, tiprov, OxTorrent, Torrent911, YouTube). Renvoie des identifiants à passer à nexus_details_telechargement puis nexus_telecharger.',
     parameters: { type: 'object', properties: {
       recherche: { type: 'string', description: 'Titre à chercher, ex. « One Piece », « Dune »' },
       type: { type: 'string', description: 'Garder seulement ce type', enum: ['film', 'serie', 'anime', 'manga', 'youtube'] },
@@ -261,7 +261,7 @@ const TOOLS: ToolDef[] = [
       if (!found.length) return `Rien trouvé pour « ${q} »${kind ? ` (${kind})` : ''}.`
       return found.slice(0, 20).map((h) => {
         const bits = [h.kind, h.year, h.langs?.length ? `langues ${h.langs.map(langLabel).join('/')}` : null,
-          h.seasons?.length && h.source !== 'oxtorrent' ? `${h.seasons.length} saison(s)` : null,
+          h.seasons?.length && !isTorrent(h.source) ? `${h.seasons.length} saison(s)` : null,
           h.versions?.length ? `${h.versions.length} version(s) torrent` : null, h.channel].filter(Boolean)
         return `- ${h.title} · ${bits.join(' · ')} · id ${h.id}`
       }).join('\n') + (found.length > 20 ? `\n(${found.length - 20} autres résultats)` : '')
@@ -277,7 +277,7 @@ const TOOLS: ToolDef[] = [
     run: async (args) => {
       const id = text(args.id, 2000)
       const { source, kind } = parseSourceId(id)
-      if (source === 'oxtorrent') {
+      if (isTorrent(source)) {
         const hit = recall(id)
         if (!hit?.versions?.length) return 'Torrent : refais la recherche (nexus_chercher_telechargement) pour voir les versions.'
         return `${hit.title} — versions :\n` + hit.versions.slice(0, 8).map((v) =>
@@ -334,7 +334,7 @@ const TOOLS: ToolDef[] = [
       const force = args.forcer === true
       const langWanted = text(args.langue, 12).toUpperCase()
 
-      if (source === 'oxtorrent') {
+      if (isTorrent(source)) {
         if (!hit?.versions?.length) return 'Torrent : refais d’abord la recherche (nexus_chercher_telechargement).'
         if (hit.kind !== 'film') return 'Pour une série en torrent, utilise plutôt anime-sama ou movix (épisodes au choix).'
         const version = hit.versions.find((v) => v.id === id) ?? bestVersion(hit.versions, langWanted || undefined)

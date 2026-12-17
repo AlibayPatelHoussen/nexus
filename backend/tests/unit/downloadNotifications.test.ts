@@ -13,6 +13,7 @@ describe('download notifications', () => {
       .toEqual({ ok: true, title: 'Film terminé', body: 'Deadpool & Wolverine · 1080p MULTI' })
     // Torrent queued before versions were stored: read from the release name
     expect(versionLabel(row({ progress: { item: 'Deadpool.And.Wolverine.2024.Internal.Multi.Vf2.WEBRIP.1080p' } }))).toBe('1080p MULTI')
+    expect(versionLabel(row({ source_script: 'torrent911', progress: { item: 'Dune.2021.TRUEFRENCH.720p.WEB.H264-EXTREME' } }))).toBe('720p VF')
     expect(message(row({ kind: 'anime', source_script: 'anisama', title: 'One Piece', options: { lang: 'VOSTFR' }, selection: { episodes: [3, 1, 2] } })))
       .toEqual({ ok: true, title: 'Épisodes terminés', body: 'One Piece · épisodes 1–3 · VOSTFR' })
     expect(message(row({ kind: 'manga', source_script: 'anisama', title: 'Naruto', options: { lang: 'VF' }, selection: { chapters: [700] } })).body)

@@ -10,7 +10,7 @@ import { MediaScanner, hintFor } from './scanner'
 import { indexLibrarySoon } from './keyframeIndexer'
 import { enrichNewTitles } from './imdb'
 import {
-  LANG_RE, SEASON_RE, SOURCES, collect, destFor, parseSourceId, runScript, selectionArg,
+  LANG_RE, SEASON_RE, SOURCES, TORRENT_SOURCES, collect, destFor, isTorrent, parseSourceId, runScript, selectionArg,
   type Kind, type RunHandle, type ScriptEvent, type Source,
 } from './downloadScripts'
 
@@ -119,7 +119,8 @@ export interface DownloadRow {
   poster_url: string | null
   options: {
     lang?: string; season?: string
-    /** oxtorrent: the version chosen, what it is (« S01E03 »), the film / episode it stands for, jobs it replaces */
+    /** torrents (OxTorrent, Torrent911): the version chosen, what it is (« S01E03 »), the film / episode it stands for
+     *  (without the site: the same film on both sites is one), jobs it replaces */
     version?: { label: string; resolution?: string | null; language?: string | null }
     part?: string; item?: string; replaces?: string[]
   }
@@ -148,7 +149,7 @@ export interface CreateInput {
   episodes?: unknown
   chapters?: unknown
   force?: unknown
-  /** oxtorrent */
+  /** torrents (OxTorrent, Torrent911) */
   version?: unknown
   part?: unknown
   item?: unknown
@@ -178,7 +179,7 @@ function cleanInput(input: CreateInput) {
     options.season = season
   }
   const selection: { episodes?: number[]; chapters?: number[] } = {}
-  if (source === 'oxtorrent') {
+  if (isTorrent(source)) {
     // A torrent is downloaded whole: no season / episode choice, its language is in its name
     delete options.season
     delete options.lang
@@ -191,7 +192,7 @@ function cleanInput(input: CreateInput) {
     if (part) options.part = part
     // The film / episode this version stands for: another version of it is a duplicate
     const item = shortText(input.item, 300, /^[a-z0-9 :|-]+$/)
-    if (item) options.item = item
+    if (item) options.item = sameWork(item)
   } else if (kind === 'anime' || kind === 'serie') {
     if (!options.season) throw new ValidationError('Saison manquante')
     selectionArg(input.episodes)   // validates
@@ -220,18 +221,25 @@ async function findDuplicates(sourceId: string, options: object, selection: { ep
   return { rows: overlap.length ? rows : [], items: overlap.sort((a, b) => a - b) }
 }
 
-/** Another version of the same film / episode (oxtorrent), queued or downloaded. */
+/** « oxtorrent:group:film:dune-2021 » and « torrent911:group:film:dune-2021 » are the same film: the site goes. */
+const SITE_PREFIX = new RegExp(`^(${TORRENT_SOURCES.join('|')}):`)
+const sameWork = (item: string) => item.replace(SITE_PREFIX, '')
+
+/** Another version of the same film / episode, from either torrent site, queued or downloaded
+ *  (jobs queued before kept the site in their item). */
 async function otherVersions(item: string) {
   const { rows } = await query<DownloadRow>(
-    `SELECT * FROM downloads WHERE source_script = 'oxtorrent' AND options->>'item' = $1
-       AND status IN ('queued', 'running', 'paused', 'done') ORDER BY created_at DESC`, [item])
+    `SELECT * FROM downloads WHERE source_script = ANY($2::text[])
+       AND regexp_replace(options->>'item', $3, '') = $1
+       AND status IN ('queued', 'running', 'paused', 'done') ORDER BY created_at DESC`,
+    [sameWork(item), [...TORRENT_SOURCES], SITE_PREFIX.source])
   return rows
 }
 
 /** userId: the account that asked (null: an automatic download whose owner was deleted). */
 export async function createDownload(input: CreateInput, userId: string | null) {
   const c = cleanInput(input)
-  if (c.source === 'oxtorrent' && c.options.item) {
+  if (isTorrent(c.source) && c.options.item) {
     const others = await otherVersions(c.options.item)
     const same = others.filter((r) => r.source_id === String(input.id))
     const different = others.filter((r) => r.source_id !== String(input.id))
@@ -430,7 +438,7 @@ async function launch(row: DownloadRow) {
 }
 
 /**
- * « Remplacer » (oxtorrent): the new version is complete, the files of the
+ * « Remplacer » (torrents): the new version is complete, the files of the
  * versions it replaces are deleted (only inside the library folder of this
  * kind) and their jobs leave the queue.
  */

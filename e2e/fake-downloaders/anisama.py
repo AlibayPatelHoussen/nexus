@@ -8,7 +8,7 @@ def arg(k): return args[args.index(k) + 1] if k in args else None
 
 if '--search' in args:
     q = arg('--search')
-    time.sleep({'anisama': 0.3, 'movix': 0.8, 'films': 1.5, 'oxtorrent': 1.2, 'youtube': 1.0}[name])
+    time.sleep({'anisama': 0.3, 'movix': 0.8, 'films': 1.5, 'oxtorrent': 1.2, 'torrent911': 1.3, 'youtube': 1.0}[name])
     if name == 'anisama' and q.lower() != 'one piece':
         slug = re.sub(r'[^a-z0-9]+', '-', q.lower()).strip('-')
         out(type='result', id=f'anisama:anime:{slug}', source='anisama', kind='anime', title=q, poster_url=f'{IMG}/as/{slug}.png', seasons=[{'id': 'saison1', 'label': 'Saison 1', 'langs': ['VOSTFR']}])
@@ -30,6 +30,12 @@ if '--search' in args:
             seasons=[{'number': 1, 'packs': [{'label': 'Saison complète', 'episodes': None, 'versions': [v(5550, '1080p', 'MULTI', 'MULTI', 40, '12.4 GB')]}],
                       'episodes': [{'number': n, 'title': f'Épisode {n}', 'versions': [v(5560 + n, '1080p', 'MULTI', 'MULTI', 30, '1.2 GB'),
                                                                                        v(5570 + n, '720p', 'VOSTFR', 'VOSTFR', 12, '400 MB')]} for n in (1, 2)]}])
+    elif name == 'torrent911' and q.lower() == 'one piece':
+        def v(i, res, lang, fam, seeds, size):
+            return {'id': f'torrent911:film:{i}-one-piece-film-red-{res}', 'release': f'One.Piece.Film.Red.2022.{lang}.{res}.WEB.x264', 'resolution': res,
+                    'source': 'WEB-DL', 'codec': 'x264', 'language': lang, 'language_family': fam, 'size': size, 'size_bytes': 1, 'seeders': seeds, 'leechers': 1}
+        out(type='result', id='torrent911:group:film:one-piece-film-red-2022', source='torrent911', kind='film', title='One Piece Film - Red', year=2022,
+            poster_url=f'{IMG}/tmdb/op-red.png', versions=[v(91001, '1080p', 'MULTI', 'MULTI', 120, '4.1Go'), v(91002, '720p', 'TRUEFRENCH', 'VF', 60, '1.9Go')])
     elif name == 'youtube':
         for i in range(3):
             out(type='result', id=f'youtube:abcdefghij{i}', source='youtube', kind='youtube', title=f'{q} — vidéo {i + 1}', channel='Chaîne Test',
@@ -44,7 +50,7 @@ elif '--details' in args:
             {'id': 'saison1', 'lang': 'VOSTFR', 'label': 'Saison 1 — VOSTFR', 'episodes': [{'n': n, 'label': f'Episode {n}', 'downloaded': False} for n in range(1, 62)]},
             {'id': 'saison1', 'lang': 'VF', 'label': 'Saison 1 — VF', 'episodes': [{'n': n, 'label': f'Episode {n}', 'downloaded': False} for n in range(1, 62)]},
             {'id': 'saison2', 'lang': 'VOSTFR', 'label': 'Saison 2 — VOSTFR', 'episodes': [{'n': n, 'label': f'Episode {n}', 'downloaded': False} for n in range(1, 78)]}])
-    elif ident.startswith('oxtorrent:'):
+    elif ident.startswith(('oxtorrent:', 'torrent911:')):
         out(type='details', id=ident, kind='serie', title='One Piece', release='One.Piece.S01.MULTi.1080p.WEB.x264', size='12.4 GB',
             seeds=40, leech=3, langs=['MULTI'], quality='1080p', season=1, downloadable=True, description='Saison 1 complète.')
     elif ident.startswith('movix:tv'):
@@ -60,7 +66,7 @@ elif '--download' in args:
         a, _, b = part.partition('-')
         nums += list(range(int(a), int(b or a) + 1))
     for i, n in enumerate(nums, 1):
-        item = f'Chapitre {n}' if ident.startswith('anisama:manga') else 'One.Piece.S01.MULTi.1080p.WEB.x264' if ident.startswith('oxtorrent:') else f'Episode {n}'
+        item = f'Chapitre {n}' if ident.startswith('anisama:manga') else 'One.Piece.S01.MULTi.1080p.WEB.x264' if ident.startswith(('oxtorrent:', 'torrent911:')) else f'Episode {n}'
         out(type='item_start', name=item, index=i, total=len(nums))
         for step in range(1, 6):
             time.sleep(0.25)

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Download as DownloadIcon, Search } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { Socket } from 'socket.io-client'
-import { SOURCE_INFO, downloadsService, type DownloadKind, type DownloadSource, type SearchResult, type TorrentGroup } from '@/services/downloadsService'
+import { SOURCE_INFO, downloadsService, isTorrent, type DownloadKind, type DownloadSource, type SearchResult, type TorrentGroup } from '@/services/downloadsService'
 import { useShell } from '@/components/shell/shellContext'
 import { useAuthStore } from '@/stores/authStore'
 import SegmentedControl from '@/components/ui/SegmentedControl'
@@ -30,11 +30,11 @@ interface SearchState { query: string; searchId: string | null; results: SearchR
 let lastSearch: SearchState = { query: '', searchId: null, results: [], sources: {} }
 
 /**
- * Order of the results: anime (anime-sama), manga (anime-sama), films (films.py),
- * films (movix), series (movix), YouTube videos.
+ * Order of the results: anime (anime-sama), manga (anime-sama), torrents (OxTorrent, then Torrent911),
+ * films (films.py), films (movix), series (movix), YouTube videos.
  */
 const ORDER: string[] = ['anisama:anime', 'anisama:manga', 'oxtorrent:film', 'oxtorrent:serie', 'oxtorrent:anime',
-  'films:film', 'movix:film', 'movix:serie', 'youtube:youtube']
+  'torrent911:film', 'torrent911:serie', 'torrent911:anime', 'films:film', 'movix:film', 'movix:serie', 'youtube:youtube']
 export function rank(r: Pick<SearchResult, 'source' | 'kind'>): number {
   const i = ORDER.indexOf(`${r.source}:${r.kind}`)
   return i < 0 ? ORDER.length : i
@@ -46,7 +46,7 @@ export function formatDuration(s?: number | null) {
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`
 }
 
-/** OxTorrent cards: « 5 versions » for a film, « 12 épisodes » for a series. */
+/** Torrent cards (OxTorrent, Torrent911): « 5 versions » for a film, « 12 épisodes » for a series. */
 export function torrentCount(r: SearchResult): string {
   const g = r as TorrentGroup
   if (r.kind === 'film') { const n = g.versions?.length ?? 0; return `${n} version${n > 1 ? 's' : ''}` }
@@ -61,7 +61,7 @@ function subtitleOf(r: SearchResult) {
   // Always say where it comes from: "2 saisons · anime-sama"
   const site = SOURCE_INFO[r.source]?.site
   let detail = ''
-  if (r.source === 'oxtorrent') detail = torrentCount(r)
+  if (isTorrent(r.source)) detail = torrentCount(r)
   else if (r.kind === 'youtube') detail = [r.channel, formatDuration(r.duration)].filter(Boolean).join(' · ')
   else if ((r.kind === 'anime' || r.kind === 'serie') && r.seasons?.length) detail = `${r.seasons.length} saison${r.seasons.length > 1 ? 's' : ''}`
   else if (r.kind === 'manga' && r.langs?.length) detail = r.langs.join(', ')
