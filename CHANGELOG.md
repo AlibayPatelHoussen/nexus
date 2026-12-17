@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — OxTorrent: searches found nothing
+- OxTorrent's portal now sends to Torrent911, another site whose pages Nexus does not read: Nexus followed it and every search ended with « aucun résultat ». The site the portal gives is now used only if it is OxTorrent; otherwise Nexus goes to www.oxtorrent.co, as when the portal's site refuses the server. An address kept by the server before this check is checked again at the next search
+- A results page Nexus can no longer read (torrents on it, but no results table) now says so under the search (« OxTorrent inaccessible : … sa page de résultats a changé ») instead of « aucun résultat »
+
 ### Added — movix: a notification when it goes down or moves, like the films site
 - movix.py follows movix when it changes address: a redirect to its new domain, else the address movix's official page gives (movix.online, « Nos URLs » on the site) — never one of the clones that page lists, nor a blocked domain. The address that works and its API's (read in the site's own script) are kept for the next runs
 - The admins get a notification once per change: « movix en panne », then « movix : nouvelle adresse » (found by itself, nothing to do) or « movix : à toi de jouer » (to paste in Réglages › Bibliothèque › movix), and « movix : ça remarche ». movix answering but its API refusing Nexus: « movix en panne » too

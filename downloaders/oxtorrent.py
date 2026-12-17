@@ -12,9 +12,10 @@ below), turned into a Nexus script like films.py / movix.py / anisama.py:
 
 The site changes domain often: the current one is read from the portal
 https://ww1.click/oxtorrent/ (its iframe); when that one refuses the server
-(Cloudflare's « humain » check on oxtorrent8.cc, December 2026), the known
-addresses of SITES are tried (www.oxtorrent.co). The one that answers is
-remembered for a day in data/oxtorrent.json; OXTORRENT_URL forces one.
+(Cloudflare's « humain » check on oxtorrent8.cc, December 2026) or is not
+OxTorrent (the portal showed Torrent911, another site, December 2026), the known
+addresses of SITES are tried (www.oxtorrent.co). The one that answers with
+OxTorrent's pages is remembered for a day in data/oxtorrent.json; OXTORRENT_URL forces one.
 Two kinds of pages are read: /detail/<n> (the portal's site) and
 /torrent/<n>/<name> (oxtorrent.co, whose ids keep the name: oxtorrent:film:<n>-<name>).
 
@@ -125,17 +126,26 @@ def portal_base():
         return None
 
 
+def is_oxtorrent(r):
+    """The page is OxTorrent's: its name is on it (Torrent911, which the portal showed in December 2026,
+    never names it and lays its results out otherwise: nothing would be found there)."""
+    return "oxtorrent" in (_host(r.url) + " " + (r.text or "")[:300000]).lower()
+
+
 def answers(base):
-    """The site gives its pages to the server (no « humain » check, not down)."""
+    """The site gives its pages to the server (no « humain » check, not down) and is OxTorrent."""
     try:
         r = SESSION.get(base + "/", timeout=20, headers={"Referer": base + "/"})
     except requests.RequestException as e:
         FAILURES.append(f"{_host(base)} ne répond pas ({type(e).__name__})")
         return False
-    if r.status_code == 200:
-        return True
-    FAILURES.append(why_refused(r))
-    return False
+    if r.status_code != 200:
+        FAILURES.append(why_refused(r))
+        return False
+    if not is_oxtorrent(r):
+        FAILURES.append(f"{_host(r.url)} n’est pas OxTorrent (un autre site)")
+        return False
+    return True
 
 
 def site_base(refresh=False):
@@ -148,6 +158,8 @@ def site_base(refresh=False):
         saved = json.loads(BASE_FILE.read_text(encoding="utf-8"))
     except Exception:
         pass
+    if not saved.get("oxtorrent"):            # remembered before its pages were checked (Torrent911): asked again
+        saved = {}
     if not refresh and saved.get("base") and time.time() - saved.get("at", 0) < 86400:
         return saved["base"]
     tried = []
@@ -158,7 +170,7 @@ def site_base(refresh=False):
         if answers(base):
             try:
                 DATA.mkdir(exist_ok=True)
-                BASE_FILE.write_text(json.dumps({"base": base, "at": time.time()}), encoding="utf-8")
+                BASE_FILE.write_text(json.dumps({"base": base, "at": time.time(), "oxtorrent": True}), encoding="utf-8")
             except OSError as e:
                 print(f"{BASE_FILE}: {e}")
             return base
@@ -353,14 +365,22 @@ def next_page(html, n):
 MAX_PAGES = 4     # 50 (60 on oxtorrent.co) rows a page: a series with every episode in 3 languages needs more than one
 
 
+TORRENT_LINK = re.compile(r"""href=["'](?:https?://[^/"']+)?/(?:torrent|detail)/\d+""")
+
+
 def search(query):
     q = query.strip()[:49]              # the site's search box takes 49 characters
     path = "/recherche/" + quote(q)
-    html, _ = get_page(path)
+    html, base = get_page(path)
     SEARCH["failed"] = not html
     if not html:
         return []
     found = parse_results(html)
+    if not found and not re.search(r"<table\b", html, re.I) and len(TORRENT_LINK.findall(html)) >= 10:
+        # Torrents on the page, but no results table: a layout this script does not read — told, not « no results »
+        FAILURES.append(f"{_host(base)} : sa page de résultats a changé, Nexus ne sait plus la lire")
+        SEARCH["failed"] = True
+        return []
     page, n = html, 2
     while n <= MAX_PAGES and next_page(page, n):          # oxtorrent.co: one page after the other
         page = get_page(next_page(page, n), retry_portal=False)[0] or ""
