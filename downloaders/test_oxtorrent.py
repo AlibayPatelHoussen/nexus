@@ -123,6 +123,16 @@ CHALLENGE = (b'<!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</
              b'<noscript>Enable JavaScript and cookies to continue</noscript>'
              b'<script src="/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"></script></body></html>')
 
+# Torrent911, which the portal showed in December 2026: another site, its results laid out as cards (no table),
+# OxTorrent named nowhere — Nexus went there and found nothing, for every search
+T911 = ("<html><head><title>Torrent911 - Telecharger avec Torrent911 Officiel</title></head><body><div class=\"grid\">"
+        + "".join(f'<div class="card"><a href="/torrent/{n}/avatar-{n}">Avatar {n}</a></div>' for n in range(1, 13))
+        + "</div></body></html>")
+
+# oxtorrent.co without a result: its (empty) table, and the « top » torrents on the side
+CO_NONE = ('<html><body><table class="table table-hover"><tbody></tbody></table><div class="sidebar">'
+           + "".join(f'<a href="/torrent/{n}/top-{n}">Top {n}</a>' for n in range(1, 11)) + "</div></body></html>")
+
 
 @unittest.skipIf(ox is None, "bs4 / requests missing")
 class SiteRefused(unittest.TestCase):
@@ -142,6 +152,8 @@ class SiteRefused(unittest.TestCase):
                 status, headers, body = {
                     "cf": (403, {"Server": "cloudflare", "CF-RAY": "8f1-CDG"}, CHALLENGE),
                     "down": (502, {}, b"Bad gateway"),
+                    "cards": (200, {}, T911.encode()),
+                    "none": (200, {}, CO_NONE.encode()),
                 }.get(kind, (200, {}, ROW.encode()))
                 self.send_response(status)
                 for k, v in headers.items():
@@ -188,6 +200,12 @@ class SiteRefused(unittest.TestCase):
 
     def test_a_search_without_results_is_no_error(self):
         self.assertEqual(self.search("/ok"), [])      # the page has Inception only
+        self.assertEqual(self.search("/none"), [])    # no row, only the side's torrents
+
+    def test_a_results_page_it_cannot_read_is_told(self):
+        lines = self.search("/cards")
+        self.assertEqual(lines, [{"type": "error", "message": f"OxTorrent inaccessible : 127.0.0.1:{self.server.server_port} : "
+                                                                "sa page de résultats a changé, Nexus ne sait plus la lire"}])
 
 
 # www.oxtorrent.co, December 2026 (what the server read): same site, but the result rows have no classes
@@ -306,7 +324,8 @@ class OxTorrentCoSeries(unittest.TestCase):
 
 @unittest.skipIf(ox is None, "bs4 / requests missing")
 class PortalRefused(unittest.TestCase):
-    """The portal shows oxtorrent8.cc (Cloudflare's human check): oxtorrent.co is used instead, and remembered."""
+    """The portal shows oxtorrent8.cc (Cloudflare's human check) or Torrent911 (another site): oxtorrent.co is used
+    instead, and remembered."""
 
     def setUp(self):
         import http.server
@@ -336,13 +355,19 @@ class PortalRefused(unittest.TestCase):
             return f"http://127.0.0.1:{srv.server_port}"
 
         self.asked = []
+        self.other = server(lambda path: (200, {}, T911.encode()))
         blocked = server(lambda path: (200, {}, f'<iframe id="main-iframe" src="{self.blocked}/home"></iframe>'.encode())
-                         if path == "/portal" else (403, {"Server": "cloudflare", "CF-RAY": "8f1-CDG"}, CHALLENGE))
+                         if path == "/portal" else
+                         (200, {}, f'<iframe id="main-iframe" src="{self.other}/"></iframe>'.encode())
+                         if path == "/portal911" else (403, {"Server": "cloudflare", "CF-RAY": "8f1-CDG"}, CHALLENGE))
         self.blocked = blocked
 
         def co(path):
             self.asked.append(path)
-            if path in ("/", "/recherche/avatar"):
+            if path == "/":
+                return 200, {}, ("<html><head><title>OxTorrent - Téléchargement de Torrent OxTorrent.co Officiel</title>"
+                                 "</head><body>" + CO_ROWS + "</body></html>").encode()
+            if path == "/recherche/avatar":
                 return 200, {}, CO_ROWS.encode()
             if path == ox.detail_path(CO_ID):
                 return 200, {}, CO_DETAIL.encode()
@@ -350,8 +375,9 @@ class PortalRefused(unittest.TestCase):
         self.co = server(co)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        saved = {"PORTAL": ox.PORTAL, "SITES": ox.SITES, "BASE_FILE": ox.BASE_FILE, "DATA": ox.DATA, "tmdb_match": ox.tmdb_match}
-        ox.PORTAL, ox.SITES, ox.tmdb_match = blocked + "/portal", [self.co], lambda *a: None
+        saved = {"PORTAL": ox.PORTAL, "SITES": ox.SITES, "DEFAULT_BASE": ox.DEFAULT_BASE, "BASE_FILE": ox.BASE_FILE,
+                 "DATA": ox.DATA, "tmdb_match": ox.tmdb_match}
+        ox.PORTAL, ox.SITES, ox.DEFAULT_BASE, ox.tmdb_match = blocked + "/portal", [self.co], self.co, lambda *a: None
         ox.DATA = ox.Path(tmp.name)
         ox.BASE_FILE = ox.DATA / "oxtorrent.json"
         self.addCleanup(lambda: [setattr(ox, k, v) for k, v in saved.items()])
@@ -374,6 +400,19 @@ class PortalRefused(unittest.TestCase):
         self.asked.clear()
         self.assertEqual(ox.site_base(), self.co)                         # a day without asking again
         self.assertEqual(self.asked, [])
+
+    def test_another_site_on_the_portal_is_not_used(self):
+        ox.PORTAL = self.blocked + "/portal911"
+        self.assertEqual(ox.site_base(), self.co)
+        self.assertEqual(ox.FAILURES, [f"127.0.0.1:{self.other.rsplit(':', 1)[1]} n’est pas OxTorrent (un autre site)"])
+        kept = ox.json.loads(ox.BASE_FILE.read_text())
+        self.assertEqual((kept["base"], kept["oxtorrent"]), (self.co, True))
+
+    def test_an_address_kept_before_the_pages_were_checked_is_asked_again(self):
+        ox.PORTAL = self.blocked + "/portal911"
+        ox.BASE_FILE.write_text(ox.json.dumps({"base": self.other, "at": ox.time.time()}))     # Torrent911, kept by an older Nexus
+        self.assertEqual(ox.site_base(), self.co)
+        self.assertEqual(ox.json.loads(ox.BASE_FILE.read_text())["base"], self.co)
 
     def test_search_then_details_on_oxtorrent_co(self):
         ox.json_search("avatar", 0)

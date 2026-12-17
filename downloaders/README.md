@@ -57,13 +57,15 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   file (`-c copy`, the asked language first and default, languages tagged); another video → the film again from Vodix with
   both sounds, in its place (same path: an `.mkv` is written as Matroska, `fmt`). The VO already there without subtitles → only subtitles. Vodix without both
   sounds → the film apart, as before.
-- `oxtorrent.py`: the site's address comes from its portal; when the portal's address refuses the server, the addresses of
-  `SITES` are tried (`www.oxtorrent.co`), and the one that answers is kept a day (`data/oxtorrent.json`, or forced with
-  `OXTORRENT_URL`). Two kinds of pages are read: `/detail/<n>` (the portal's site) and `/torrent/<n>/<name>` (oxtorrent.co:
+- `oxtorrent.py`: the site's address comes from its portal; when the portal's address refuses the server or is not
+  OxTorrent (its name nowhere on the home page: the portal showed Torrent911, another site, in December 2026), the addresses of
+  `SITES` are tried (`www.oxtorrent.co`), and the one that answers with OxTorrent's pages is kept a day (`data/oxtorrent.json`,
+  with `"oxtorrent": true` — an address kept without it is checked again —, or forced with `OXTORRENT_URL`). Two kinds of pages are read: `/detail/<n>` (the portal's site) and `/torrent/<n>/<name>` (oxtorrent.co:
   result rows without classes, the category from the icon, numbered result pages `/page/<n>`, magnet only; its ids keep the name, `oxtorrent:film:<n>-<name>`,
   since `/torrent/<n>` alone is a 404). When no address gives the page (Cloudflare's human check on oxtorrent8.cc since
   December 2026, a site down…), the search says why (« OxTorrent inaccessible : … », shown under the search in Nexus)
-  instead of « no result ». Nexus does not try to pass that check: it is the site's own protection.
+  instead of « no result ». Nexus does not try to pass that check: it is the site's own protection. A results page with
+  torrent links but no results table (a layout the script does not read) is told too: « … sa page de résultats a changé ».
 - A stop (SIGTERM from Nexus: pause, cancel, restart) kills the script's whole process group: ffmpeg ends on
   SIGTERM only at its next packet, never if the host went silent. ffmpeg / ffprobe read with `-rw_timeout`
   (`FFMPEG_RW_TIMEOUT_S`, 60 s); a stream cut short that way (under 95 % of its length) is a failure.
