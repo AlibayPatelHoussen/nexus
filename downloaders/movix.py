@@ -30,8 +30,12 @@ JSON_MODE = nexus_cli.early_json()
 
 TMDB_KEY    = os.environ.get("TMDB_API_KEY") or nexus_cli.env_value("TMDB_API_KEY")
 TMDB_BASE   = "https://api.themoviedb.org/3"
-MOVIX_API   = "https://api.movix.ninja/api"     # Nexus copy: was api.movix.college (403 since December 2026)
-MOVIX_SITE  = "https://movix.ninja"          # Nexus copy: was movix.college (moved December 2026)
+# Nexus copy: movix moves (movix.college → movix.ninja, December 2026): these are the addresses written here,
+# data/movix_site.json keeps the ones that work now (use_site(), « Adresse du site » below)
+DEFAULT_SITE_URL = "https://movix.ninja"
+DEFAULT_API_URL  = "https://api.movix.ninja/api"
+MOVIX_SITE  = DEFAULT_SITE_URL
+MOVIX_API   = DEFAULT_API_URL
 
 # ── Dossiers serveur ──────────────────────────────────────────────────────────
 SERIES_DIR  = "/media/series"
@@ -140,6 +144,270 @@ SESSION.headers.update({
     "Origin":  MOVIX_SITE,
 })
 
+# ── Adresse du site (elle change) ─────────────────────────────────────────────
+# Nexus copy: movix moves from one domain to another (movix.college → movix.ninja). The address that
+# works is kept in data/movix_site.json (out of Git: updates keep it; Nexus' Réglages can set it) with
+# its API's, read in the site's own script. When the site stops answering, the script follows it: a
+# redirect to its new domain, else the address movix's official page gives (movix.online, « Nos URLs »
+# on the site) — never a domain that page lists as a clone or as blocked (clones copy movix's look).
+# ok / why / down_since / lost: what Nexus tells the admins (« en panne », « nouvelle adresse »).
+
+SITE_FILE    = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "movix_site.json")
+OFFICIAL_URL = "https://movix.online"
+_MAX_TRIES   = 8
+_ALLOW_PRIVATE = False   # (tests: local servers)
+_DOMAIN = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}"
+_SITE_NAME = re.compile(r"""og:site_name["'][^>]*content=["']Movix["']|content=["']Movix["'][^>]*og:site_name""", re.I)
+# « La seule adresse active de Movix est movix.ninja », « La bonne adresse de Movix en ce moment est … »,
+# « Seul movix.ninja est actif »
+_ACTIVE = (
+    re.compile(rf"(?:adresse|url|domaine|lien)\s+(?:(?:officiel(?:le)?|active|actuelle)\s+)*(?:de\s+movix\s+)?"
+               rf"(?:(?:active|actuelle)\s+)?(?:en\s+ce\s+moment\s+)?(?:est|:)\s+({_DOMAIN})", re.I),
+    re.compile(rf"\bseul(?:e|ement)?\s+({_DOMAIN})\s+est\s+acti(?:f|ve)", re.I),
+)
+_DISOWNED = re.compile(r"prétend|usurp|faux|fake|clone|rabat|bloqu|expir|banni|fraud", re.I)
+
+
+def _load_site():
+    try:
+        with open(SITE_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_site(data):
+    try:
+        os.makedirs(os.path.dirname(SITE_FILE), exist_ok=True)
+        tmp = f"{SITE_FILE}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, SITE_FILE)
+    except OSError:
+        pass
+
+
+def _origin(u):
+    """https://<domain> of an address (movix lives at its domain's root), else None"""
+    if not isinstance(u, str) or not u.strip():
+        return None
+    u = u.strip()
+    if not re.match(r"https?://", u, re.I):
+        u = "https://" + u
+    p = urlparse(u)
+    if p.scheme not in ("http", "https") or not p.hostname or "@" in p.netloc:
+        return None
+    return f"{p.scheme}://{p.netloc}".lower()
+
+
+def _host(u):
+    return (urlparse(u or "").hostname or "").lower()
+
+
+def _public(u):
+    """An address read on a page never sends the server to its own network"""
+    if _ALLOW_PRIVATE:
+        return True
+    import ipaddress
+    host = _host(u)
+    if not host or host == "localhost" or host.endswith((".local", ".localhost", ".internal", ".lan", ".home")):
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." in host
+
+
+def _probe(url):
+    """One try (an address that is gone must not cost three)"""
+    try:
+        return SESSION.get(url, timeout=15)
+    except requests.RequestException:
+        return None
+
+
+def _is_movix(r):
+    """movix itself: its page names it (og:site_name « Movix »)"""
+    return bool(r is not None and r.status_code < 400 and _SITE_NAME.search(r.text or ""))
+
+
+def _plain(fragment):
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", fragment or "")))
+
+
+def official_address(page):
+    """What movix's official page says: (its active address or None, the domains it disowns — clones,
+    blocked or expired ones)."""
+    page = page or ""
+    bad = set()
+    items = re.findall(r"<li[^>]*>(.*?)</li>", page, re.S | re.I)
+    clones = re.findall(r"""<ul[^>]*class=["'][^"']*clones[^"']*["'][^>]*>(.*?)</ul>""", page, re.S | re.I)
+    for li in items:
+        if _DISOWNED.search(_plain(li)):
+            bad.update(d.lower() for d in re.findall(_DOMAIN, _plain(li), re.I))
+    for ul in clones:
+        bad.update(d.lower() for d in re.findall(_DOMAIN, _plain(ul), re.I))
+    # Its descriptions, its questions and answers (ld+json) and its text (without its scripts)
+    said = re.findall(r"""<meta[^>]+content=["']([^"']+)""", page, re.I)
+    said += re.findall(r"""<script[^>]+application/ld\+json[^>]*>(.*?)</script>""", page, re.S | re.I)
+    said.append(re.sub(r"<(script|style)\b.*?</\1\s*>", " ", page, flags=re.S | re.I))
+    votes = {}
+    for chunk in said:
+        text = _plain(chunk)
+        for pattern in _ACTIVE:
+            for m in pattern.finditer(text):
+                d = m.group(1).lower()
+                if d not in bad:
+                    votes[d] = votes.get(d, 0) + 1
+    best = max(votes, key=votes.get) if votes else None
+    return (_origin(best) if best else None), bad
+
+
+def _read_official(saved):
+    """movix's official page (the address its site gives, else movix.online): what it says, or (None, ∅)"""
+    for page in dict.fromkeys(filter(None, (_origin(saved.get("official")), _origin(OFFICIAL_URL)))):
+        if not _public(page):
+            continue
+        r = _probe(page + "/")
+        if r is not None and r.status_code < 400:
+            named, bad = official_address(r.text)
+            if named or bad:
+                return named, bad
+    return None, set()
+
+
+def _site_script(r):
+    """The site's main script (the addresses of its API and of its official page are written there):
+    its module scripts, « index-… » first (polyfills come before it), the first one naming an API"""
+    srcs = re.findall(r"""<script[^>]+type=["']module["'][^>]*\ssrc=["']([^"']+\.js)""", r.text or "", re.I)
+    srcs.sort(key=lambda src: "/index" not in src)
+    for src in srcs[:3]:
+        try:
+            s = SESSION.get(urljoin(r.url, src), timeout=30)
+        except requests.RequestException:
+            continue
+        if s.status_code == 200 and "https://api." in s.text:
+            return s.text
+    return ""
+
+
+def api_of(script, site):
+    """movix's API, written in its script: api.<the site's domain> (https://api.movix.ninja → …/api), else
+    the api.<domain> with the site's name it calls most — never another one (TMDB's is there too)"""
+    hosts = [h.lower() for h in re.findall(rf"https://(api\.{_DOMAIN})", script or "", re.I)]
+    domain = _host(site)
+    if f"api.{domain}" in hosts:
+        return f"https://api.{domain}/api"
+    name = domain.split(".")[0]
+    ours = [h for h in hosts if name and name in h.split(".")[1:-1]]
+    return f"https://{max(set(ours), key=ours.count)}/api" if ours else None
+
+
+def official_of(script):
+    """The official page the site links to (« Nos URLs »)"""
+    m = re.search(r"""ourUrls[`"'][^{}]{0,120}?(?:href|path)\s*:\s*[`"'](https?://[^`"']+)""", script or "")
+    return _origin(m.group(1)) if m else None
+
+
+_SITE = {}
+
+
+def site_url(refresh=False):
+    """The address of movix that answers now (see above), its API's in _SITE["api"]; remembered for
+    next time. None when movix cannot be found. refresh: read the API's address again (Nexus' check)."""
+    if "url" in _SITE:
+        return _SITE["url"]
+    saved = _load_site()
+    trusted = list(dict.fromkeys(filter(None, (_origin(saved.get("url")), _origin(DEFAULT_SITE_URL)))))
+    used = trusted[0]
+    queue = list(trusted)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    official = None    # (address, disowned), once read
+    asked = False      # its address tried
+    i = 0
+    while i < len(queue) and i < _MAX_TRIES:
+        u = queue[i]
+        i += 1
+        r = _probe(u)
+        if _is_movix(r):
+            now = _origin(r.url)
+            if now not in trusted and official is None:      # taken elsewhere: not to a domain movix disowns
+                official = _read_official(saved)
+            if now in trusted or _host(now) not in official[1]:
+                return _found(saved, now, u, used, r, stamp, refresh, from_official=u not in trusted)
+        if i == len(queue) and not asked:
+            # Nothing answers (or a domain movix disowns): where movix's official page says it is now
+            asked = True
+            official = official or _read_official(saved)
+            if official[0] and official[0] not in queue and _public(official[0]):
+                queue.append(official[0])
+    _save_site(dict(saved, ok=False, why="site", checked=stamp, down_since=saved.get("down_since") or stamp,
+                    url=saved.get("url") or used))
+    _SITE["url"] = None
+    return None
+
+
+def _found(saved, now, tried, used, r, stamp, refresh, from_official):
+    data = dict(saved, url=now, checked=stamp, ok=True)
+    data.pop("down_since", None)
+    data.pop("why", None)
+    moved = now != _origin(saved.get("url"))
+    if moved or refresh or not saved.get("api"):
+        script = _site_script(r)
+        data["api"] = api_of(script, now) or saved.get("api") or DEFAULT_API_URL
+        data["official"] = official_of(script) or saved.get("official")
+    if moved:
+        data["previous"] = saved.get("url")
+        data["found"] = stamp
+        data["lost"] = used if used and tried != used else None     # the old address stopped answering
+        data["how"] = ("redirect" if _host(tried) != _host(now) else "official" if from_official
+                       else "default" if tried == _origin(DEFAULT_SITE_URL) else "saved")
+        if saved.get("url"):
+            info(f"Nouvelle adresse de movix : {_host(now)}")
+    elif saved.get("ok") is False and saved.get("why") == "api":
+        # Its API was refusing: down for Nexus until a call answers again (note_api)
+        data.update(ok=False, why="api", down_since=saved.get("down_since") or stamp)
+    _save_site(data)
+    _SITE.update(url=now, api=data.get("api") or DEFAULT_API_URL)
+    return now
+
+
+# What movix's API answered during this run (note_api)
+_API_SEEN = {"ok": 0, "bad": 0}
+
+
+def note_api():
+    """After a run: movix answers but its API refused every call (Cloudflare, gone) → down for Nexus;
+    a call answering again → back."""
+    saved = _load_site()
+    if not saved.get("url") or (saved.get("ok") is False and saved.get("why") != "api"):
+        return            # movix itself not found: that is what Nexus tells
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if _API_SEEN["ok"]:
+        if saved.get("ok") is False:
+            data = dict(saved, ok=True, checked=stamp)
+            data.pop("why", None)
+            data.pop("down_since", None)
+            _save_site(data)
+    elif _API_SEEN["bad"] and saved.get("ok") is not False:
+        _save_site(dict(saved, ok=False, why="api", checked=stamp, down_since=stamp))
+
+
+def use_site(refresh=False):
+    """Before a run: movix's address now (followed when it moved) and its API's, for every page and call"""
+    global MOVIX_SITE, MOVIX_API
+    if site_url(refresh):
+        MOVIX_SITE, MOVIX_API = _SITE["url"], _SITE["api"]
+    else:
+        saved = _load_site()
+        MOVIX_SITE = _origin(saved.get("url")) or DEFAULT_SITE_URL
+        MOVIX_API = saved.get("api") or DEFAULT_API_URL
+    SESSION.headers.update({"Referer": MOVIX_SITE + "/", "Origin": MOVIX_SITE})
+    VODIX_HEADERS.update({"Referer": MOVIX_SITE + "/", "Origin": MOVIX_SITE})
+    PAGE_API.site = MOVIX_SITE
+    return _SITE.get("url")     # None: movix not found (the addresses kept are used all the same)
+
 # Nexus copy: since December 2026 movix's API answers browsers only: Cloudflare refuses scripts
 # (a 403 page, for its old address too) but serves movix's own page. The calls are made by a
 # movix page in the headless browser the players already use: the same requests as the site's.
@@ -151,6 +419,7 @@ class PageApi:
         self.lock = threading.Lock()
         self.ready = threading.Event()
         self.started = False
+        self.failed = None      # « browser » (Chromium does not start here) / « site » (movix's page does not open)
         self.loop = self.page = self.browser = self.pw = None
 
     def _run(self):
@@ -167,10 +436,16 @@ class PageApi:
             self.browser = await self.pw.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
             ctx = await self.browser.new_context(locale="fr-FR", user_agent=UA)
             page = await ctx.new_page()
+        except Exception as e:
+            self.failed = "browser"
+            print(f"movix : navigateur pour l'API : {e}")
+            return
+        try:
             await page.goto(self.site + "/robots.txt", wait_until="commit", timeout=30000)   # light page, the site's origin
             self.page = page
         except Exception as e:
-            print(f"movix : navigateur pour l'API : {e}")
+            self.failed = "site"
+            print(f"movix : page de {self.site} : {e}")
 
     def get(self, url, timeout=40):
         """(status, text) of url fetched by the page; (None, "") when the browser cannot run."""
@@ -212,7 +487,13 @@ def movix_get(path, params=None):
     url = path if path.startswith("http") else MOVIX_API + path
     if params:
         url += ("&" if "?" in url else "?") + urlencode(params)
-    return PAGE_API.get(url)
+    status, text = PAGE_API.get(url)
+    # Refused (Cloudflare), unreachable, broken — not a title movix does not have (404)
+    if status == 200:
+        _API_SEEN["ok"] += 1
+    elif (status in (None, 0, 403) or status >= 500) and PAGE_API.failed != "browser":
+        _API_SEEN["bad"] += 1
+    return status, text
 
 
 def get_json(url, params=None):
@@ -560,11 +841,15 @@ async def download_episode(tmdb_id, season, episode, lang_filter, output_file):
 async def main():
     print()
     print(c("  +==================================================+", CY))
-    print(c("  |  movix.ninja -- Films & Series Downloader          |", B, CY))
+    print(c("  |  movix -- Films & Series Downloader                |", B, CY))
     print(c("  |  Films  → /media/films                           |", DIM))
     print(c("  |  Series → /media/series                          |", DIM))
     print(c("  +==================================================+", CY))
     print()
+    if use_site():          # Nexus copy: movix's address now (it moves)
+        info(f"movix : {_host(MOVIX_SITE)}")
+    else:
+        warn(f"movix ne répond pas ({_host(MOVIX_SITE)}) et sa nouvelle adresse n'a pas été trouvée")
 
     while True:
         print()
@@ -1696,6 +1981,11 @@ async def json_download(args):
 def json_main():
     args = nexus_cli.parser("movix.py — mode Nexus").parse_args()
     try:
+        if args.site:
+            check_site()
+            nexus_cli.emit("done")
+            return
+        use_site()
         if args.search is not None:
             json_search(args.search, args.limit)
             nexus_cli.emit("done")
@@ -1706,6 +1996,23 @@ def json_main():
             sys.exit(asyncio.run(json_download(args)))
     except ValueError as e:
         nexus_cli.fail(str(e))
+    finally:
+        note_api()       # what Nexus tells the admins (the end of the run is read by Nexus)
+
+
+# A film movix has (its API answers for it when it works): the check every 6 hours
+CHECK_PATH = "/links/movie/155"
+
+
+def check_site():
+    """--site (Nexus, every 6 hours and when an admin pastes a link): where movix is now, and whether
+    its API answers through its page."""
+    if use_site(refresh=True):
+        movix_get(CHECK_PATH)
+        note_api()
+        PAGE_API.close()
+    data = _load_site()
+    nexus_cli.emit("site", ok=bool(data.get("ok")), url=data.get("url"), api=data.get("api"), why=data.get("why"))
 
 
 if __name__ == "__main__" and JSON_MODE:

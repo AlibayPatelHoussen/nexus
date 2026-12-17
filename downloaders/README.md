@@ -28,7 +28,16 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
 - `movix.py --lang VOSTFR` downloads the VOSTFR or nothing: the players listed under that language first, then the
   sources whose name says it. A source that does not say its language is taken for VF only (with movix's own player,
   which plays the French dub), never one of the other language; « Aucune source en VOSTFR n'a fonctionné » otherwise.
-- `movix.py` calls movix's API (`api.movix.ninja`) from a movix page (`MOVIX_SITE`: `movix.ninja`, before December 2026 `movix.college`; `PageApi`, headless Chromium, started at
+- movix moves from one domain to another (`movix.college` → `movix.ninja`, December 2026). The address that works and its
+  API's are kept in `data/movix_site.json` (not versioned; Réglages › Bibliothèque › movix writes it too, tried first) and
+  used for every page and call of a run (`use_site()`): when the site stops answering, `site_url()` follows a redirect to
+  its new domain, else the address movix's official page gives (movix.online, the « Nos URLs » link of the site, read in
+  its script) — never a domain that page lists as a clone or as blocked, never a local address. The API's address is read
+  in the site's own script (`api_of`: `api.<its domain>`, never TMDB's). A run whose API calls all failed (refused,
+  unreachable, 5xx — not a 404) marks it down (`why: api`, `note_api`) until one answers. `DEFAULT_SITE_URL` /
+  `DEFAULT_API_URL` are the last addresses known when the script was written. `--json --site` only looks for the site
+  and calls its API once (Nexus runs it every 6 hours and tells the admins when it is down, moved or must be pasted).
+- `movix.py` calls movix's API (`api.movix.ninja`) from a movix page (`MOVIX_SITE`; `PageApi`, headless Chromium, started at
   the first call, one per script): Cloudflare answers scripts with a 403 page since December 2026, the site's own page gets
   its answers. Languages of a film: fstream (VFF / VFQ / VOSTFR), wiflix, swiftflow and cpasmal (`vf` / `vostfr`).
 - VOSTFR without a VOSTFR player (most films since December 2026; an episode when its players fail): `vo_with_subtitles`

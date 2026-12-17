@@ -122,24 +122,29 @@ export const followCadence = (sourceId: string | undefined) =>
 export interface CatalogueInfo { count: number; updatedAt: string | null; refreshing: boolean; last: { at: string; added: number; error: string | null } | null }
 
 /** The films site's address (films.py follows it when it moves; an admin can paste the new one) */
-export interface FilmsSite {
+/** The sites the download scripts follow when they move (Réglages › Bibliothèque) */
+export type SiteName = 'films' | 'movix'
+
+export interface SiteInfo {
   url:      string
   host:     string
   /** Answering the last time the script tried (null: not tried yet) */
   ok:       boolean | null
-  how:      'default' | 'saved' | 'redirect' | 'mirror' | 'manual' | null
+  /** Why it does not work: « site » (not found), « api » (movix answers, its API refuses) */
+  why:      'site' | 'api' | null
+  how:      'default' | 'saved' | 'redirect' | 'mirror' | 'official' | 'manual' | null
   found:    string | null
   checked:  string | null
   previous: string | null
 }
 
 export const downloadsService = {
-  async filmsSite(): Promise<FilmsSite | null> {
-    const { data } = await api.get<{ data: FilmsSite | null }>('/downloads/films-site')
+  async site(name: SiteName): Promise<SiteInfo | null> {
+    const { data } = await api.get<{ data: SiteInfo | null }>(`/downloads/${name}-site`)
     return data.data
   },
-  async setFilmsSite(url: string): Promise<FilmsSite> {
-    const { data } = await api.put<{ data: FilmsSite }>('/downloads/films-site', { url })
+  async setSite(name: SiteName, url: string): Promise<SiteInfo> {
+    const { data } = await api.put<{ data: SiteInfo }>(`/downloads/${name}-site`, { url })
     return data.data
   },
   catalogue: async () => (await api.get<{ data: CatalogueInfo }>('/downloads/catalogue')).data.data,

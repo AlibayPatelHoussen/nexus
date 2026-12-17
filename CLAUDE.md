@@ -91,12 +91,15 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   watch page with the original audio (+ the French one for a film) + French subtitles beside it (`vo_with_subtitles`).
   One file per film: a language asked when the other is there joins its file (`add_language`: only the missing sound when
   the file is Vodix's video, else the film again from Vodix with both sounds, same path); subtitles `.fr.srt` then.
-  The films site moves domains: `films.py` keeps the working address in `downloaders/data/films_site.json` and follows
-  the site itself (`site_url()`: redirect, « nouvelle adresse » page, addresses seen before; never private hosts); admins
-  see / paste it in Réglages › Bibliothèque › Site de films (`services/filmsSite.ts`, `GET|PUT /api/downloads/films-site`).
-  After each films.py run (`onScriptEnd`) and every 6 h (`films.py --site`), `syncFilmsSite` compares the file's `ok` / `url`
-  with what admins were told (`app_settings('films_site')`) and pushes « en panne », « nouvelle adresse », « à toi de jouer »,
-  « ça remarche » once per change.
+  The films site and movix move domains: `films.py` / `movix.py` keep the working address in `downloaders/data/<films|movix>_site.json`
+  and follow the site themselves (`site_url()`; films: redirect, « nouvelle adresse » page, addresses seen before; movix: redirect,
+  else the address its official page gives — movix.online, « Nos URLs » —, never a domain that page lists as a clone or blocked,
+  its API read in the site's own script (`api_of`); never private hosts); admins see / paste it in Réglages › Bibliothèque ›
+  Site de films / movix (`services/sites.ts`, `GET|PUT /api/downloads/<films|movix>-site`, `pages/settings/SiteRows.tsx`).
+  After each run of the script (`onScriptEnd`) and every 6 h (`--site`; movix's also calls its API through the page), `syncSite`
+  compares the file's `ok` / `url` with what admins were told (`app_settings('<films|movix>_site')`) and pushes « en panne »,
+  « nouvelle adresse », « à toi de jouer », « ça remarche » once per change (movix answering but its API refusing every call of a
+  run, `why: api`: « movix en panne » only).
 - **IPTV**: `downloaders/iptv/` (standard library only) builds one catalogue from the iptv-org API and the
   Free-TV playlist (`freetv.py`), checks streams, and looks up the stream behind a YouTube / Twitch /
   Dailymotion live page with yt-dlp (`resolver.py`). `services/iptv.ts` keeps it in the `iptv_*` tables
