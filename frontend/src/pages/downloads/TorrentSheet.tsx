@@ -199,7 +199,7 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
               {r.year && <span className="tabular">{r.year}</span>}
             </div>
             <p className="text-caption text-label2">
-              Source : <span className="text-label">{SOURCE_INFO.oxtorrent.site}</span> · script <span className="font-mono">{SOURCE_INFO.oxtorrent.script}</span>
+              Source : <span className="text-label">{SOURCE_INFO[r.source]?.site}</span> · script <span className="font-mono">{SOURCE_INFO[r.source]?.script}</span>
             </p>
             {r.description && <p className="text-subhead text-label2 line-clamp-4">{r.description}</p>}
           </div>

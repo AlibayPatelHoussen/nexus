@@ -2137,7 +2137,7 @@ test('youtube: videos of /media/youtube with channel, duration and thumbnail; pl
   await page.context().close()
 })
 
-test('downloads: one search over the five scripts, choose chapters, queue runs with live progress', async () => {
+test('downloads: one search over the six scripts, choose chapters, queue runs with live progress', async () => {
   const page = await newPage(admin, { width: 1280, height: 800 })
   await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })
   await page.fill('input[type=search]', 'one piece')
@@ -2148,12 +2148,12 @@ test('downloads: one search over the five scripts, choose chapters, queue runs w
   await page.locator('button', { hasText: 'Manga' }).filter({ hasText: 'One Piece' }).first().waitFor()
   await page.waitForSelector('text=One Piece Stampede', { timeout: 10000 })
   await page.waitForSelector('text=one piece — vidéo 1')
-  // Fixed order, whatever script answered first: anime, manga, OxTorrent, films.py film, movix film, movix series, then YouTube
+  // Fixed order, whatever script answered first: anime, manga, OxTorrent, Torrent911, films.py film, movix film, movix series, then YouTube
   await page.waitForSelector('text=Recherche dans', { state: 'detached', timeout: 10000 })
   const order = await page.evaluate(() => [...document.querySelectorAll('button[aria-label]')]
     .map((b) => b.getAttribute('aria-label')).filter((l) => /, (anime|manga|film|serie)$|vidéo \d$/.test(l)))
-  eq(order, ['One Piece, anime', 'One Piece, manga', 'One Piece, serie', 'One Piece Stampede, film', 'One Piece Film - Red, film',
-    'One Piece, serie', 'one piece — vidéo 1', 'one piece — vidéo 2', 'one piece — vidéo 3'], 'results order')
+  eq(order, ['One Piece, anime', 'One Piece, manga', 'One Piece, serie', 'One Piece Film - Red, film', 'One Piece Stampede, film',
+    'One Piece Film - Red, film', 'One Piece, serie', 'one piece — vidéo 1', 'one piece — vidéo 2', 'one piece — vidéo 3'], 'results order')
   // Filter by type
   await page.click('[role=radio]:has-text("YouTube")')
   eq(await page.locator('text=One Piece Stampede').count(), 0, 'films hidden by the YouTube filter')
@@ -2194,6 +2194,14 @@ test('downloads: one search over the five scripts, choose chapters, queue runs w
   await page.waitForSelector('text=One Piece ajouté à la file')
   await page.click('[role=radio]:has-text("File")')
   await page.waitForSelector('text=S01E02 · 720p VOSTFR')
+  // Torrent911: the same versions sheet, its own source; the recommended version goes to the queue
+  await page.click('[role=radio]:has-text("Rechercher")')
+  await page.locator('button', { hasText: '2 versions · Torrent911' }).first().click()
+  await page.waitForSelector('text=Source : Torrent911')
+  await page.click('button:has-text("Télécharger · 1080p MULTI")')
+  await page.waitForSelector('text=One Piece Film - Red ajouté à la file')
+  await page.click('[role=radio]:has-text("File")')
+  await page.waitForSelector('text=1080p MULTI · Torrent911')
   await page.context().close()
 })
 

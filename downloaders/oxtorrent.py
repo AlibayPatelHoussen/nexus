@@ -19,6 +19,10 @@ OxTorrent's pages is remembered for a day in data/oxtorrent.json; OXTORRENT_URL 
 Two kinds of pages are read: /detail/<n> (the portal's site) and
 /torrent/<n>/<name> (oxtorrent.co, whose ids keep the name: oxtorrent:film:<n>-<name>).
 
+This file is also the engine of torrent911.py (Torrent911, a site of the same family):
+use_site() gives it that site's name, addresses and ids. Torrent911 lists its results as
+cards without size or seeds: the pages of the matching ones are read (DETAIL_LIMIT).
+
 Where files go (what the Nexus library expects):
     films   <dest>/<Titre (Année)>/<vidéo>       (video files of the torrent, flattened)
     séries  <dest>/<Titre>/<contenu du torrent>  (episodes found by their S01E02 names)
@@ -62,7 +66,7 @@ import time
 import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urljoin
 
 import nexus_cli
 
@@ -73,10 +77,21 @@ from bs4 import BeautifulSoup
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
+SOURCE = "oxtorrent"        # ids (oxtorrent:film:…), hints, work folders, the kept address' mark
+NAME = "OxTorrent"          # in messages
+URL_ENV = "OXTORRENT_URL"   # forces the address
 PORTAL = "https://ww1.click/oxtorrent/"
 SITES = ["https://www.oxtorrent.co"]     # tried after the portal's address (same pages, no « humain » check)
 DEFAULT_BASE = SITES[0]
 BASE_FILE = DATA / "oxtorrent.json"
+
+
+def use_site(source, name, sites, portal=None):
+    """Another site of the same family (torrent911.py): its ids, name, addresses and kept address."""
+    global SOURCE, NAME, URL_ENV, PORTAL, SITES, DEFAULT_BASE, BASE_FILE
+    SOURCE, NAME, URL_ENV = source, name, source.upper() + "_URL"
+    PORTAL, SITES, DEFAULT_BASE = portal, list(sites), sites[0]
+    BASE_FILE = DATA / f"{source}.json"
 
 FILMS_DIR = os.environ.get("FILMS_PATH") or "/media/films"
 SERIES_DIR = os.environ.get("SERIES_PATH") or "/media/series"
@@ -115,42 +130,46 @@ def _host(url):
 
 
 def portal_base():
-    """The address the portal shows in its iframe (None when it cannot be read)."""
+    """The address the portal shows in its iframe (None when it cannot be read, or the site has no portal)."""
+    if not PORTAL:
+        return None
     try:
         r = SESSION.get(PORTAL, timeout=15)
         m = re.search(r"<iframe[^>]+id=[\"']main-iframe[\"'][^>]+src=[\"'](https?://[^\"'/]+)", r.text) \
-            or re.search(r"<iframe[^>]+src=[\"'](https?://[^\"'/]*oxtorrent[^\"'/]*)", r.text, re.I)
+            or re.search(r"<iframe[^>]+src=[\"'](https?://[^\"'/]*" + re.escape(SOURCE) + r"[^\"'/]*)", r.text, re.I)
         return m.group(1).rstrip("/") if m else None
     except requests.RequestException as e:
         print(f"portail: {e}")
         return None
 
 
-def is_oxtorrent(r):
-    """The page is OxTorrent's: its name is on it (Torrent911, which the portal showed in December 2026,
-    never names it and lays its results out otherwise: nothing would be found there)."""
-    return "oxtorrent" in (_host(r.url) + " " + (r.text or "")[:300000]).lower()
+def is_site(r):
+    """The page is this site's: its name is on it (Torrent911, which OxTorrent's portal showed in December 2026,
+    never names OxTorrent and lays its results out otherwise: nothing would be found there)."""
+    return SOURCE in (_host(r.url) + " " + (r.text or "")[:300000]).lower()
 
 
 def answers(base):
-    """The site gives its pages to the server (no « humain » check, not down) and is OxTorrent."""
+    """The address the site gives its pages from (no « humain » check, not down, this site), None if it does not.
+    A redirect to another domain (the site moved) gives the new one."""
     try:
         r = SESSION.get(base + "/", timeout=20, headers={"Referer": base + "/"})
     except requests.RequestException as e:
         FAILURES.append(f"{_host(base)} ne répond pas ({type(e).__name__})")
-        return False
+        return None
     if r.status_code != 200:
         FAILURES.append(why_refused(r))
-        return False
-    if not is_oxtorrent(r):
-        FAILURES.append(f"{_host(r.url)} n’est pas OxTorrent (un autre site)")
-        return False
-    return True
+        return None
+    if not is_site(r):
+        FAILURES.append(f"{_host(r.url)} n’est pas {NAME} (un autre site)")
+        return None
+    moved = re.match(r"https?://[^/]+", r.url or "")
+    return moved.group(0) if moved and _host(moved.group(0)) != _host(base) else base
 
 
 def site_base(refresh=False):
-    """Current OxTorrent address: OXTORRENT_URL, else the first of the portal's / SITES that answers (remembered a day)."""
-    forced = os.environ.get("OXTORRENT_URL")
+    """Current address: OXTORRENT_URL (URL_ENV), else the first of the portal's / SITES that answers (remembered a day)."""
+    forced = os.environ.get(URL_ENV)
     if forced:
         return forced.rstrip("/")
     saved = {}
@@ -158,7 +177,7 @@ def site_base(refresh=False):
         saved = json.loads(BASE_FILE.read_text(encoding="utf-8"))
     except Exception:
         pass
-    if not saved.get("oxtorrent"):            # remembered before its pages were checked (Torrent911): asked again
+    if not saved.get(SOURCE):                 # remembered before its pages were checked (Torrent911): asked again
         saved = {}
     if not refresh and saved.get("base") and time.time() - saved.get("at", 0) < 86400:
         return saved["base"]
@@ -167,10 +186,11 @@ def site_base(refresh=False):
         if not base or base in tried:
             continue
         tried.append(base)
-        if answers(base):
+        base = answers(base)
+        if base:
             try:
                 DATA.mkdir(exist_ok=True)
-                BASE_FILE.write_text(json.dumps({"base": base, "at": time.time(), "oxtorrent": True}), encoding="utf-8")
+                BASE_FILE.write_text(json.dumps({"base": base, "at": time.time(), SOURCE: True}), encoding="utf-8")
             except OSError as e:
                 print(f"{BASE_FILE}: {e}")
             return base
@@ -207,7 +227,7 @@ def get_page(path, retry_portal=True):
 
 
 def unreachable():
-    return "OxTorrent inaccessible : " + (FAILURES[-1] if FAILURES else "le site ne répond pas")
+    return f"{NAME} inaccessible : " + (FAILURES[-1] if FAILURES else "le site ne répond pas")
 
 
 # ── Release names ─────────────────────────────────────────────────────────────
@@ -328,9 +348,18 @@ def _row_category(tr, name_cell):
 
 def parse_results(html):
     """Rows of the result table: name, detail id, category, size, seeds, leech.
-    The portal's site names its cells (liste-accueil-*); oxtorrent.co does not: name, size, seeds, leech in that order."""
+    The portal's site names its cells (liste-accueil-*); oxtorrent.co does not: name, size, seeds, leech in that order.
+    Torrent911 shows cards (.banner-byx: title, « FILMS » / « SERIES »), without size nor seeds: card=True, its page tells."""
     soup = BeautifulSoup(html, "html.parser")
     out = []
+    for card in soup.select(".banner-byx"):
+        a = next((x for x in card.select(".banner-title a[href]") if detail_id(x["href"])), None)
+        if not a:
+            continue
+        cat = card.select_one(".banner-qualite")
+        out.append({"detail": detail_id(a["href"]), "name": (a.get("title") or a.get_text(" ", strip=True)).strip(),
+                    "category": cat.get_text(" ", strip=True) if cat else "", "size": "", "seeds": 0, "leech": 0,
+                    "card": True})
     for tr in soup.select("table tr"):
         a = next((x for x in tr.find_all("a", href=True) if detail_id(x["href"])), None)
         if not a:
@@ -356,13 +385,45 @@ def parse_results(html):
 
 
 SEARCH = {"failed": False}     # the last search could not read the site (json_search says why)
-PAGE_LINK = re.compile(r"""href=["'](?:https?://[^/"']+)?(/recherche/[^"']*?/page/(\d+))["']""")
+PAGE_LINK = re.compile(r"""href=["'](?:https?://[^/"']+)?(/recherche/[^"']*?/(?:page/)?(\d+))["']""")
 
 
-def next_page(html, n):
-    """oxtorrent.co: the link to result page n (/recherche/<q>/page/<n>), as the page gives it."""
-    return next((m.group(1) for m in PAGE_LINK.finditer(html or "") if int(m.group(2)) == n), None)
+def next_page(html, n, path=None):
+    """The link to result page n, as the page gives it: /recherche/<q>/page/<n> (oxtorrent.co), or /recherche/<q>/<n>
+    (Torrent911: only a link of this search, path — the portal's site numbers its pages 51, 101… after the search)."""
+    for m in PAGE_LINK.finditer(html or ""):
+        link = m.group(1)
+        if int(m.group(2)) != n:
+            continue
+        if "/page/" in link or (path and unquote(link.rsplit("/", 1)[0]).lower() == unquote(path).lower()):
+            return link
+    return None
+
+
 MAX_PAGES = 4     # 50 (60 on oxtorrent.co) rows a page: a series with every episode in 3 languages needs more than one
+DETAIL_LIMIT = 120     # cards without size nor seeds (Torrent911): the pages of the first ones are read, the others left out
+
+
+def fill_cards(rows):
+    """Torrent911's cards: size, seeds, release name and category from each one's page (a few at a time).
+    A card whose page cannot be read is left out (no size, no seeds: nothing to choose it by)."""
+    cards = [r for r in rows if r.get("card") and kind_of(r["category"])]      # music, games…: not read, left out
+    if not any(r.get("card") for r in rows):
+        return rows
+
+    def one(row):
+        html = get_page(detail_path(row["detail"]), retry_portal=False)[0]
+        if not html:
+            return False
+        d = parse_detail(html)
+        row.update(size=d["size"], seeds=d["seeds"], leech=d["leech"], release=d["release"] or None,
+                   category=d["category"] or row["category"])
+        return True
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        read = dict(zip(map(id, cards[:DETAIL_LIMIT]), pool.map(one, cards[:DETAIL_LIMIT])))
+    return [r for r in rows if not r.get("card") or read.get(id(r))]
 
 
 TORRENT_LINK = re.compile(r"""href=["'](?:https?://[^/"']+)?/(?:torrent|detail)/\d+""")
@@ -382,8 +443,8 @@ def search(query):
         SEARCH["failed"] = True
         return []
     page, n = html, 2
-    while n <= MAX_PAGES and next_page(page, n):          # oxtorrent.co: one page after the other
-        page = get_page(next_page(page, n), retry_portal=False)[0] or ""
+    while n <= MAX_PAGES and next_page(page, n, path):    # oxtorrent.co, Torrent911: one page after the other
+        page = get_page(next_page(page, n, path), retry_portal=False)[0] or ""
         rows = parse_results(page)
         if not rows:
             break
@@ -402,6 +463,7 @@ def search(query):
         hay = " " + _norm(row["name"]) + " "
         if all(w in hay for w in words):
             rows.append(row)
+    rows = fill_cards(rows)
     rows.sort(key=lambda r: -r["seeds"])
     return rows
 
@@ -543,7 +605,7 @@ def analyse(name):
 
 
 def _version(row, kind, a):
-    return {"id": f"oxtorrent:{kind}:{row['detail']}", "release": row["name"], "resolution": a["resolution"],
+    return {"id": f"{SOURCE}:{kind}:{row['detail']}", "release": row.get("release") or row["name"], "resolution": a["resolution"],
             "source": a["source"], "codec": a["codec"], "language": a["language"], "language_family": a["language_family"],
             "size": row["size"], "size_bytes": size_bytes(row["size"]), "seeders": row["seeds"], "leechers": row["leech"]}
 
@@ -552,7 +614,7 @@ def group_rows(rows):
     """Search rows -> [{kind, key, title, year, versions | seasons}] (one per film / series)."""
     seen, unique = {}, []
     for row in rows:                       # the same release is sometimes listed twice
-        k = (row["name"].strip().lower(), row["size"])
+        k = ((row.get("release") or row["name"]).strip().lower(), row["size"])
         if k in seen:
             if row["seeds"] > seen[k]["seeds"]:
                 unique[unique.index(seen[k])] = row
@@ -567,6 +629,11 @@ def group_rows(rows):
         if not kind:
             continue
         a = analyse(row["name"])
+        if row.get("release"):             # Torrent911: the card's title names the work, its page the release
+            r_ = analyse(row["release"])   # what the files are (« MULTi » where the card says « TRUEFRENCH »)
+            for k in ("resolution", "source", "codec", "language", "language_family", "season", "episode", "episodes"):
+                if r_[k] is not None:
+                    a[k] = r_[k]
         if kind == "film" and (a["season"] or a["episode"] or a["episodes"]):
             kind = "serie"                 # an episode filed under Films
         analysed.append((row, kind, a))
@@ -651,12 +718,15 @@ def parse_detail(html):
     img = soup.select_one("#torrentsimage img[src]")
     desc = soup.select_one("#torrentsdesc")
     release = desc.select_one(".maximum") if desc else None
+    if desc and not release:              # Torrent911's films: <strong>Dune.2021.MULTi.TRUEFRENCH…</strong> then the story
+        release = next((s for s in desc.find_all("strong", recursive=False)
+                        if re.fullmatch(r"[^\s/]+\.[^\s/]+", s.get_text(strip=True))), None)
     text = desc.get_text("\n", strip=True) if desc else ""
     if release:
         text = text.replace(release.get_text(" ", strip=True), "", 1).strip()
     # oxtorrent.co has no « Titre » row: the release is the page's title (« Avatar.Fire.and.Ash.2025… - OxTorrent.co »)
     page_title = soup.title.get_text(" ", strip=True) if soup.title else ""
-    page_title = re.sub(r"\s+[-–|]\s+[^-–|]*oxtorrent[^-–|]*$", "", page_title, flags=re.I).strip()
+    page_title = re.sub(r"\s+[-–|]\s+[^-–|]*" + re.escape(SOURCE) + r"[^-–|]*$", "", page_title, flags=re.I).strip()
     return {
         "title": info.get("titre", "") or page_title,
         "category": info.get("categories", ""),
@@ -776,7 +846,7 @@ def write_hint(kind, folder, paths, tmdb):
     """Exact TMDB id next to the files (read by the library scan, like movix downloads)."""
     if not tmdb or not paths:
         return
-    hint = json.dumps({"source": "oxtorrent", "media_type": tmdb["media_type"], "tmdb_id": tmdb["id"],
+    hint = json.dumps({"source": SOURCE, "media_type": tmdb["media_type"], "tmdb_id": tmdb["id"],
                        "title": tmdb.get("title")}) + "\n"
     try:
         if kind == "film":
@@ -809,7 +879,7 @@ def fetch_torrent(base, detail, work_dir):
 # ── Nexus (--json) ────────────────────────────────────────────────────────────
 
 def _parse_id(id_):
-    m = re.fullmatch(r"oxtorrent:(film|serie|anime):(\d{1,10}(?:-[A-Za-z0-9_%-]{1,400})?)", id_ or "")
+    m = re.fullmatch(re.escape(SOURCE) + r":(film|serie|anime):(\d{1,10}(?:-[A-Za-z0-9_%-]{1,400})?)", id_ or "")
     if not m:
         nexus_cli.fail(f"Identifiant invalide : {id_}")
     return m.group(1), m.group(2)
@@ -823,8 +893,8 @@ def json_search(query, limit):
 
     def one(g):
         tmdb = tmdb_match(g["title"], g["year"], g["kind"])
-        res = {"id": f"oxtorrent:group:{g['kind']}:{re.sub(r'[^a-z0-9]+', '-', g['key'])}-{g['year'] or ''}".rstrip("-"),
-               "source": "oxtorrent", "kind": g["kind"], "title": (tmdb or {}).get("title") or g["title"],
+        res = {"id": f"{SOURCE}:group:{g['kind']}:{re.sub(r'[^a-z0-9]+', '-', g['key'])}-{g['year'] or ''}".rstrip("-"),
+               "source": SOURCE, "kind": g["kind"], "title": (tmdb or {}).get("title") or g["title"],
                "year": g["year"] or (tmdb or {}).get("year"), "poster_url": (tmdb or {}).get("poster_url"),
                "description": (tmdb or {}).get("description")}
         if g["kind"] == "film":
@@ -846,14 +916,15 @@ def json_search(query, limit):
 
 def json_details(id_):
     kind, page_id = _parse_id(id_)
-    html, _ = get_page(detail_path(page_id))
+    html, base = get_page(detail_path(page_id))
     if not html:
         nexus_cli.fail(unreachable())
     d = parse_detail(html)
     rel = parse_release(d["release"] or d["title"])
     tmdb = tmdb_match(rel["title"], rel["year"], kind) if kind != "anime" else None
+    poster = urljoin(base + "/", d["poster_url"]) if d["poster_url"] else None    # Torrent911: /pictures/…
     nexus_cli.emit("details", id=id_, kind=kind, title=rel["title"], year=rel["year"],
-                   poster_url=d["poster_url"] or (tmdb or {}).get("poster_url"),
+                   poster_url=poster or (tmdb or {}).get("poster_url"),
                    description=d["description"] or (tmdb or {}).get("description"),
                    release=d["release"] or d["title"], size=d["size"], seeds=d["seeds"], leech=d["leech"],
                    langs=rel["langs"], quality=rel["quality"], season=rel["season"], episode=rel["episode"],
@@ -879,7 +950,7 @@ def json_download(args):
     os.makedirs(dest, exist_ok=True)
     need = size_bytes(d["size"])
     free = shutil.disk_usage(dest).free
-    work = Path(dest) / f".part-oxtorrent-{page_id.split('-')[0]}"
+    work = Path(dest) / f".part-{SOURCE}-{page_id.split('-')[0]}"
     already = sum(f.stat().st_size for f in work.rglob("*") if f.is_file()) if work.exists() else 0
     if need and free + already < need * 1.02:
         nexus_cli.emit("error", message=f"Pas assez de place : {d['size']} à télécharger, {free / 1024 ** 3:.1f} GB libres",
@@ -911,7 +982,7 @@ def json_download(args):
 
 
 def json_main():
-    args = nexus_cli.parser("oxtorrent.py — mode Nexus").parse_args()
+    args = nexus_cli.parser(f"{SOURCE}.py — mode Nexus").parse_args()
     if args.search is not None:
         json_search(args.search, args.limit)
         nexus_cli.emit("done")
@@ -927,7 +998,7 @@ def json_main():
 # ── Menu (without --json) ─────────────────────────────────────────────────────
 
 def main():
-    print(c("\n  OxTorrent — films, séries, animes (aria2)\n", B, CY))
+    print(c(f"\n  {NAME} — films, séries, animes (aria2)\n", B, CY))
     while True:
         q = input(c("  Rechercher (0 = quitter) : ", B)).strip()
         if q in ("", "0"):
@@ -945,14 +1016,20 @@ def main():
         kind = kind_of(row["category"])
         dest = {"film": FILMS_DIR, "serie": SERIES_DIR, "anime": ANIMES_DIR}[kind]
         step(f"Téléchargement dans {dest}…")
-        code = json_download(SimpleNamespace(download=f"oxtorrent:{kind}:{row['detail']}", dest=dest))
+        code = json_download(SimpleNamespace(download=f"{SOURCE}:{kind}:{row['detail']}", dest=dest))
         (ok if code == 0 else err)("Terminé" if code == 0 else "Échec")
 
 
-if __name__ == "__main__" and JSON_MODE:
-    json_main()
-elif __name__ == "__main__":
+def run(json_mode):
+    """Both modes (torrent911.py runs this after use_site)."""
+    if json_mode:
+        json_main()
+        return
     try:
         main()
     except KeyboardInterrupt:
         print("\n\nAu revoir !")
+
+
+if __name__ == "__main__":
+    run(JSON_MODE)

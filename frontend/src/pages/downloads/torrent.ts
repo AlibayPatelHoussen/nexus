@@ -1,8 +1,8 @@
 import type { TorrentVersion } from '@/services/downloadsService'
 
 /**
- * OxTorrent versions: ordering, the « Recommandé » pick and the preferred
- * quality applied to the episodes of a series. Only used for OxTorrent cards.
+ * Torrent versions (OxTorrent, Torrent911): ordering, the « Recommandé » pick and the
+ * preferred quality applied to the episodes of a series. Only used for torrent cards.
  */
 
 const RES_RANK: Record<string, number> = { '2160p': 4, '1080p': 3, '720p': 2, '576p': 1, '480p': 1 }

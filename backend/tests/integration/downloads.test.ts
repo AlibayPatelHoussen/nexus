@@ -57,6 +57,8 @@ elif '--search' in args:
         out(type='result', id='anisama:manga:one-piece', kind='manga', title='One Piece', poster_url='https://cdn.example/op.jpg')
     if name == 'oxtorrent':
         out(type='result', id='oxtorrent:film:82140', kind='film', title='Inception', size='4.36 GB', seeds=82, langs=['MULTI'])
+    if name == 'torrent911':
+        out(type='result', id='torrent911:group:film:inception-2010', source='torrent911', kind='film', title='Inception', year=2010)
     if name == 'youtube':
         out(type='result', id='youtube:dQw4w9WgXcQ', kind='youtube', title=q, thumbnail_url='https://i.ytimg.com/vi/x/hq.jpg', duration=212)
     out(type='done')
@@ -102,7 +104,7 @@ elif '--download' in args:
             time.sleep(60 if ident.endswith('-stop') else 4)
         out(type='done', ok=2, failed=0, skipped=0)
         sys.exit(0)
-    if ident.startswith('oxtorrent:'):
+    if ident.startswith(('oxtorrent:', 'torrent911:')):
         p = os.path.join(dest, 'Film (2024)', ident.replace(':', '_') + '.mkv')
         os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write('x')
         out(type='item_start', name='Film.2024', index=1, total=1)
@@ -141,7 +143,7 @@ const statusOf = async (id: string) =>
   (await query<{ status: string }>('SELECT status FROM downloads WHERE id = $1', [id])).rows[0]?.status
 
 beforeAll(async () => {
-  for (const f of ['anisama', 'films', 'movix', 'oxtorrent', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
+  for (const f of ['anisama', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
   process.env.DOWNLOADERS_DIR = DIR
   process.env.MANGA_PATH = path.join(OUT, 'scans')
   process.env.SERIES_PATH = path.join(OUT, 'series')
@@ -212,17 +214,18 @@ describe('Downloads: access', () => {
 })
 
 describe('Downloads: unified search', () => {
-  it('runs the five scripts in parallel and streams results; a slow or broken script does not block the others', async () => {
+  it('runs the six scripts in parallel and streams results; a slow or broken script does not block the others', async () => {
     emitted.length = 0
     const res = await request(app).post('/api/downloads/search').set(admin).send({ query: 'one piece' })
     expect(res.status).toBe(202)
     const { searchId } = res.body.data
     const done = await waitFor(async () => {
       const d = emitted.filter((e) => e.event === 'download:search_done' && e.payload.searchId === searchId)
-      return d.length === 5 ? d : null
+      return d.length === 6 ? d : null
     }, 10000)
     const results = emitted.filter((e) => e.event === 'download:search_result' && e.payload.searchId === searchId)
-    expect(results.map((r) => (r.payload.result as { kind: string }).kind).sort()).toEqual(['anime', 'film', 'manga', 'youtube'])
+    expect(results.map((r) => (r.payload.result as { kind: string }).kind).sort()).toEqual(['anime', 'film', 'film', 'manga', 'youtube'])
+    expect(results.map((r) => r.payload.source)).toContain('torrent911')
     // Only to the user who searched
     expect(results.every((r) => r.room === `user:${adminId}`)).toBe(true)
     // Artwork goes through the signed proxy (results arrive in any order)
@@ -352,6 +355,30 @@ describe('Downloads: queue', () => {
     expect(odd.status).toBe(201)
     expect(odd.body.data.options).toEqual({})
   }, 20_000)   // several queue round trips: slow when ffmpeg tests run alongside on CI
+
+  it('torrent911: downloaded whole by torrent911.py; the same film on OxTorrent is another version of it', async () => {
+    fs.writeFileSync(ARGS_LOG, '')
+    const send = (id: string, item: string, resolution: string) => request(app).post('/api/downloads').set(admin).send({
+      id, title: 'Dune', item, version: { resolution, language: 'MULTI' }, season: 'saison1', lang: 'VF' })
+    const id = 'torrent911:film:84438-dune-2021-multi-1080p'
+    const t911 = await send(id, 'torrent911:group:film:dune-2021', '1080p')
+    expect(t911.status).toBe(201)
+    expect(t911.body.data.options).toEqual({ version: { label: '1080p MULTI', resolution: '1080p', language: 'MULTI' }, item: 'group:film:dune-2021' })
+    await waitFor(async () => (await statusOf(t911.body.data.id)) === 'done')
+    const call = JSON.parse(fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').pop()!)
+    expect(call).toEqual(['torrent911', '--json', '--download', id, '--dest', path.join(OUT, 'films')])
+    // The same film found on OxTorrent: « Déjà téléchargé en 1080p MULTI », « Remplacer » offered
+    const ox = await send('oxtorrent:film:9001', 'oxtorrent:group:film:dune-2021', '720p')
+    expect(ox.status).toBe(409)
+    expect(ox.body.error).toBe('Déjà téléchargé en 1080p MULTI')
+    expect(ox.body.details).toEqual(expect.objectContaining({ replaceable: true, downloads: [t911.body.data.id] }))
+    // A job queued before (its item kept the site) is found too
+    await query(`UPDATE downloads SET options = jsonb_set(options, '{item}', '"torrent911:group:film:dune-2021"') WHERE id = $1`, [t911.body.data.id])
+    expect((await send('oxtorrent:film:9001', 'oxtorrent:group:film:dune-2021', '720p')).status).toBe(409)
+    // Torrent911's pages need their name: a bare number is no Torrent911 id
+    expect((await request(app).post('/api/downloads').set(admin).send({ id: 'torrent911:film:84438', title: 'Dune' })).status).toBe(422)
+    await query('DELETE FROM downloads WHERE id = $1', [t911.body.data.id])
+  })
 
   it('warns about duplicates instead of downloading again (unless forced)', async () => {
     const body = { id: 'anisama:manga:one-piece', title: 'One Piece', lang: 'VF', chapters: [2, 3] }

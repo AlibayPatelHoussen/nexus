@@ -66,6 +66,13 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   December 2026, a site down…), the search says why (« OxTorrent inaccessible : … », shown under the search in Nexus)
   instead of « no result ». Nexus does not try to pass that check: it is the site's own protection. A results page with
   torrent links but no results table (a layout the script does not read) is told too: « … sa page de résultats a changé ».
+- `torrent911.py`: Torrent911 (www.torrent911.app), a site of OxTorrent's family, run by `oxtorrent.py`'s engine with its own
+  profile (`use_site`: ids `torrent911:<kind>:<n>-<name>`, « Torrent911 inaccessible : … », `data/torrent911.json`, forced with
+  `TORRENT911_URL`, a redirect to a new domain followed). Its search shows cards (`.banner-byx`: the work's title, « FILMS » /
+  « SERIES ») without size nor seeds, pages `/recherche/<q>/2`…: the pages of the cards that match the search are read, 8 at a
+  time, `DETAIL_LIMIT` (120) at most (size, seeds, category, and the exact release name — `.maximum`, or the `<strong>` before a
+  film's story —, which gives the quality / language / episode where the card's title is the site's own wording). A card whose
+  page cannot be read is left out. Its torrent pages are oxtorrent.co's (magnet only); a relative picture becomes a full address.
 - A stop (SIGTERM from Nexus: pause, cancel, restart) kills the script's whole process group: ffmpeg ends on
   SIGTERM only at its next packet, never if the host went silent. ffmpeg / ffprobe read with `-rw_timeout`
   (`FFMPEG_RW_TIMEOUT_S`, 60 s); a stream cut short that way (under 95 % of its length) is a failure.

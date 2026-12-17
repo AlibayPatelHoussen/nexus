@@ -51,12 +51,12 @@ if ! command -v pdftoppm &> /dev/null; then
   sudo apt-get install -y poppler-utils
 fi
 
-# ── aria2 (torrents of downloaders/oxtorrent.py) ──
+# ── aria2 (torrents of downloaders/oxtorrent.py and torrent911.py) ──
 if ! command -v aria2c &> /dev/null; then
   sudo apt-get install -y aria2
 fi
 
-# ── guessit (OxTorrent release names) ──
+# ── guessit (OxTorrent / Torrent911 release names) ──
 python3 -c "import guessit" &> /dev/null || sudo apt-get install -y python3-guessit || true
 
 # ── Setup PostgreSQL DB ──────────────────────────────

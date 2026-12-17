@@ -4,7 +4,7 @@ import { AlertTriangle, Check } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { isAxiosError } from 'axios'
 import {
-  SOURCE_INFO, downloadsService, followCadence, langLabel, originalImage, type DetailChapter, type DetailEpisode, type SearchResult, type TorrentGroup,
+  SOURCE_INFO, downloadsService, followCadence, isTorrent, langLabel, originalImage, type DetailChapter, type DetailEpisode, type SearchResult, type TorrentGroup,
 } from '@/services/downloadsService'
 import { useShell } from '@/components/shell/shellContext'
 import Sheet from '@/components/ui/Sheet'
@@ -84,9 +84,9 @@ function nextOut(items: Item[]) {
   return next ? ` (prochain le ${formatDay(next)})` : ''
 }
 
-/** OxTorrent cards (versions inside) have their own sheet; every other site keeps this one, unchanged. */
+/** Torrent cards (OxTorrent, Torrent911: versions inside) have their own sheet; every other site keeps this one, unchanged. */
 export default function DetailSheet({ result, onClose }: { result: SearchResult | null; onClose: () => void }) {
-  if (result?.source === 'oxtorrent') return <TorrentSheet result={result as TorrentGroup} onClose={onClose} />
+  if (isTorrent(result?.source)) return <TorrentSheet result={result as TorrentGroup} onClose={onClose} />
   return <StandardSheet result={result} onClose={onClose} />
 }
 

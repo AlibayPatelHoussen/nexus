@@ -3,7 +3,7 @@ import { query } from '../config/database'
 import { logger } from '../utils/logger'
 import { onDownloadFinished, tellOwner, type DownloadRow } from './downloads'
 import { sendPush } from './push'
-import { langLabel } from './downloadScripts'
+import { isTorrent, langLabel } from './downloadScripts'
 
 /**
  * End of every download, whatever the script: a push notification to the devices of the
@@ -26,7 +26,7 @@ const DONE: Record<DownloadRow['kind'], [string, string]> = {
 export function versionLabel(row: DownloadRow): string | null {
   const v = (row.options as { version?: { label?: string } }).version
   if (v?.label) return v.label
-  if (row.source_script === 'oxtorrent') {
+  if (isTorrent(row.source_script)) {
     // Jobs queued before versions were stored: read it from the release name
     const name = String((row.progress as { item?: string }).item ?? '')
     const res = name.match(/\b(2160p|1080p|720p|480p)\b/i)?.[1]?.toLowerCase()
