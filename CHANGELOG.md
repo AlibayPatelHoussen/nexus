@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — movix: a notification when it goes down or moves, like the films site
+- movix.py follows movix when it changes address: a redirect to its new domain, else the address movix's official page gives (movix.online, « Nos URLs » on the site) — never one of the clones that page lists, nor a blocked domain. The address that works and its API's (read in the site's own script) are kept for the next runs
+- The admins get a notification once per change: « movix en panne », then « movix : nouvelle adresse » (found by itself, nothing to do) or « movix : à toi de jouer » (to paste in Réglages › Bibliothèque › movix), and « movix : ça remarche ». movix answering but its API refusing Nexus: « movix en panne » too
+- Checked after every movix search or download, and every 6 hours (the site, then one call to its API through its page)
+- Réglages › Bibliothèque: a « movix » row beside « Site de films » (its address, how it was found, « Changer… » to paste a new link)
+
 ### Changed — movix: new address movix.ninja
 - movix moved from movix.college to movix.ninja: movix.py opens its pages there (its API calls, movix's own player for the VF, the VOSTFR from Vodix's stream) and sends that address to the players. The address is in one place now (`MOVIX_SITE`)
 
