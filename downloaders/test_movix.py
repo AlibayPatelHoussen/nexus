@@ -89,11 +89,11 @@ class AskedLanguageOnly(unittest.TestCase):
             return False
         sources = [{"name": "link_0_uqload.net", "url": "https://uqload/e"}, {"name": "Purstream VF", "url": "https://p/vf.m3u8"}]
         movie = grab("download_movie", get_movie_sources=lambda _: sources, step=lambda *_: None,
-                     run_ffmpeg=lambda *a: tried.append(a[0]), download_from_embed=embed)
+                     run_ffmpeg=lambda *a: tried.append(a[0]), download_from_embed=embed, MOVIX_SITE="https://movix.ninja")
         asyncio.run(movie(7, "Film", "VOSTFR", "/nonexistent/out.mp4"))
         self.assertEqual(tried, [])                  # before: uqload, the VF stream, then movix's player (VF)
         asyncio.run(movie(7, "Film", "VF", "/nonexistent/out.mp4"))
-        self.assertEqual(tried, ["https://p/vf.m3u8", "https://uqload/e", "https://movix.college/watch/movie/7"])
+        self.assertEqual(tried, ["https://p/vf.m3u8", "https://uqload/e", "https://movix.ninja/watch/movie/7"])
 
 
 try:
@@ -113,7 +113,7 @@ def grab_class(name, **env):
 
 @unittest.skipIf(async_playwright is None, "playwright missing")
 class ApiThroughThePage(unittest.TestCase):
-    """api.movix.ninja, December 2026: Cloudflare refuses scripts (403 page) and serves movix.college's page."""
+    """api.movix.ninja, December 2026: Cloudflare refuses scripts (403 page) and serves movix's page."""
 
     def serve(self, handler):
         import http.server
@@ -250,7 +250,7 @@ def vo_scope(**env):
     import shutil
     import subprocess
     scope = {"re": re, "os": os, "html": html, "time": time, "asyncio": asyncio, "json": json, "urljoin": urljoin,
-             "urlparse": urlparse, "nexus_cli": nexus_cli, "requests": None, "UA": "ua", "MOVIX_SITE": "https://movix.college",
+             "urlparse": urlparse, "nexus_cli": nexus_cli, "requests": None, "UA": "ua", "MOVIX_SITE": "https://movix.ninja",
              "async_playwright": async_playwright, "step": lambda *a: None, "french_subtitles": lambda *a, **k: None,
              "shutil": shutil, "subprocess": subprocess, "subtitles_file": grab("subtitles_file")}
     for name in ("_srt_text", "_srt_end"):
@@ -362,7 +362,7 @@ class VostfrFromTheVo(unittest.TestCase):
                       french_subtitles=lambda *a, **k: wing.append((a, k)) or subs_site)
         part, subs = os.path.join(d, ".part-tdk.mp4"), os.path.join(d, "tdk.fr.default.srt")
         fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
-        why = asyncio.run(sc["vo_with_subtitles"]("https://movix.college/watch/movie/155", part, subs, "en",
+        why = asyncio.run(sc["vo_with_subtitles"]("https://movix.ninja/watch/movie/155", part, subs, "en",
                                                   (155, None, None), "The Dark Knight (2008)", fetch))
         return why, calls, part, subs, wing
 
@@ -372,12 +372,12 @@ class VostfrFromTheVo(unittest.TestCase):
                  "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt": vtt(30)}
         why, calls, part, subs, wing = self.flow([BASE], files)
         self.assertIsNone(why)
-        self.assertEqual(calls[0], ("page", "https://movix.college/watch/movie/155"))
+        self.assertEqual(calls[0], ("page", "https://movix.ninja/watch/movie/155"))
         url, more, args, headers, item = calls[1]
         self.assertEqual(url, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8")
         self.assertEqual(more, ["https://vodix.top/media/9ph/e1f/tok/stream-2.m3u8"])     # English, not the VFF
         self.assertEqual(args, ["-map", "0:v:0", "-map", "1:a:0", "-metadata:s:a:0", "language=eng"])
-        self.assertIn("Referer: https://movix.college/\r\n", headers)
+        self.assertIn("Referer: https://movix.ninja/\r\n", headers)
         self.assertEqual(item, "The Dark Knight (2008)")
         with open(subs, encoding="utf-8") as f:
             self.assertIn("Réplique 30", f.read())
@@ -549,7 +549,7 @@ class OneFilePerFilm(unittest.TestCase):
         sc = vo_scope(vodix_streams=streams_of, nexus_cli=Cli, probe_film=lambda p: info,
                       french_subtitles=lambda *a, **k: wing.append((a, k)) or subs_site)
         fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
-        out = asyncio.run(sc["add_language"]("https://movix.college/watch/movie/155", existing, lang, "en",
+        out = asyncio.run(sc["add_language"]("https://movix.ninja/watch/movie/155", existing, lang, "en",
                                              (155, None, None), "The Dark Knight (2008)", fetch))
         return out, calls, wing
 
@@ -636,7 +636,7 @@ class OneFilePerFilm(unittest.TestCase):
         sc = vo_scope(vodix_streams=streams_of, nexus_cli=Cli)
         part, subs = os.path.join(self.d, ".part-tdk.mp4"), os.path.join(self.d, "tdk.fr.default.srt")
         fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
-        self.assertIsNone(asyncio.run(sc["vo_with_subtitles"]("https://movix.college/watch/movie/155", part, subs, "en",
+        self.assertIsNone(asyncio.run(sc["vo_with_subtitles"]("https://movix.ninja/watch/movie/155", part, subs, "en",
                                                               (155, None, None), "tdk", fetch, keep_french=True)))
         self.assertEqual(calls[0][1], ["https://vodix.top/media/9ph/e1f/tok/stream-2.m3u8", "https://vodix.top/media/9ph/e1f/tok/stream-1.m3u8"])
         self.assertEqual(calls[0][2], ["-map", "0:v:0",
@@ -685,7 +685,7 @@ class OneFilePerFilmWithFfmpeg(unittest.TestCase):
             return [BASE]
         sc = vo_scope(vodix_streams=streams_of, nexus_cli=Cli)
         fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
-        path, why = asyncio.run(sc["add_language"]("https://movix.college/watch/movie/1", film, "VF", "en", (), "Film", fetch))
+        path, why = asyncio.run(sc["add_language"]("https://movix.ninja/watch/movie/1", film, "VF", "en", (), "Film", fetch))
         self.assertEqual((path, why), (film, None))
         out = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language:stream_disposition=default",
                                          "-of", "json", film], capture_output=True, text=True).stdout)["streams"]

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 #!/usr/bin/env python3
 """
-movix.py - Téléchargeur de séries/films pour movix.college
+movix.py - Téléchargeur de séries/films pour movix (movix.ninja)
   - Séries → /media/series
   - Films  → /media/films
 """
@@ -31,7 +31,7 @@ JSON_MODE = nexus_cli.early_json()
 TMDB_KEY    = os.environ.get("TMDB_API_KEY") or nexus_cli.env_value("TMDB_API_KEY")
 TMDB_BASE   = "https://api.themoviedb.org/3"
 MOVIX_API   = "https://api.movix.ninja/api"     # Nexus copy: was api.movix.college (403 since December 2026)
-MOVIX_SITE  = "https://movix.college"
+MOVIX_SITE  = "https://movix.ninja"          # Nexus copy: was movix.college (moved December 2026)
 
 # ── Dossiers serveur ──────────────────────────────────────────────────────────
 SERIES_DIR  = "/media/series"
@@ -136,13 +136,13 @@ SESSION = requests.Session()
 SESSION.headers.update({
     "User-Agent": UA,
     "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8",
-    "Referer": "https://movix.college/",
-    "Origin":  "https://movix.college",
+    "Referer": MOVIX_SITE + "/",
+    "Origin":  MOVIX_SITE,
 })
 
 # Nexus copy: since December 2026 movix's API answers browsers only: Cloudflare refuses scripts
 # (a 403 page, for its old address too) but serves movix's own page. The calls are made by a
-# movix.college page in the headless browser the players already use: the same requests as the site's.
+# movix page in the headless browser the players already use: the same requests as the site's.
 class PageApi:
     JS = "u => fetch(u).then(async r => [r.status, await r.text()]).catch(e => [0, String(e)])"
 
@@ -395,7 +395,7 @@ async def download_from_embed(embed_url, output_file):
                 return
             url = request.url
             skip = [
-                "api.movix.college", "api.themoviedb.org", "google-analytics",
+                "api.movix.", "api.themoviedb.org", "google-analytics",
                 "cloudflare", "analytics", "tracker", "beacon",
                 ".png", ".jpg", ".svg", ".css", ".woff", ".ico",
                 "thumbnail", "poster", "image", "font",
@@ -517,7 +517,7 @@ async def download_movie(tmdb_id, title, lang_filter, output_file):
                 return
 
     if lang_upper == "VF":       # movix's own player plays the French dub
-        movix_url = f"https://movix.college/watch/movie/{tmdb_id}"
+        movix_url = f"{MOVIX_SITE}/watch/movie/{tmdb_id}"
         await download_from_embed(movix_url, output_file)
 
 
@@ -552,7 +552,7 @@ async def download_episode(tmdb_id, season, episode, lang_filter, output_file):
                 return
 
     if lang_filter.upper() == "VF":       # movix's own player plays the French dub (VOSTFR: vo_with_subtitles)
-        movix_url = f"https://movix.college/watch/tv/{tmdb_id}/s/{season}/e/{episode}"
+        movix_url = f"{MOVIX_SITE}/watch/tv/{tmdb_id}/s/{season}/e/{episode}"
         await download_from_embed(movix_url, output_file)
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -560,7 +560,7 @@ async def download_episode(tmdb_id, season, episode, lang_filter, output_file):
 async def main():
     print()
     print(c("  +==================================================+", CY))
-    print(c("  |  movix.college -- Films & Series Downloader        |", B, CY))
+    print(c("  |  movix.ninja -- Films & Series Downloader          |", B, CY))
     print(c("  |  Films  → /media/films                           |", DIM))
     print(c("  |  Series → /media/series                          |", DIM))
     print(c("  +==================================================+", CY))
