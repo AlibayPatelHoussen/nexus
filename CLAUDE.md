@@ -87,7 +87,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `follows.ts` auto-downloads new episodes (every title every 6 h; anime-sama's home « derniers ajouts » read every 10 min by
   `anisama.py --latest`, a followed title showing with a new card is checked at once — `checkLatest`), `downloadNotifications.ts` + `push.ts` send web push.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.
-  movix.py: API calls from a movix.college page (`PageApi`); VOSTFR without a VOSTFR player = Vodix's stream from the
+  movix.py: API calls from a movix page (`MOVIX_SITE`, movix.ninja since December 2026; `PageApi`); VOSTFR without a VOSTFR player = Vodix's stream from the
   watch page with the original audio (+ the French one for a film) + French subtitles beside it (`vo_with_subtitles`).
   One file per film: a language asked when the other is there joins its file (`add_language`: only the missing sound when
   the file is Vodix's video, else the film again from Vodix with both sounds, same path); subtitles `.fr.srt` then.

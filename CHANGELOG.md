@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — movix: new address movix.ninja
+- movix moved from movix.college to movix.ninja: movix.py opens its pages there (its API calls, movix's own player for the VF, the VOSTFR from Vodix's stream) and sends that address to the players. The address is in one place now (`MOVIX_SITE`)
+
 ### Fixed — Subtitles: the browser's own pick no longer replaces the player's
 - As the subtitles arrived, Chromium sometimes turned on by itself the track in the device's language (« Anglais » on an English-speaking computer) next to the one the player chose (« Français » for a VOSTFR): the player took it for the viewer's choice and kept it for the whole folder. Such a track now goes off again; only a choice made in the player's menu, or in the iPhone's full-screen player, changes the subtitles and is kept
 

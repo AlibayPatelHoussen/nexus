@@ -28,7 +28,7 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
 - `movix.py --lang VOSTFR` downloads the VOSTFR or nothing: the players listed under that language first, then the
   sources whose name says it. A source that does not say its language is taken for VF only (with movix's own player,
   which plays the French dub), never one of the other language; « Aucune source en VOSTFR n'a fonctionné » otherwise.
-- `movix.py` calls movix's API (`api.movix.ninja`) from a `movix.college` page (`PageApi`, headless Chromium, started at
+- `movix.py` calls movix's API (`api.movix.ninja`) from a movix page (`MOVIX_SITE`: `movix.ninja`, before December 2026 `movix.college`; `PageApi`, headless Chromium, started at
   the first call, one per script): Cloudflare answers scripts with a 403 page since December 2026, the site's own page gets
   its answers. Languages of a film: fstream (VFF / VFQ / VOSTFR), wiflix, swiftflow and cpasmal (`vf` / `vostfr`).
 - VOSTFR without a VOSTFR player (most films since December 2026; an episode when its players fail): `vo_with_subtitles`
