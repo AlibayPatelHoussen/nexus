@@ -56,22 +56,30 @@ export function withImages<T extends Record<string, unknown>>(obj: T): T {
   return out as T
 }
 
+/** A search of one kind only (the Manga tab's): the sites that have it. */
+const SEARCH_SCOPES: Partial<Record<Kind, Source[]>> = { manga: ['anisama'] }
+
 /**
- * Starts the four scripts in parallel. Results are sent to the user's room
+ * Starts the scripts in parallel. Results are sent to the user's room
  * as they arrive (download:search_result), then one download:search_done
  * per script. A script that fails or times out does not block the others.
+ * With a kind (`manga`), only the sites that have it run and other kinds are left out.
  */
-export function startSearch(rawQuery: unknown, userId: string): { searchId: string; sources: Source[] } {
+export function startSearch(rawQuery: unknown, userId: string, rawKind?: unknown): { searchId: string; sources: Source[] } {
   const q = typeof rawQuery === 'string' ? rawQuery.trim() : ''
   if (q.length < 2 || q.length > 200 || /[\0\r\n]/.test(q)) throw new ValidationError('Recherche invalide')
+  const kind = rawKind == null || rawKind === '' ? null : String(rawKind) as Kind
+  const scope = !kind ? SOURCES : Object.hasOwn(SEARCH_SCOPES, kind) ? SEARCH_SCOPES[kind] : undefined
+  if (!scope) throw new ValidationError('Type de recherche invalide')
   const searchId = crypto.randomUUID()
   const room = `user:${userId}`
-  for (const source of SOURCES) {
+  for (const source of scope) {
     const t0 = Date.now()
     let count = 0
     let error: string | null = null
     collect(source, ['--search', q], SEARCH_TIMEOUT(), (e) => {
       if (e.type === 'result') {
+        if (kind && e.kind !== kind) return
         count++
         emit('download:search_result', { searchId, source, result: withImages(e) }, room)
       } else if (e.type === 'error') {
@@ -85,7 +93,7 @@ export function startSearch(rawQuery: unknown, userId: string): { searchId: stri
       emit('download:search_done', { searchId, source, count, error: err.message, ms: Date.now() - t0 }, room)
     })
   }
-  return { searchId, sources: SOURCES }
+  return { searchId, sources: scope }
 }
 
 const detailsCache = new Map<string, { at: number; data: unknown }>()

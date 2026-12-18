@@ -2241,6 +2241,33 @@ test('library « Télécharger »: every site, the episodes already there shown 
   await page.context().close()
 })
 
+test('Manga tab: its own downloads search (anime-sama’s mangas only) and queue, without leaving the tab', async () => {
+  const page = await newPage(admin)
+  await page.goto(`${B}/manga`, { waitUntil: 'networkidle' })
+  await page.click('a[aria-label^="Téléchargements"]')
+  await page.waitForURL(/\/manga\/downloads$/)
+  await page.waitForSelector('nav[aria-label="Onglets"] [aria-current="page"]:has-text("Manga")')
+  await page.waitForSelector('a[aria-label="Retour : Manga"]')
+  await page.fill('input[type=search]', 'one piece')
+  await page.keyboard.press('Enter')
+  await page.locator('button', { hasText: 'Manga' }).filter({ hasText: 'One Piece' }).first().waitFor({ timeout: 10000 })
+  await page.waitForSelector('text=Recherche dans', { state: 'detached', timeout: 10000 })
+  // Only mangas: no anime, film, series or video, and no type filter
+  eq(await page.locator('text=One Piece Film - Red').count(), 0, 'no film')
+  eq(await page.locator('text=one piece — vidéo 1').count(), 0, 'no video')
+  eq(await page.locator('[role=radiogroup][aria-label="Type"]').count(), 0, 'no type filter')
+  await page.screenshot({ path: `${SHOTS}/manga-downloads-search.png` })
+  // Its queue: the mangas only
+  await page.click('[role=radio]:has-text("File")')
+  await page.waitForSelector('text=chapitres 4–5')
+  eq(await page.locator('text=1080p MULTI · Torrent911').count(), 0, 'no film in the mangas’ queue')
+  // The search of Médias › Téléchargements is still the one over every site
+  await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('nav[aria-label="Onglets"] [aria-current="page"]:has-text("Médias")')
+  await page.waitForSelector('input[placeholder^="Anime, manga, film"]')
+  await page.context().close()
+})
+
 test('session: the server restarting (refresh answering 502 / 500) never signs out; Nexus refusing it does', async () => {
   const s = await login('admin', 'Admin1234')
   const page = await newPage(s)
