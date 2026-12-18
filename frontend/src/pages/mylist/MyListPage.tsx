@@ -18,7 +18,7 @@ const FILTERS: { value: Filter; label: string; match: (m: MediaItem) => boolean 
   { value: 'film',    label: 'Films',   match: (m) => m.type === 'film' },
   { value: 'serie',   label: 'Séries',  match: (m) => m.type === 'serie' },
   { value: 'anime',   label: 'Animes',  match: (m) => m.type === 'anime' },
-  { value: 'book',    label: 'Manga',   match: (m) => m.type === 'manga' || m.type === 'webtoon' },
+  { value: 'book',    label: 'Scans',   match: (m) => m.type === 'manga' || m.type === 'webtoon' },
   { value: 'youtube', label: 'YouTube', match: (m) => m.type === 'youtube' },
 ]
 

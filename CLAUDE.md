@@ -157,7 +157,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   all) and the chapters chosen one by one (`index.manual`, ↓ on a row: kept until removed) in the reader's Cache Storage (`services/readerCache.ts`, same page keys; kept chapters are pinned out of its LRU
   via `services/offlineIndex.ts`, localStorage) plus each title's JSON and each chapter's page list (manifest) or whole
   PDF; the reader uses them first (`getChapterPages`, `usePdfDocument`), `mediaService.getById` falls back to them, the
-  Manga library shows « Sur cet appareil » without a connection. `public/sw.js` keeps the app shell (`app-files.json`
+  Scans library (/manga, « Manga » before) shows « Sur cet appareil » without a connection. `public/sw.js` keeps the app shell (`app-files.json`
   from the Vite plugin, cache `nexus-app-<version>`, matched with `ignoreVary`) and the kept titles' artwork, only
   while a title is kept (page → SW message `offline`). Only Nexus refusing the session (401 on the refresh, `sessionRefused` in `services/api.ts`) signs out: no connection, a server restarting (500 / 502 / Cloudflare 52x) or 429 never does.
 - **Names for Jellyfin** (`services/renamer.ts`, `routes/rename.ts` → `/api/library/rename`, admins; UI
@@ -187,6 +187,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
 - **Frontend** (`frontend/src`): React Router pages in `pages/`, React Query for server state,
   Zustand (`stores/authStore.ts`: session, appearance), API calls in `services/`. Shell:
   `components/shell/` (`AppShell` picks the desktop sidebar or the iPhone tab bar via `useShell().device`;
+  iPhone: `TabKeepAlive` keeps each tab's page alive, each in its own framer `LayoutGroup` — a `layoutId` is per tab;
   `Page` is the scaffold every page uses: toolbar / navigation bar, large title, `hero`, `leading`,
   `barOverride`). Design system: `design/tokens.css` (all colours, radii, glass materials),
   `design/motion.ts` (springs), `index.css` (glass / bar utilities, shelves), `components/ui/*`,

@@ -68,7 +68,7 @@ describe('the IPTV: its own tab for « user » accounts, under Médias for admin
   it('a « Médias + IPTV » user: Aperçu, Médias, IPTV, Manga, Réglages', () => {
     expect(iptvTab(user)).toBe(true)
     const tabs = tabsFor(user)
-    expect(tabs.map((t) => t.label)).toEqual(['Aperçu', 'Médias', 'IPTV', 'Manga', 'Réglages'])
+    expect(tabs.map((t) => t.label)).toEqual(['Aperçu', 'Médias', 'IPTV', 'Scans', 'Réglages'])
     // The IPTV's pages light its own tab, never Médias
     expect(tabFor('/iptv/chaines', tabs)?.label).toBe('IPTV')
     expect(tabFor('/cinema', tabs)?.label).toBe('Médias')
@@ -78,7 +78,7 @@ describe('the IPTV: its own tab for « user » accounts, under Médias for admin
   it('an admin keeps it under Médias (no extra tab)', () => {
     expect(iptvTab(admin)).toBe(false)
     const tabs = tabsFor(admin)
-    expect(tabs.map((t) => t.label)).toEqual(['Aperçu', 'Médias', 'Manga', 'Terminal', 'Réglages'])
+    expect(tabs.map((t) => t.label)).toEqual(['Aperçu', 'Médias', 'Scans', 'Terminal', 'Réglages'])
     expect(tabFor('/iptv', tabs)?.label).toBe('Médias')
     expect(sectionOf(NAV.find((n) => n.to === '/iptv')!, admin)).toBe('media')
   })
@@ -86,6 +86,6 @@ describe('the IPTV: its own tab for « user » accounts, under Médias for admin
   it('a « Médias » user has no IPTV anywhere', () => {
     const media = accessOf({ role: 'user', canMedia: true, canIptv: false }, URL_, nexus)
     expect(iptvTab(media)).toBe(false)
-    expect(tabsFor(media).map((t) => t.label)).toEqual(['Aperçu', 'Médias', 'Manga', 'Réglages'])
+    expect(tabsFor(media).map((t) => t.label)).toEqual(['Aperçu', 'Médias', 'Scans', 'Réglages'])
   })
 })

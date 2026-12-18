@@ -1390,7 +1390,7 @@ test('UI: « user » account — médias, manga and its downloads; Aperçu shows
   await page.goto(`${B}/dashboard`, { waitUntil: 'networkidle' })
   // Each tab draws its label twice (plain and tinted, cross-faded): the visible name is the one not hidden
   const tabs = await page.locator('nav[aria-label="Onglets"] a').evaluateAll((as) => as.map((a) => a.querySelector('span:not([aria-hidden]) > span:not([aria-hidden]) span')?.textContent?.trim() ?? a.textContent))
-  eq(tabs, ['Aperçu', 'Médias', 'IPTV', 'Manga', 'Réglages'], 'tabs (the IPTV apart from Médias)')
+  eq(tabs, ['Aperçu', 'Médias', 'IPTV', 'Scans', 'Réglages'], 'tabs (the IPTV apart from Médias)')
   // The IPTV's pages light the IPTV tab, never Médias
   await page.goto(`${B}/iptv/chaines`, { waitUntil: 'networkidle' })
   await page.waitForSelector('nav[aria-label="Onglets"] a[aria-current="page"][href="/iptv"]')
@@ -2238,6 +2238,51 @@ test('library « Télécharger »: every site, the episodes already there shown 
   await page.waitForSelector('text=est introuvable sur Torrent911')
   await page.click('[role=radiogroup][aria-label="Site"] >> text=movix')
   await page.waitForSelector('text=Source : movix')
+  await page.context().close()
+})
+
+test('UI: iPhone — the library search button is still there after switching tabs; the downloads search starts empty again', async () => {
+  const page = await newPage(admin)
+  await page.goto(`${B}/manga`, { waitUntil: 'networkidle' })
+  const tab = (name) => page.click(`nav[aria-label="Onglets"] >> text=${name}`)
+  // Each tab keeps its page alive: the lens of the tab shown again was left at opacity 0 (shared layoutId)
+  const lensShown = async (noun, what) => {
+    await sleep(700)
+    const lens = page.locator(`[data-page="current"] button[aria-label="Rechercher ${noun}"]`)
+    const op = await lens.evaluate((b) => { let o = 1; for (let e = b; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o })
+    eq(op, 1, `${what}: the search button is visible`)
+  }
+  await page.waitForSelector('h1:has-text("Scans")')
+  await lensShown('un titre', 'Scans')
+  for (let i = 1; i <= 2; i++) {
+    await tab('Médias'); await lensShown('un film', `Médias (${i})`)
+    await tab('Scans'); await lensShown('un titre', `Scans again (${i})`)
+  }
+  // Downloads: emptying the field ends the search, nothing kept once the page is left
+  await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })
+  const field = '[data-page="current"] input[type=search]'
+  const results = page.locator('[data-page="current"] button', { hasText: 'One Piece' })
+  const search = async () => { await page.fill(field, 'one piece'); await page.keyboard.press('Enter'); await results.first().waitFor() }
+  await search()
+  await page.fill(field, '')
+  await page.waitForSelector('[data-page="current"] >> text=Rechercher un titre')
+  eq(await results.count(), 0, 'field emptied: no results left')
+  // Another tab, then back to Médias (the page stayed alive behind): empty again
+  await search()
+  await tab('Scans'); await sleep(300); await tab('Médias')
+  await page.waitForSelector('[data-page="current"] >> text=Rechercher un titre')
+  eq(await page.inputValue(field), '', 'coming back from another tab: empty field')
+  // Its own two sections keep it: « File d'attente » and back
+  await search()
+  await page.click('[data-page="current"] [role=radio]:has-text("File")')
+  await page.click('[data-page="current"] [role=radio]:has-text("Rechercher")')
+  await results.first().waitFor()
+  eq(await page.inputValue(field), 'one piece', 'kept between « Rechercher » and « File d’attente »')
+  // Left for Médias, then opened again: empty
+  await page.click('a[aria-label="Retour : Médias"]')
+  await page.click('[data-page="current"] a[aria-label^="Téléchargements"]')
+  await page.waitForSelector('[data-page="current"] >> text=Rechercher un titre')
+  eq(await page.inputValue(field), '', 'page left and opened again: empty field')
   await page.context().close()
 })
 

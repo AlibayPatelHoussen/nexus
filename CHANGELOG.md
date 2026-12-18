@@ -4,6 +4,17 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — « Manga » is now « Scans »
+- The tab (iPhone), the sidebar and the page are called « Scans » (mangas, manhwas, webtoons); « Ma liste » and the storage say « Scans » too. A title's own kind (« Manga », « Webtoon ») is unchanged
+- Its ↓ button opens Téléchargements again, the search over every site, as before
+
+### Fixed — iPhone: the search button of a library sometimes missing
+- After switching tabs, the magnifying glass of Films / Séries / Animes / Scans could stay invisible (and not answer) until another button was touched: each tab keeps its page alive, and two pages had the same animated button, of which one was hidden. Each tab now has its own
+
+### Changed — Téléchargements: the search is not kept
+- Emptying the search field (« × » or deleting the text) clears the results
+- Leaving the page (or, on iPhone, showing another tab) and coming back starts with an empty search. Between « Rechercher » and « File d'attente » it stays
+
 ### Changed — « Télécharger » on a series or an anime: every site, and what the library has
 - The button on a series' or an anime's page opened movix (series) or anime-sama (animes) whatever site the episodes came from: it now opens the site they came from (OxTorrent, Torrent911, movix, anime-sama — the latest download of the title, else what its folder says), and « Site » at the top of the sheet changes it. The title is found there by its TMDB id (movix, torrent cards), else by its name — never another title that merely came first
 - The episodes already in the library show as downloaded on every site: same season, same number, in their language (VF, VOSTFR, both for MULTi; a file whose name tells no language counts for both). On OxTorrent / Torrent911 they read « Déjà dans la bibliothèque » and « Tout sélectionner » leaves them out

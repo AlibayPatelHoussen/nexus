@@ -31,7 +31,7 @@ export const NAV: NavItem[] = [
   { to: '/animes',    label: 'Animes',         icon: Tv,             section: 'media',  need: 'media' },
   { to: '/youtube',   label: 'YouTube',        icon: SquarePlay,     section: 'media',  need: 'media', keywords: 'vidéos chaînes' },
   { to: '/iptv',      label: 'IPTV',           icon: RadioTower,     section: 'media',  need: 'iptv', keywords: 'télévision tv direct live chaînes m3u iptv-org' },
-  { to: '/manga',     label: 'Manga',          icon: BookOpen,       section: 'media',  need: 'media', keywords: 'scans webtoon lecture' },
+  { to: '/manga',     label: 'Scans',          icon: BookOpen,       section: 'media',  need: 'media', keywords: 'manga mangas manhwa manhua webtoon lecture' },
   { to: '/downloads', label: 'Téléchargements', icon: Download,      section: 'media',  need: 'media', keywords: 'télécharger anime-sama movix youtube file d’attente' },
   { to: '/settings',  label: 'Réglages',       icon: Settings,       section: 'settings', settings: true, keywords: 'apparence compte mot de passe' },
 ]
@@ -65,7 +65,7 @@ export const TABS: Tab[] = [
   { to: '/dashboard', label: 'Aperçu',   icon: Gauge,          match: ['/dashboard', '/jarvis', '/files', '/services', '/network'], need: 'media' },
   { to: '/cinema',    label: 'Médias',   icon: Film,           match: ['/cinema', '/animes', '/youtube', '/downloads', '/ma-liste', '/iptv'], need: 'media' },
   { to: '/iptv',      label: 'IPTV',     icon: RadioTower,     match: ['/iptv'], need: 'iptv', ownIptv: true },
-  { to: '/manga',     label: 'Manga',    icon: BookOpen,       match: ['/manga'], need: 'media' },
+  { to: '/manga',     label: 'Scans',    icon: BookOpen,       match: ['/manga'], need: 'media' },
   { to: '/terminal',  label: 'Terminal', icon: SquareTerminal, match: ['/terminal'], adminOnly: true },
   { to: '/settings',  label: 'Réglages', icon: Settings,       match: ['/settings'], settings: true },
 ]

@@ -1,11 +1,12 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { downloadsService } from '@/services/downloadsService'
 import { useDownloadsSocket } from '@/hooks/useDownloadsSocket'
 import Page from '@/components/shell/Page'
-import { useShell } from '@/components/shell/shellContext'
+import { usePageActive, useShell } from '@/components/shell/shellContext'
 import SegmentedControl from '@/components/ui/SegmentedControl'
-import SearchView from './SearchView'
+import SearchView, { EMPTY_SEARCH, type SearchState } from './SearchView'
 import QueueView from './QueueView'
 
 type Tab = 'search' | 'queue'
@@ -21,6 +22,18 @@ export default function DownloadsPage() {
   const { data } = useQuery({ queryKey: ['downloads'], queryFn: downloadsService.list, refetchInterval: 30_000 })
   const active = (data ?? []).filter((d) => d.status === 'running' || d.status === 'queued').length
 
+  // The search lives with the page: kept between its two sections, never kept once the page is
+  // left — a new page starts empty; on iPhone, where the page stays alive behind another tab,
+  // it is emptied as soon as that tab is shown
+  const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH)
+  const [input, setInput] = useState('')
+  const shown = usePageActive()
+  const [wasShown, setWasShown] = useState(shown)
+  if (shown !== wasShown) {
+    setWasShown(shown)
+    if (!shown) { setSearch(EMPTY_SEARCH); setInput('') }
+  }
+
   const tabs = (
     <SegmentedControl<Tab> label="Section" value={tab} onChange={setTab} full={phone}
       options={[
@@ -32,7 +45,9 @@ export default function DownloadsPage() {
   return (
     <Page title="Téléchargements" subtitle={!phone ? 'Animes, mangas, films, séries et vidéos YouTube' : undefined}
       actions={!phone ? tabs : undefined} accessory={phone ? tabs : undefined}>
-      {tab === 'search' ? <SearchView socket={socket} /> : <QueueView onSearch={() => setTab('search')} />}
+      {tab === 'search'
+        ? <SearchView socket={socket} state={search} setState={setSearch} input={input} setInput={setInput} />
+        : <QueueView onSearch={() => setTab('search')} />}
     </Page>
   )
 }

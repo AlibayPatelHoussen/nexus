@@ -42,7 +42,7 @@ function libraryOf(type?: MediaItem['type']): { to: string; label: string } {
   switch (type) {
     case 'serie': return { to: '/cinema?type=series', label: 'Séries' }
     case 'anime': return { to: '/animes', label: 'Animes' }
-    case 'manga': case 'webtoon': return { to: '/manga', label: 'Manga' }
+    case 'manga': case 'webtoon': return { to: '/manga', label: 'Scans' }
     default: return { to: '/cinema', label: 'Films' }
   }
 }
