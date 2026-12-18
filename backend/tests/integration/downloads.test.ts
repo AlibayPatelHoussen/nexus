@@ -368,6 +368,8 @@ describe('Downloads: queue', () => {
       id: 'oxtorrent:film:703', title: 'X', item: 'x;rm -rf /', part: '<b>', version: { resolution: '1080p; rm', language: 'multi --x' } })
     expect(odd.status).toBe(201)
     expect(odd.body.data.options).toEqual({})
+    // Over before the next test: running beside its job, it would write its call after that one's
+    await waitFor(async () => (await statusOf(odd.body.data.id)) === 'done')
   }, 20_000)   // several queue round trips: slow when ffmpeg tests run alongside on CI
 
   it('torrent911: downloaded whole by torrent911.py; the same film on OxTorrent is another version of it', async () => {
