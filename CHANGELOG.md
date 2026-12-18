@@ -4,9 +4,17 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
-### Added — Manga: its own downloads search
-- On the iPhone, the ↓ button of the Manga tab opened Téléchargements in the Médias tab, a search over every site. It now opens the mangas' own Téléchargements, without leaving the Manga tab (« ‹ Manga » to go back): the search asks anime-sama's scans only (mangas, manhwas, webtoons — no anime, film, series or video in the results) and « File d'attente » lists the mangas being downloaded. Its badge counts the mangas being downloaded
-- Médias › Téléchargements is unchanged: one search over every site
+### Changed — « Manga » is now « Scans »
+- The tab (iPhone), the sidebar and the page are called « Scans » (mangas, manhwas, webtoons); « Ma liste » and the storage say « Scans » too. A title's own kind (« Manga », « Webtoon ») is unchanged
+- Its ↓ button opens Téléchargements again, the search over every site, as before
+- A Japanese manga has its « Manga » pill on its cover and its page, like « Manhwa » / « Manhua » (when MangaDex or AniList tell its origin)
+
+### Fixed — iPhone: the search button of a library sometimes missing
+- After switching tabs, the magnifying glass of Films / Séries / Animes / Scans could stay invisible (and not answer) until another button was touched: each tab keeps its page alive, and two pages had the same animated button, of which one was hidden. Each tab now has its own
+
+### Changed — Téléchargements: the search is not kept
+- Emptying the search field (« × » or deleting the text) clears the results
+- Leaving the page (or, on iPhone, showing another tab) and coming back starts with an empty search. Between « Rechercher » and « File d'attente » it stays
 
 ### Changed — « Télécharger » on a series or an anime: every site, and what the library has
 - The button on a series' or an anime's page opened movix (series) or anime-sama (animes) whatever site the episodes came from: it now opens the site they came from (OxTorrent, Torrent911, movix, anime-sama — the latest download of the title, else what its folder says), and « Site » at the top of the sheet changes it. The title is found there by its TMDB id (movix, torrent cards), else by its name — never another title that merely came first

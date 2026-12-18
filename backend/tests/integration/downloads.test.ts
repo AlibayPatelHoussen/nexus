@@ -239,23 +239,9 @@ describe('Downloads: unified search', () => {
     expect(by.films.error).toMatch(/Délai/)       // timed out
   })
 
-  it('the Manga tab searches anime-sama’s mangas only', async () => {
-    emitted.length = 0
-    const res = await request(app).post('/api/downloads/search').set(admin).send({ query: 'one piece', kind: 'manga' })
-    expect(res.status).toBe(202)
-    const { searchId, sources } = res.body.data
-    expect(sources).toEqual(['anisama'])
-    const done = await waitFor(async () => emitted.find((e) => e.event === 'download:search_done' && e.payload.searchId === searchId) ?? null, 10000)
-    const results = emitted.filter((e) => e.event === 'download:search_result' && e.payload.searchId === searchId)
-    expect(results.map((r) => (r.payload.result as { kind: string }).kind)).toEqual(['manga'])
-    expect(done.payload.count).toBe(1)
-  })
-
   it('refuses empty or odd queries', async () => {
     expect((await request(app).post('/api/downloads/search').set(admin).send({ query: '' })).status).toBe(422)
     expect((await request(app).post('/api/downloads/search').set(admin).send({ query: 'a\nb' })).status).toBe(422)
-    expect((await request(app).post('/api/downloads/search').set(admin).send({ query: 'one piece', kind: 'film' })).status).toBe(422)
-    expect((await request(app).post('/api/downloads/search').set(admin).send({ query: 'one piece', kind: 'constructor' })).status).toBe(422)
   })
 
   it('returns details of a title', async () => {

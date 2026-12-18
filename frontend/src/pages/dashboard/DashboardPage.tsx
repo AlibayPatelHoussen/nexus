@@ -240,7 +240,7 @@ function MediaStorage({ stats }: { stats: SystemStats | null }) {
     { label: 'Films', bytes: ms.films },
     { label: 'Séries', bytes: ms.series },
     { label: 'Animes', bytes: ms.animes },
-    { label: 'Manga', bytes: ms.manga },
+    { label: 'Scans', bytes: ms.manga },
   ] : []
   return (
     <Group header="Bibliothèque" footer={stats ? `${formatBytes(stats.disk.free)} disponibles sur ${formatBytes(stats.disk.total)}` : undefined}>

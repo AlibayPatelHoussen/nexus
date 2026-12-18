@@ -103,7 +103,6 @@ export default function App() {
           <Route path="cinema"    element={<Need media><S><CinemaPage   /></S></Need>} />
           <Route path="animes"    element={<Need media><S><AnimesPage   /></S></Need>} />
           <Route path="manga"     element={<Need media><S><MangaPage    /></S></Need>} />
-          <Route path="manga/downloads" element={<Need media><S><DownloadsPage kind="manga" /></S></Need>} />
           <Route path="services"  element={<AdminOnly><S><ServicesPage /></S></AdminOnly>} />
           <Route path="network"   element={<AdminOnly><S><NetworkPage  /></S></AdminOnly>} />
           <Route path="settings"  element={<S><SettingsPage /></S>} />

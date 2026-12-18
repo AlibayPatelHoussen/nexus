@@ -17,9 +17,9 @@ import { libraryTarget } from '../services/libraryDownload'
 const router = Router()
 router.use(authenticate, requireMedia)
 
-/** Starts the scripts (`kind: 'manga'`: anime-sama's mangas only); results arrive over Socket.io (download:search_result). */
+/** Starts the four scripts; results arrive over Socket.io (download:search_result). */
 router.post('/search', asyncHandler(async (req: Request, res: Response) => {
-  const data = startSearch(req.body?.query, req.user!.userId, req.body?.kind)
+  const data = startSearch(req.body?.query, req.user!.userId)
   res.status(202).json({ success: true, data })
 }))
 
