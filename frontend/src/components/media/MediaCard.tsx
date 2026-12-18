@@ -127,7 +127,7 @@ export default function MediaCard({ item, progress, duration, subtitle, shape = 
             aria-hidden="true"
           />
           {pills.length > 0 && (
-            // Manhwa / Manhua / Webtoon, over the top of the cover
+            // Manga / Manhwa / Manhua / Webtoon, over the top of the cover
             <span className="absolute left-1.5 top-1.5 right-1.5 flex flex-wrap gap-1 pointer-events-none">
               {pills.map((p) => (
                 <span key={p} className="h-[18px] px-1.5 rounded-pill bg-black/65 text-white text-[10px] font-semibold leading-[18px] tracking-wide">{p}</span>

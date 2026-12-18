@@ -269,7 +269,7 @@ export default function MediaDetailPage() {
   }
 
   const seasonsCount = seasons.length
-  // A manhwa / manhua is named as such instead of « Manga »; « Webtoon » comes with it
+  // A scan is named by its origin (« Manga », « Manhwa », « Manhua ») and « Webtoon » comes with it
   const pills = mangaPills(media)
   const metaBits = [
     ...(pills.length ? pills : [typeLabel[media.type]]),

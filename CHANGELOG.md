@@ -7,6 +7,7 @@ All notable changes to Nexus will be documented here.
 ### Changed — « Manga » is now « Scans »
 - The tab (iPhone), the sidebar and the page are called « Scans » (mangas, manhwas, webtoons); « Ma liste » and the storage say « Scans » too. A title's own kind (« Manga », « Webtoon ») is unchanged
 - Its ↓ button opens Téléchargements again, the search over every site, as before
+- A Japanese manga has its « Manga » pill on its cover and its page, like « Manhwa » / « Manhua » (when MangaDex or AniList tell its origin)
 
 ### Fixed — iPhone: the search button of a library sometimes missing
 - After switching tabs, the magnifying glass of Films / Séries / Animes / Scans could stay invisible (and not answer) until another button was touched: each tab keeps its page alive, and two pages had the same animated button, of which one was hidden. Each tab now has its own

@@ -1954,6 +1954,7 @@ test('manga: manhwa / manhua / webtoon told by MangaDex (else AniList), shown as
   await page.waitForSelector('h2:has-text("Manhwa")', { timeout: 15000 })
   await page.waitForSelector('h2:has-text("Webtoons")', { timeout: 5000 })
   await page.waitForSelector('button[aria-label="Solo Leveling, Manhwa, Webtoon"]', { timeout: 5000 })
+  await page.waitForSelector('button[aria-label="Vinland Saga, Manga"]', { timeout: 5000 })   // a Japanese manga has its pill too
   await page.screenshot({ path: `${SHOTS}/manga-pills.png` })
   await page.goto(`${B}/media/${solo.id}`, { waitUntil: 'networkidle' })
   await page.locator('text=/Manhwa · Webtoon · 2 chapitres/ >> visible=true').first().waitFor({ timeout: 10000 })
