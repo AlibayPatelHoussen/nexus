@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — « Télécharger » on a series or an anime: every site, and what the library has
+- The button on a series' or an anime's page opened movix (series) or anime-sama (animes) whatever site the episodes came from: it now opens the site they came from (OxTorrent, Torrent911, movix, anime-sama — the latest download of the title, else what its folder says), and « Site » at the top of the sheet changes it. The title is found there by its TMDB id (movix, torrent cards), else by its name — never another title that merely came first
+- The episodes already in the library show as downloaded on every site: same season, same number, in their language (VF, VOSTFR, both for MULTi; a file whose name tells no language counts for both). On OxTorrent / Torrent911 they read « Déjà dans la bibliothèque » and « Tout sélectionner » leaves them out
+- The sheet opens on the season that comes next: the one of the episode after the last one the library has
+- Animes: OxTorrent, Torrent911 and movix too (an anime may be there and not on anime-sama). The new episodes go next to the title, in its folder: an anime found on movix or among a torrent site's series lands with the anime, not in the series library, and a torrent's anime joins the folder anime-sama made
+
 ### Added — Torrent911: a new source in Téléchargements
 - Torrent911 (www.torrent911.app) is searched with the other sites: one card per film and per series, its versions inside (720p, 1080p, MULTI, VOSTFR…), the same sheet as OxTorrent's (« Recommandé », preferred quality for the episodes), downloaded whole with aria2 into the library
 - Its result list gives neither the size nor the seeds: Nexus reads the page of each torrent that matches the search (a few at a time, about 3 seconds), and takes the quality and the language from the exact release name (« MULTi » where the list says « TRUEFRENCH »)

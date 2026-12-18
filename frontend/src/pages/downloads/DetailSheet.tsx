@@ -4,7 +4,8 @@ import { AlertTriangle, Check } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { isAxiosError } from 'axios'
 import {
-  SOURCE_INFO, downloadsService, followCadence, isTorrent, langLabel, originalImage, type DetailChapter, type DetailEpisode, type SearchResult, type TorrentGroup,
+  SOURCE_INFO, downloadsService, followCadence, isTorrent, langLabel, originalImage,
+  type DetailChapter, type DetailEpisode, type SearchResult, type TorrentGroup,
 } from '@/services/downloadsService'
 import { useShell } from '@/components/shell/shellContext'
 import Sheet from '@/components/ui/Sheet'
@@ -19,6 +20,8 @@ import KindBadge from '@/components/downloads/KindBadge'
 import { cn } from '@/utils'
 import { formatDuration } from './SearchView'
 import TorrentSheet from './TorrentSheet'
+import SheetFrame, { type FromLibrary } from './SheetFrame'
+import { inLibrary, libraryIndex, nextSeason, seasonNumberOf } from './library'
 
 /** off = shown but cannot be chosen (movix: not out yet, or not in this language); date = TMDB air date */
 interface Item { n: number; label?: string; done: boolean; off?: string; date?: string | null }
@@ -84,13 +87,15 @@ function nextOut(items: Item[]) {
   return next ? ` (prochain le ${formatDay(next)})` : ''
 }
 
+export interface DetailSheetProps { result: SearchResult | null; onClose: () => void; library?: FromLibrary }
+
 /** Torrent cards (OxTorrent, Torrent911: versions inside) have their own sheet; every other site keeps this one, unchanged. */
-export default function DetailSheet({ result, onClose }: { result: SearchResult | null; onClose: () => void }) {
-  if (isTorrent(result?.source)) return <TorrentSheet result={result as TorrentGroup} onClose={onClose} />
-  return <StandardSheet result={result} onClose={onClose} />
+export default function DetailSheet({ result, onClose, library }: DetailSheetProps) {
+  if (isTorrent(result?.source)) return <TorrentSheet result={result as TorrentGroup} onClose={onClose} library={library} />
+  return <StandardSheet result={result} onClose={onClose} library={library} />
 }
 
-function StandardSheet({ result, onClose }: { result: SearchResult | null; onClose: () => void }) {
+function StandardSheet({ result, onClose, library }: DetailSheetProps) {
   const { device } = useShell()
   const phone = device === 'phone'
   const qc = useQueryClient()
@@ -150,8 +155,24 @@ function StandardSheet({ result, onClose }: { result: SearchResult | null; onClo
     return (typeof entry === 'object' && entry?.label) || langLabel(l)
   }, [details])
 
+  // From the library: what it already has, and the season that comes next there
+  const index = useMemo(() => libraryIndex(library?.episodes), [library])
+  const startSeason = useMemo(() => {
+    if (!library?.episodes.length || !details?.seasons) return null
+    const numbered = new Map<number, { id: string; episodes: Set<number> }>()
+    for (const s of details.seasons) {
+      const n = seasonNumberOf(s.id)
+      if (n == null) continue
+      const entry = numbered.get(n) ?? { id: String(s.id), episodes: new Set<number>() }
+      for (const e of s.episodes ?? []) if (e.available !== false) entry.episodes.add(e.n)
+      numbered.set(n, entry)
+    }
+    const next = nextSeason(library.episodes, [...numbered].map(([number, s]) => ({ number, episodes: [...s.episodes] })))
+    return next != null ? numbered.get(next)!.id : [...numbered.values()].at(-1)?.id ?? null
+  }, [library, details])
+
   useEffect(() => { setSeason(''); setLang(''); setSelected(new Set()) }, [r?.id])
-  useEffect(() => { if (!season && seasonIds.length) setSeason(seasonIds[0][0]) }, [seasonIds, season])
+  useEffect(() => { if (!season && seasonIds.length) setSeason(startSeason ?? seasonIds[0][0]) }, [seasonIds, season, startSeason])
   useEffect(() => {
     if (!langsForSeason.includes(lang)) setLang(langsForSeason.includes('VOSTFR') && r?.kind === 'anime' ? 'VOSTFR' : langsForSeason[0] ?? '')
   }, [langsForSeason, lang, r?.kind])
@@ -163,13 +184,16 @@ function StandardSheet({ result, onClose }: { result: SearchResult | null; onClo
       return (l?.chapters ?? []).map((c) => ({ n: c.n, label: `Chapitre ${c.n} · ${c.pages} pages`, done: c.downloaded }))
     }
     const s = (details.seasons ?? []).find((x) => String(x.id) === season && (r?.kind !== 'anime' || x.lang === lang))
+    const number = seasonNumberOf(season)
     return (s?.episodes ?? []).map((e: DetailEpisode) => ({
-      n: e.n, label: e.label, done: Array.isArray(e.downloaded) ? e.downloaded.includes(lang) : !!e.downloaded,
+      n: e.n, label: e.label,
+      // Found by the site's script in its own folders, or in the library (any site): same season, number and language
+      done: (Array.isArray(e.downloaded) ? e.downloaded.includes(lang) : !!e.downloaded) || inLibrary(index, number, e.n, lang),
       ...(e.available === false
         ? { off: `pas encore disponible${e.air_date && e.air_date > today() ? ` (sortie le ${formatDay(e.air_date)})` : ''}`, date: e.air_date }
         : e.langs && !e.langs.includes(lang) ? { off: `pas disponible en ${lang} (seulement ${e.langs.join(', ')})` } : {}),
     }))
-  }, [details, season, lang, r?.kind])
+  }, [details, season, lang, r?.kind, index])
   useEffect(() => { setSelected(new Set()) }, [season, lang])
 
   const filmDone = r?.kind === 'film' && (details?.langs ?? []).some((l) => typeof l !== 'string' && l.lang === lang && l.downloaded)
@@ -185,6 +209,7 @@ function StandardSheet({ result, onClose }: { result: SearchResult | null; onClo
         ...(r.kind !== 'youtube' && r.source !== 'films' && lang ? { lang } : {}),
         ...(r.kind === 'anime' || r.kind === 'serie' ? { season, episodes: [...selected] } : {}),
         ...(r.kind === 'manga' ? { chapters: [...selected] } : {}),
+        ...(library ? { media: library.mediaId } : {}),
         force,
       })
       void qc.invalidateQueries({ queryKey: ['downloads'] })
@@ -207,7 +232,7 @@ function StandardSheet({ result, onClose }: { result: SearchResult | null; onClo
     }
   }
 
-  if (!r) return <Sheet open={false} onClose={onClose} />
+  if (!r) return library ? null : <Sheet open={false} onClose={onClose} />
 
   const multi = r.kind === 'anime' || r.kind === 'serie' || r.kind === 'manga'
   const count = selected.size
@@ -225,7 +250,7 @@ function StandardSheet({ result, onClose }: { result: SearchResult | null; onClo
   )
 
   return (
-    <Sheet open={!!r} onClose={onClose} size="lg" title={phone ? undefined : r.title} footer={footer}
+    <SheetFrame library={library} open={!!r} onClose={onClose} size="lg" title={phone ? undefined : r.title} footer={footer}
       phoneHeader={{ left: <Button variant="plain" onClick={onClose}>Annuler</Button> }}>
       <div className="flex flex-col gap-5">
         <div className="flex gap-4">
@@ -299,6 +324,6 @@ function StandardSheet({ result, onClose }: { result: SearchResult | null; onClo
           </div>
         )}
       </div>
-    </Sheet>
+    </SheetFrame>
   )
 }

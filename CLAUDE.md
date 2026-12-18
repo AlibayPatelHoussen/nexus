@@ -92,6 +92,14 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   seeds, the matching ones' pages are read, `fill_cards`). The backend treats both alike (`isTorrent`, `TORRENT_SOURCES`): one job per
   torrent, the versions sheet (`TorrentSheet`), and the same film / episode on both sites is one `item` (site prefix dropped):
   « Déjà téléchargé en … » / « Remplacer » across them.
+  « Télécharger » on a library series / anime / manga (`pages/downloads/LibraryDownloadSheet.tsx`, `services/libraryDownload.ts`,
+  `GET /api/downloads/media/:id/target?source=`): the sites of its kind (`SITES_FOR`: series movix / OxTorrent / Torrent911, animes
+  anime-sama too, mangas anime-sama), first the one its files came from (`originOf`: latest download with a file in its folder,
+  renames followed, else its `.nexus.json`), « Site » switches; the title is found by its TMDB id (movix ids, torrent cards' `tmdb_id`),
+  else by name (`pickResult`). The site's sheet goes inside (`SheetFrame`: buttons portalled to the footer) with the library's episodes
+  (`libraryEpisodes`: season, number, languages from the names — none = all): `done` in `StandardSheet`, « Déjà dans la bibliothèque »
+  in `TorrentSheet`, opened on the next season (`pages/downloads/library.ts`). The job gets `media`: `dest_path` = the folder holding
+  the title (an anime from movix stays with the animes; `libraryKind` picks the library rescanned). Follows keep `followTarget`.
   movix.py: API calls from a movix page (`MOVIX_SITE`, movix.ninja since December 2026; `PageApi`); VOSTFR without a VOSTFR player = Vodix's stream from the
   watch page with the original audio (+ the French one for a film) + French subtitles beside it (`vo_with_subtitles`).
   One file per film: a language asked when the other is there joins its file (`add_language`: only the missing sound when

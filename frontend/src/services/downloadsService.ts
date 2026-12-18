@@ -93,6 +93,20 @@ export interface NewDownload {
   lang?: string; season?: string | number; episodes?: number[]; chapters?: number[]; force?: boolean
   /** oxtorrent: version chosen, « S01E03 », what it stands for (duplicates across versions), replace the other versions */
   version?: { resolution: string | null; language: string | null }; part?: string; item?: string; replace?: boolean
+  /** From a library title's « Télécharger »: saved next to it (an anime found on movix goes with the anime) */
+  media?: string
+}
+
+/** An episode a library title already has: its languages (none known = every language). */
+export interface LibraryEpisode { season: number; episode: number; langs: string[] }
+
+/** A library title on one download site (« Télécharger » on its page): the sites it can come from, the one used, what it is there. */
+export interface LibraryTarget {
+  sources: DownloadSource[]
+  source: DownloadSource
+  result: SearchResult | null
+  error?: string
+  library: LibraryEpisode[]
 }
 
 /** The image proxy URL keeps the original address in ?u= (needed to queue a job) */
@@ -159,6 +173,9 @@ export const downloadsService = {
   search: async (query: string) =>
     (await api.post<{ data: { searchId: string; sources: DownloadSource[] } }>('/downloads/search', { query })).data.data,
   details: async (id: string) => (await api.get<{ data: Details }>('/downloads/details', { params: { id } })).data.data,
+  /** No source: the site the title's files came from */
+  libraryTarget: async (mediaId: string, source?: DownloadSource | null) =>
+    (await api.get<{ data: LibraryTarget }>(`/downloads/media/${mediaId}/target`, { params: source ? { source } : {} })).data.data,
   list: async () => (await api.get<{ data: Download[] }>('/downloads')).data.data,
   create: async (body: NewDownload) => (await api.post<{ data: Download }>('/downloads', body)).data.data,
   act: async (id: string, action: 'pause' | 'resume' | 'cancel' | 'retry') =>

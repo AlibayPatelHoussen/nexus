@@ -1,0 +1,162 @@
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import request from 'supertest'
+import { app } from '../../src/index'
+import { query } from '../../src/config/database'
+import { libraryKind } from '../../src/services/downloads'
+import { makeToken } from '../helpers'
+
+/**
+ * « Télécharger » on a library title: the same title on every site (movix, OxTorrent,
+ * Torrent911, anime-sama), the one its files came from first, and the episodes the library
+ * already has from any site. Fake scripts speak the scripts' JSON Lines protocol.
+ */
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-libdl-scripts-'))
+const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-libdl-media-'))
+const ARGS_LOG = path.join(DIR, 'args.log')
+
+const FAKE = `
+import json, sys, os
+args = sys.argv[1:]
+name = os.path.basename(sys.argv[0]).split('.')[0]
+with open(${JSON.stringify(ARGS_LOG)}, 'a') as f:
+    f.write(json.dumps([name] + args) + "\\n")
+def out(**o):
+    print(json.dumps(o), flush=True)
+def arg(k):
+    return args[args.index(k) + 1] if k in args else None
+if '--search' in args:
+    q = arg('--search')
+    if name == 'oxtorrent' and q == 'Arcane':
+        out(type='result', id='oxtorrent:group:film:arcane-2019', source='oxtorrent', kind='film', title='Arcane', year=2019, versions=[])
+        out(type='result', id='oxtorrent:group:serie:arcane-legends', source='oxtorrent', kind='serie', title='Arcane Legends', tmdb_id=1, seasons=[])
+        out(type='result', id='oxtorrent:group:serie:arcane', source='oxtorrent', kind='serie', title='Arcane : League of Legends', tmdb_id=94605,
+            poster_url='https://image.tmdb.org/t/p/w342/arcane.jpg', seasons=[{'number': 2, 'episodes': [], 'packs': []}])
+    if name == 'movix' and q == 'Frieren':
+        out(type='result', id='movix:movie:1', source='movix', kind='film', title='Frieren')
+        out(type='result', id='movix:tv:209867', source='movix', kind='serie', title='Frieren', poster_url='https://image.tmdb.org/t/p/w342/f.jpg')
+    if name == 'anisama' and q == 'Frieren':
+        out(type='result', id='anisama:manga:frieren', source='anisama', kind='manga', title='Frieren')
+        out(type='result', id='anisama:anime:frieren', source='anisama', kind='anime', title='Frieren')
+    out(type='done')
+elif '--details' in args:
+    if arg('--details') == 'movix:tv:94605':
+        out(type='details', id=arg('--details'), kind='serie', title='Arcane', poster_url='https://image.tmdb.org/t/p/w342/a.jpg', seasons=[])
+    else:
+        out(type='error', message='Introuvable')
+        sys.exit(1)
+`
+
+const admin = { Authorization: `Bearer ${makeToken('admin')}` }
+const user = { Authorization: `Bearer ${makeToken('user')}` }
+const series = path.join(OUT, 'series')
+const animes = path.join(OUT, 'animes')
+let arcane = ''
+let frieren = ''
+
+const calls = () => (fs.existsSync(ARGS_LOG) ? fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]) : [])
+
+beforeAll(async () => {
+  for (const f of ['anisama', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
+  process.env.DOWNLOADERS_DIR = DIR
+  process.env.SERIES_PATH = series
+  process.env.ANIMES_PATH = animes
+  process.env.DOWNLOADS_SEARCH_TIMEOUT_MS = '5000'
+  await query('DELETE FROM downloads')
+  // Arcane: season 1 from OxTorrent (VF, MULTi, a file whose language its name does not tell)
+  const show = path.join(series, 'Arcane')
+  const m = await query<{ id: string }>(
+    `INSERT INTO media_items (type, title, year, tmdb_id, file_path) VALUES ('serie', 'Arcane', 2021, 94605, $1) RETURNING id`, [show])
+  arcane = m.rows[0].id
+  const files = ['Arcane.S01E01.FRENCH.1080p.mkv', 'Arcane.S01E02.MULTi.1080p.mkv', 'Arcane.S01E03.mkv'].map((f) => path.join(show, 'Saison 1', f))
+  for (const [i, f] of files.entries()) {
+    await query('INSERT INTO episodes (media_item_id, season, episode_number, file_path) VALUES ($1, 1, $2, $3)', [arcane, i + 1, f])
+  }
+  await query(
+    `INSERT INTO downloads (kind, source_script, source_id, title, status, progress, dest_path)
+     VALUES ('serie', 'oxtorrent', 'oxtorrent:serie:1-arcane-s01', 'Arcane', 'done', $1, $2)`,
+    [JSON.stringify({ files }), series])
+  // Frieren: an anime nothing in Nexus downloaded
+  const f = await query<{ id: string }>(
+    `INSERT INTO media_items (type, title, file_path) VALUES ('anime', 'Frieren', $1) RETURNING id`, [path.join(animes, 'Frieren')])
+  frieren = f.rows[0].id
+})
+
+afterAll(async () => {
+  await query('DELETE FROM downloads')
+  await query('DELETE FROM media_renames WHERE media_item_id = $1', [arcane])
+  await query('DELETE FROM media_items WHERE id = ANY($1::uuid[])', [[arcane, frieren]])
+})
+
+describe('Library « Télécharger »: every site', () => {
+  it('opens on the site the files came from, the title found by its TMDB id, with the episodes already there', async () => {
+    const res = await request(app).get(`/api/downloads/media/${arcane}/target`).set(user)
+    expect(res.status).toBe(200)
+    expect(res.body.data.sources).toEqual(['movix', 'oxtorrent', 'torrent911'])
+    expect(res.body.data.source).toBe('oxtorrent')
+    // The series with the library's TMDB id: neither the film « Arcane » nor « Arcane Legends »
+    expect(res.body.data.result).toEqual(expect.objectContaining({ id: 'oxtorrent:group:serie:arcane', kind: 'serie' }))
+    expect(res.body.data.result.poster_url).toMatch(/^\/api\/images\/remote\?/)
+    expect(res.body.data.library).toEqual([
+      { season: 1, episode: 1, langs: ['VF'] },
+      { season: 1, episode: 2, langs: ['VF', 'VOSTFR'] },
+      { season: 1, episode: 3, langs: [] },
+    ])
+  })
+
+  it('movix: straight from the TMDB id, no search', async () => {
+    const res = await request(app).get(`/api/downloads/media/${arcane}/target?source=movix`).set(user)
+    expect(res.status).toBe(200)
+    expect(res.body.data.result).toEqual(expect.objectContaining({ id: 'movix:tv:94605', source: 'movix', kind: 'serie', title: 'Arcane' }))
+    expect(calls().some((c) => c[0] === 'movix' && c.includes('--search'))).toBe(false)
+  })
+
+  it('a site without the title says so, and the sites a title cannot come from are refused', async () => {
+    const res = await request(app).get(`/api/downloads/media/${arcane}/target?source=torrent911`).set(user)
+    expect(res.status).toBe(200)
+    expect(res.body.data.result).toBeNull()
+    expect(res.body.data.error).toBe('« Arcane » est introuvable sur Torrent911')
+    expect((await request(app).get(`/api/downloads/media/${arcane}/target?source=anisama`).set(user)).status).toBe(422)
+    expect((await request(app).get('/api/downloads/media/nope/target').set(user)).status).toBe(404)
+  })
+
+  it('still knows where the files came from once renamed for Jellyfin', async () => {
+    const renamed = path.join(series, 'Arcane (2021) [tmdbid-94605]')
+    await query('UPDATE media_items SET file_path = $2 WHERE id = $1', [arcane, renamed])
+    await query(
+      `INSERT INTO media_renames (batch_id, media_item_id, title, from_path, to_path, seq)
+       VALUES (uuid_generate_v4(), $1, 'Arcane', $2, $3, 0)`, [arcane, path.join(series, 'Arcane'), renamed])
+    const res = await request(app).get(`/api/downloads/media/${arcane}/target`).set(user)
+    expect(res.body.data.source).toBe('oxtorrent')
+  })
+
+  it('an anime: anime-sama first, movix by its name (filed with the series there)', async () => {
+    let res = await request(app).get(`/api/downloads/media/${frieren}/target`).set(user)
+    expect(res.body.data.sources).toEqual(['anisama', 'movix', 'oxtorrent', 'torrent911'])
+    expect(res.body.data.source).toBe('anisama')
+    expect(res.body.data.result).toEqual(expect.objectContaining({ id: 'anisama:anime:frieren', kind: 'anime' }))
+    expect(res.body.data.library).toEqual([])
+    res = await request(app).get(`/api/downloads/media/${frieren}/target?source=movix`).set(user)
+    expect(res.body.data.result).toEqual(expect.objectContaining({ id: 'movix:tv:209867', kind: 'serie' }))
+  })
+
+  it('what its folder’s .nexus.json says when no download is known', async () => {
+    fs.mkdirSync(path.join(animes, 'Frieren'), { recursive: true })
+    fs.writeFileSync(path.join(animes, 'Frieren', '.nexus.json'), JSON.stringify({ source: 'torrent911', title: 'Frieren' }))
+    const res = await request(app).get(`/api/downloads/media/${frieren}/target`).set(user)
+    expect(res.body.data.source).toBe('torrent911')
+  })
+
+  it('saves the new episodes next to the title: an anime found on movix goes with the animes', async () => {
+    const res = await request(app).post('/api/downloads').set(admin)
+      .send({ id: 'movix:tv:209867', title: 'Frieren', lang: 'VOSTFR', season: '1', episodes: [1], media: frieren })
+    expect(res.status).toBe(201)
+    const row = (await query<{ kind: string; dest_path: string }>('SELECT kind, dest_path FROM downloads WHERE id = $1', [res.body.data.id])).rows[0]
+    expect(row).toEqual({ kind: 'serie', dest_path: animes })
+    expect(libraryKind(row as never)).toBe('anime')                       // the anime library is scanned after it
+    expect(libraryKind({ kind: 'serie', dest_path: series })).toBe('serie')
+    expect((await request(app).post('/api/downloads').set(admin)
+      .send({ id: 'movix:tv:209867', title: 'Frieren', lang: 'VOSTFR', season: '1', episodes: [2], media: '../x' })).status).toBe(422)
+  })
+})

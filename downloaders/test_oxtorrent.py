@@ -86,6 +86,21 @@ class OxTorrent(unittest.TestCase):
             self.assertEqual([v.name for v in videos], ["inception.mkv"])
             self.assertEqual(sorted(p.name for p in folder.iterdir()), ["inception.mkv"])
 
+    def test_an_anime_joins_the_folder_already_there(self):
+        """Its first episodes came from anime-sama (« One_Piece »): the torrent's go in the same folder."""
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "One_Piece" / "Saison1_—_VOSTFR").mkdir(parents=True)
+            (Path(d) / "One_Piece" / "Saison1_—_VOSTFR" / "ep001.mp4").write_bytes(b"x")
+            work = Path(d) / ".part-oxtorrent-2"
+            (work / "One.Piece.S01E02.VOSTFR").mkdir(parents=True)
+            (work / "One.Piece.S01E02.VOSTFR" / "one.piece.s01e02.mkv").write_bytes(b"x")
+            folder, _ = ox.place(work, "anime", "One Piece", None, d)
+            self.assertEqual(folder, Path(d) / "One_Piece")
+            self.assertTrue((folder / "One.Piece.S01E02.VOSTFR" / "one.piece.s01e02.mkv").exists())
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), [".part-oxtorrent-2", "One_Piece"])
+
 
     def test_grouping_real_releases(self):
         import json
@@ -413,6 +428,14 @@ class PortalRefused(unittest.TestCase):
         ox.BASE_FILE.write_text(ox.json.dumps({"base": self.other, "at": ox.time.time()}))     # Torrent911, kept by an older Nexus
         self.assertEqual(ox.site_base(), self.co)
         self.assertEqual(ox.json.loads(ox.BASE_FILE.read_text())["base"], self.co)
+
+    def test_a_result_gives_its_tmdb_id(self):
+        """Nexus finds a library title among the cards by it (« Télécharger » on its page)."""
+        ox.tmdb_match = lambda *a: {"id": 83533, "media_type": "movie", "title": "Avatar : De feu et de cendres",
+                                    "year": 2025, "poster_url": None, "description": None}
+        ox.json_search("avatar", 0)
+        (res,) = self.lines()
+        self.assertEqual((res["tmdb_id"], res["title"]), (83533, "Avatar : De feu et de cendres"))
 
     def test_search_then_details_on_oxtorrent_co(self):
         ox.json_search("avatar", 0)

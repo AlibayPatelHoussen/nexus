@@ -9,6 +9,7 @@ import { ValidationError } from '../utils/errors'
 import { catalogueInfo, refreshCatalogue } from '../services/catalogue'
 import { SITE_NAMES, setSite, siteInfo } from '../services/sites'
 import { checkDueFollows, followTarget, getFollow, listFollows, setFollow, type FollowInput } from '../services/follows'
+import { libraryTarget } from '../services/libraryDownload'
 
 // « Téléchargements »: every account searches and downloads; a « user » account sees and
 // acts on its own downloads only, admins on all. Automatic downloads (one per title, shared
@@ -35,6 +36,11 @@ router.get('/follows', asyncHandler(async (req: Request, res: Response) => {
 // Where a library title comes from (its « Télécharger » button, its follow switch)
 router.get('/follows/media/:mediaId', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await followTarget(req.params.mediaId) })
+}))
+
+// « Télécharger » on a library title: the same title on one site (?source=), by default the one its files came from
+router.get('/media/:mediaId/target', asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await libraryTarget(req.params.mediaId, req.query.source) })
 }))
 
 router.put('/follows', asyncHandler(async (req: Request, res: Response) => {

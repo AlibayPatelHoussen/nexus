@@ -822,9 +822,9 @@ def place(work_dir, kind, title, year, dest, tmdb_id=None):
                 shutil.move(str(f), str(to))
             moved.append(to)
         return target, [p for p in moved if p.suffix.lower() in VIDEO_EXTS]
-    # A series already downloaded by movix (« Titre_avec_underscores ») or under another
-    # title: same folder, so the library shows it once
-    target = nexus_cli.series_folder(dest, title, safe_name(title), tmdb_id) if kind == "serie" else Path(dest) / safe_name(title)
+    # A series / anime already downloaded by movix (« Titre_avec_underscores »), anime-sama or
+    # under another title: same folder, so the library shows it once
+    target = nexus_cli.series_folder(dest, title, safe_name(title), tmdb_id)
     target.mkdir(parents=True, exist_ok=True)
     for entry in work.iterdir():
         if entry.name.startswith(".") or entry.suffix == ".aria2":
@@ -896,7 +896,7 @@ def json_search(query, limit):
         res = {"id": f"{SOURCE}:group:{g['kind']}:{re.sub(r'[^a-z0-9]+', '-', g['key'])}-{g['year'] or ''}".rstrip("-"),
                "source": SOURCE, "kind": g["kind"], "title": (tmdb or {}).get("title") or g["title"],
                "year": g["year"] or (tmdb or {}).get("year"), "poster_url": (tmdb or {}).get("poster_url"),
-               "description": (tmdb or {}).get("description")}
+               "description": (tmdb or {}).get("description"), "tmdb_id": (tmdb or {}).get("id")}
         if g["kind"] == "film":
             res["versions"] = g["versions"]
         else:

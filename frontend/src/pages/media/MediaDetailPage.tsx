@@ -1,10 +1,8 @@
 import FollowGroup from '@/components/downloads/FollowGroup'
 import { useSection } from '@/components/shell/sectionStore'
 import { scanTypeOf, useAutoScan } from '@/hooks/useAutoScan'
-import DetailSheet from '@/pages/downloads/DetailSheet'
-import type { SearchResult } from '@/services/downloadsService'
-import { downloadKind, targetResult, useDownloadTarget } from '@/hooks/useDownloadTarget'
-import { isAxiosError } from 'axios'
+import LibraryDownloadSheet from '@/pages/downloads/LibraryDownloadSheet'
+import { downloadKind } from '@/hooks/useDownloadTarget'
 import { useEffect, useState } from 'react'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -63,9 +61,8 @@ export default function MediaDetailPage() {
   const isAdmin = useAuthStore((st) => st.user?.role === 'admin')
   const [activeSeason, setActiveSeason] = useState<number | null>(null)
   const [scanning, setScanning] = useState(false)
-  // « Télécharger »: the episodes / chapters of this title on its site, in the download sheet
-  const [dlSheet, setDlSheet] = useState<SearchResult | null>(null)
-  const [dlWanted, setDlWanted] = useState(false)
+  // « Télécharger »: the episodes / chapters of this title on a download site (by default the one its files came from)
+  const [dlOpen, setDlOpen] = useState(false)
   // « Pas le bon titre ? » (mangas, admins)
   const [matchOpen, setMatchOpen] = useState(false)
   // A film with several files: the « Version » chosen here (kept per film on this device)
@@ -117,22 +114,7 @@ export default function MediaDetailPage() {
   useAutoScan(scanTypeOf(media?.type))
   // « Télécharger » and the automatic downloads: every account
   const dlKind = downloadKind(media?.type)
-  const dlTarget = useDownloadTarget(id, !!dlKind)
-  // Tapped before the title was found on the site: open as soon as it is (or say why not)
-  useEffect(() => {
-    if (!dlWanted || !dlKind) return
-    if (dlTarget.data) { setDlSheet(targetResult(dlTarget.data, dlKind)); setDlWanted(false) }
-    else if (dlTarget.isError) {
-      const e = dlTarget.error
-      toast.error((isAxiosError(e) && e.response?.data?.error) || 'Titre introuvable sur le site de téléchargement')
-      setDlWanted(false)
-    }
-  }, [dlWanted, dlKind, dlTarget.data, dlTarget.isError, dlTarget.error])
-  const openDownload = dlKind ? () => {
-    if (dlTarget.isError) void dlTarget.refetch()
-    setDlWanted(true)
-  } : undefined
-  const dlBusy = dlWanted && !dlTarget.data && !dlTarget.isError
+  const openDownload = dlKind ? () => setDlOpen(true) : undefined
 
   const { data: progress } = useQuery({
     queryKey: ['progress', id],
@@ -346,7 +328,6 @@ export default function MediaDetailPage() {
           onFav={() => favorites.toggle(media)}
           favBusy={favorites.busy}
           onDownload={openDownload}
-          downloadBusy={dlBusy}
           upNext={nextEpisode && isShow && watch.started && !watch.finished ? `S${nextEpisode.season ?? 1}, É${nextEpisode.episodeNumber}${nextEpisode.title ? ` · ${nextEpisode.title}` : ''}` : null}
           versionMenu={seriesLang ? (
             <PullDownMenu
@@ -408,7 +389,7 @@ export default function MediaDetailPage() {
               Ma liste
             </Button>
             {openDownload && (
-              <Button size={phone ? 'large' : 'regular'} icon={<Download size={14} strokeWidth={2} />} onClick={openDownload} loading={dlBusy}>
+              <Button size={phone ? 'large' : 'regular'} icon={<Download size={14} strokeWidth={2} />} onClick={openDownload}>
                 Télécharger
               </Button>
             )}
@@ -501,7 +482,7 @@ export default function MediaDetailPage() {
 
       {/* More like this */}
       {similar.length > 0 && <MediaRow title="Titres similaires" items={similar} />}
-      <DetailSheet result={dlSheet} onClose={() => setDlSheet(null)} />
+      {dlKind && <LibraryDownloadSheet media={media} open={dlOpen} onClose={() => setDlOpen(false)} />}
       {versionMenu.element}
       {isReading && isAdmin && <MangaMatchSheet open={matchOpen} onClose={() => setMatchOpen(false)} mediaId={media.id} />}
     </Page>

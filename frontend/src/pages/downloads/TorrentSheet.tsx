@@ -9,6 +9,8 @@ import {
 } from '@/services/downloadsService'
 import { useShell } from '@/components/shell/shellContext'
 import Sheet from '@/components/ui/Sheet'
+import SheetFrame, { type FromLibrary } from './SheetFrame'
+import { libraryIndex, libraryLangs, nextSeason } from './library'
 import Button from '@/components/ui/Button'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { useConfirm } from '@/components/ui/useConfirm'
@@ -79,7 +81,7 @@ function VersionList({ versions, selected, onSelect, name, episode }: {
 
 interface Job { version: TorrentVersion; part?: string; item: string }
 
-export default function TorrentSheet({ result, onClose }: { result: TorrentGroup | null; onClose: () => void }) {
+export default function TorrentSheet({ result, onClose, library }: { result: TorrentGroup | null; onClose: () => void; library?: FromLibrary }) {
   const { device } = useShell()
   const phone = device === 'phone'
   const qc = useQueryClient()
@@ -99,10 +101,16 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
   const [manual, setManual] = useState<Record<number, string>>({})
   const [open, setOpen] = useState<number | null>(null)
 
+  // From the library: what it already has (any site), and the season that comes next there
+  const index = useMemo(() => libraryIndex(library?.episodes), [library])
+  const had = (season: number, episode: number) => libraryLangs(index, season, episode)
+  // A number: the same card fetched again (the library's sheet refreshing) keeps what was checked
+  const startSeason = useMemo(() => nextSeason(library?.episodes, seasons.map((s) => ({ number: s.number, episodes: s.episodes.map((e) => e.number) })))
+    ?? seasons.at(-1)?.number ?? null, [library, seasons])
   useEffect(() => {
     setFilter(ALL); setChosen(null); setPref(ALL); setChecked(new Set()); setManual({}); setOpen(null)
-    setSeasonNo(seasons.at(-1)?.number ?? null)
-  }, [r?.id, seasons])
+    setSeasonNo(startSeason)
+  }, [r?.id, startSeason])
   useEffect(() => { setChecked(new Set()); setManual({}); setOpen(null) }, [seasonNo])
 
   const versions = useMemo(() => (film ? r?.versions ?? [] : []), [film, r])
@@ -117,7 +125,7 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
   const versionOf = (ep: { number: number; versions: TorrentVersion[] }) =>
     ep.versions.find((v) => v.id === manual[ep.number]) ?? pick(ep.versions, pref)
 
-  if (!r) return <Sheet open={false} onClose={onClose} />
+  if (!r) return library ? null : <Sheet open={false} onClose={onClose} />
 
   async function enqueue(jobs: Job[]) {
     if (!r || !jobs.length) return
@@ -126,7 +134,8 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
     const replaceable: { job: Job; had: string }[] = []
     const send = (j: Job, extra: Partial<NewDownload> = {}) => downloadsService.create({
       id: j.version.id, title: r.title, poster_url: originalImage(r.poster_url), part: j.part, item: j.item,
-      version: { resolution: j.version.resolution, language: j.version.language }, ...extra,
+      version: { resolution: j.version.resolution, language: j.version.language },
+      ...(library ? { media: library.mediaId } : {}), ...extra,
     })
     try {
       for (const j of jobs) {
@@ -186,7 +195,7 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
   )
 
   return (
-    <Sheet open={!!r} onClose={onClose} size="lg" title={phone ? undefined : r.title} footer={footer}
+    <SheetFrame library={library} open={!!r} onClose={onClose} size="lg" title={phone ? undefined : r.title} footer={footer}
       phoneHeader={{ left: <Button variant="plain" onClick={onClose}>Annuler</Button> }}>
       <div className="flex flex-col gap-5">
         <div className="flex gap-4">
@@ -263,13 +272,14 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
                   <p className="text-caption text-label2">Appliquée à chaque épisode coché ; sinon la meilleure version disponible.</p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button size="small" onClick={() => setChecked(new Set(season.episodes.map((e) => e.number)))}>Tout sélectionner</Button>
+                  <Button size="small" onClick={() => setChecked(new Set(season.episodes.filter((e) => had(season.number, e.number) == null).map((e) => e.number)))}>Tout sélectionner</Button>
                   <Button size="small" variant="plain" disabled={!count} onClick={() => setChecked(new Set())}>Aucun</Button>
                 </div>
                 <div className="flex flex-col divide-y divide-separator rounded-[10px] bg-fill2" role="list" aria-label="Épisodes">
                   {season.episodes.map((e) => {
                     const v = versionOf(e)
                     const isOpen = open === e.number
+                    const inLibrary = had(season.number, e.number)
                     return (
                       <div key={e.number} role="listitem" className="px-2 py-1.5">
                         <div className="flex items-center gap-2">
@@ -280,6 +290,11 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
                             <span className="block text-body text-label truncate">
                               <span className="tabular">E{pad(e.number)}</span>{e.title ? ` · ${e.title}` : ''}
                             </span>
+                            {inLibrary != null && (
+                              <span className="flex items-center gap-1 text-caption text-ok-text">
+                                <Check size={11} strokeWidth={3} aria-hidden="true" />Déjà dans la bibliothèque{inLibrary ? ` · ${inLibrary}` : ''}
+                              </span>
+                            )}
                             <span className="block text-caption text-label2 truncate">
                               {v ? `${versionLabel(v)} · ${versionDetails(v)}` : '—'}{manual[e.number] ? ' · choisi à la main' : ''}
                             </span>
@@ -311,6 +326,6 @@ export default function TorrentSheet({ result, onClose }: { result: TorrentGroup
           </div>
         )}
       </div>
-    </Sheet>
+    </SheetFrame>
   )
 }
