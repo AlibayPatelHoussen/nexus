@@ -170,8 +170,9 @@ export const downloadsService = {
   follow: async (id: string) => (await api.get<{ data: Follow | null }>('/downloads/follows', { params: { id } })).data.data,
   setFollow: async (body: { id: string; title?: string; poster_url?: string | null; lang?: string; season?: string | number; enabled: boolean }) =>
     (await api.put<{ data: Follow | null }>('/downloads/follows', body)).data.data,
-  search: async (query: string) =>
-    (await api.post<{ data: { searchId: string; sources: DownloadSource[] } }>('/downloads/search', { query })).data.data,
+  /** kind 'manga': anime-sama's mangas only (the Manga tab) */
+  search: async (query: string, kind?: 'manga') =>
+    (await api.post<{ data: { searchId: string; sources: DownloadSource[] } }>('/downloads/search', kind ? { query, kind } : { query })).data.data,
   details: async (id: string) => (await api.get<{ data: Details }>('/downloads/details', { params: { id } })).data.data,
   /** No source: the site the title's files came from */
   libraryTarget: async (mediaId: string, source?: DownloadSource | null) =>

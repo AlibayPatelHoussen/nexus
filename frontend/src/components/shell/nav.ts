@@ -78,6 +78,7 @@ export const PHONE_PARENT: Record<string, { to: string; label: string }> = {
   '/network':  { to: '/dashboard', label: 'Aperçu' },
   '/downloads': { to: '/cinema', label: 'Médias' },
   '/ma-liste':  { to: '/cinema', label: 'Médias' },
+  '/manga/downloads': { to: '/manga', label: 'Manga' },
 }
 
 /** The tabs this account sees here (the IPTV's own tab: see iptvTab). */
