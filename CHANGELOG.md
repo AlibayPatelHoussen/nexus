@@ -4,10 +4,6 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
-### Added — Manga: its own downloads search
-- On the iPhone, the ↓ button of the Manga tab opened Téléchargements in the Médias tab, a search over every site. It now opens the mangas' own Téléchargements, without leaving the Manga tab (« ‹ Manga » to go back): the search asks anime-sama's scans only (mangas, manhwas, webtoons — no anime, film, series or video in the results) and « File d'attente » lists the mangas being downloaded. Its badge counts the mangas being downloaded
-- Médias › Téléchargements is unchanged: one search over every site
-
 ### Changed — « Télécharger » on a series or an anime: every site, and what the library has
 - The button on a series' or an anime's page opened movix (series) or anime-sama (animes) whatever site the episodes came from: it now opens the site they came from (OxTorrent, Torrent911, movix, anime-sama — the latest download of the title, else what its folder says), and « Site » at the top of the sheet changes it. The title is found there by its TMDB id (movix, torrent cards), else by its name — never another title that merely came first
 - The episodes already in the library show as downloaded on every site: same season, same number, in their language (VF, VOSTFR, both for MULTi; a file whose name tells no language counts for both). On OxTorrent / Torrent911 they read « Déjà dans la bibliothèque » and « Tout sélectionner » leaves them out

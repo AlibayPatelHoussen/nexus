@@ -26,12 +26,8 @@ const SOURCE_LABEL = Object.fromEntries(Object.entries(SOURCE_INFO).map(([k, v])
 interface SourceState { done: boolean; count: number; error: string | null }
 interface SearchState { query: string; searchId: string | null; results: SearchResult[]; sources: Partial<Record<DownloadSource, SourceState>> }
 
-/** A search of one kind only: the Manga tab's (anime-sama's mangas) */
-export type SearchScope = 'manga'
-
-// Kept while the app is open: coming back to the page shows the last search (one per scope)
-const EMPTY: SearchState = { query: '', searchId: null, results: [], sources: {} }
-const lastSearches: Record<SearchScope | 'all', SearchState> = { all: EMPTY, manga: EMPTY }
+// Kept while the app is open: coming back to the page shows the last search
+let lastSearch: SearchState = { query: '', searchId: null, results: [], sources: {} }
 
 /**
  * Order of the results: anime (anime-sama), manga (anime-sama), torrents (OxTorrent, then Torrent911),
@@ -72,17 +68,15 @@ function subtitleOf(r: SearchResult) {
   return [detail, r.kind === 'youtube' ? null : site].filter(Boolean).join(' · ')
 }
 
-export default function SearchView({ socket, kind }: { socket: Socket | null; kind?: SearchScope }) {
+export default function SearchView({ socket }: { socket: Socket | null }) {
   const { device } = useShell()
   const phone = device === 'phone'
-  const key = kind ?? 'all'
-  const [state, setState] = useState<SearchState>(lastSearches[key])
-  const [input, setInput] = useState(lastSearches[key].query)
-  const [picked, setFilter] = useState<Filter>('all')
-  const filter: Filter = kind ?? picked
+  const [state, setState] = useState<SearchState>(lastSearch)
+  const [input, setInput] = useState(lastSearch.query)
+  const [filter, setFilter] = useState<Filter>('all')
   const [open, setOpen] = useState<SearchResult | null>(null)
   const idRef = useRef(state.searchId)
-  useEffect(() => { lastSearches[key] = state; idRef.current = state.searchId }, [state, key])
+  useEffect(() => { lastSearch = state; idRef.current = state.searchId }, [state])
 
   useEffect(() => {
     if (!socket) return
@@ -104,7 +98,7 @@ export default function SearchView({ socket, kind }: { socket: Socket | null; ki
     const q = input.trim()
     if (q.length < 2) return
     try {
-      const { searchId, sources } = await downloadsService.search(q, kind)
+      const { searchId, sources } = await downloadsService.search(q)
       idRef.current = searchId
       setState({ query: q, searchId, results: [], sources: Object.fromEntries(sources.map((src) => [src, { done: false, count: 0, error: null }])) })
     } catch {
@@ -133,8 +127,7 @@ export default function SearchView({ socket, kind }: { socket: Socket | null; ki
     <form onSubmit={submit} className={cn('relative flex items-center', phone ? 'w-full' : 'w-full max-w-[520px]')} role="search">
       <SearchField
         value={input} onChange={setInput} enterKeyHint="search" className="w-full"
-        placeholder={kind ? 'Manga, manhwa, webtoon…' : 'Anime, manga, film, série, vidéo YouTube…'}
-        label={kind ? 'Rechercher un manga à télécharger' : 'Rechercher un titre à télécharger'}
+        placeholder="Anime, manga, film, série, vidéo YouTube…" label="Rechercher un titre à télécharger"
       />
     </form>
   )
@@ -158,11 +151,8 @@ export default function SearchView({ socket, kind }: { socket: Socket | null; ki
   if (!state.searchId) {
     body = (
       <div className="flex flex-col items-center gap-2">
-        {kind
-          ? <EmptyState icon={<DownloadIcon strokeWidth={1.25} />} title="Rechercher un manga"
-              message="La recherche interroge les scans d’anime-sama : mangas, manhwas et webtoons." />
-          : <EmptyState icon={<DownloadIcon strokeWidth={1.25} />} title="Rechercher un titre"
-              message="Une seule recherche interroge anime-sama, movix, les sites de torrents, le site de films et YouTube en même temps." />}
+        <EmptyState icon={<DownloadIcon strokeWidth={1.25} />} title="Rechercher un titre"
+          message="Une seule recherche interroge anime-sama, movix, le site de films et YouTube en même temps." />
         <CatalogueLine />
       </div>
     )
@@ -172,7 +162,7 @@ export default function SearchView({ socket, kind }: { socket: Socket | null; ki
       : <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="aspect-2/3 rounded-[8px]" />)}</div>
   } else if (shown.length === 0) {
     body = <EmptyState icon={<Search strokeWidth={1.25} />} title="Aucun résultat"
-      message={filter === 'all' || kind ? 'Essaie un autre titre ou une autre orthographe.' : 'Rien dans ce type. Choisis « Tout » pour voir les autres résultats.'} />
+      message={filter === 'all' ? 'Essaie un autre titre ou une autre orthographe.' : 'Rien dans ce type. Choisis « Tout » pour voir les autres résultats.'} />
   } else if (phone) {
     body = <div className="bg-surface rounded-group overflow-hidden" role="list">{shown.map((r) => <ResultRow key={r.id} r={r} onOpen={() => setOpen(r)} />)}</div>
   } else {
@@ -199,7 +189,7 @@ export default function SearchView({ socket, kind }: { socket: Socket | null; ki
     <div className="flex flex-col gap-4">
       <div className={cn('flex gap-3', phone ? 'flex-col' : 'flex-col')}>
         {field}
-        {state.searchId && !kind && filterBar}
+        {state.searchId && filterBar}
       </div>
       {(pending.length > 0 || failed.length > 0) && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-label2" aria-live="polite">

@@ -188,8 +188,7 @@ function IconButton({ label, onClick, children }: { label: string; onClick: (e: 
   )
 }
 
-/** kind: one kind only (the Manga tab's queue) */
-export default function QueueView({ onSearch, kind }: { onSearch: () => void; kind?: Download['kind'] }) {
+export default function QueueView({ onSearch }: { onSearch: () => void }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['downloads'], queryFn: downloadsService.list, refetchInterval: 30_000 })
@@ -219,9 +218,9 @@ export default function QueueView({ onSearch, kind }: { onSearch: () => void; ki
     return <EmptyState tone="error" icon={<AlertTriangle strokeWidth={1.25} />} title="File indisponible"
       message="Le serveur n’a pas répondu." action={<Button size="small" onClick={() => refetch()}>Réessayer</Button>} />
   }
-  const list = (data ?? []).filter((d) => !kind || d.kind === kind)
+  const list = data ?? []
   if (!list.length) {
-    return <EmptyState icon={<DownloadIcon strokeWidth={1.25} />} title={kind === 'manga' ? 'Aucun manga en téléchargement' : 'Aucun téléchargement'}
+    return <EmptyState icon={<DownloadIcon strokeWidth={1.25} />} title="Aucun téléchargement"
       message="Ce que tu télécharges apparaîtra ici, avec sa progression." action={<Button size="small" variant="primary" onClick={onSearch}>Rechercher</Button>} />
   }
   const sections: { title: string; items: Download[] }[] = [

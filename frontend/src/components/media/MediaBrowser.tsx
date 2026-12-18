@@ -232,7 +232,7 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
   const phoneActions = searchOpen ? undefined : (
     <>
       <SearchButton onOpen={() => setSearchOpen(true)} label={`Rechercher ${tab.noun}`} />
-      <DownloadsButton kind={books ? 'manga' : undefined} />
+      <DownloadsButton />
       <button
         type="button"
         className="relative w-11 h-11 grid place-items-center rounded-full text-label active:opacity-50"
