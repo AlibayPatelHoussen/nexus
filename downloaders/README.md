@@ -73,6 +73,10 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   time, `DETAIL_LIMIT` (120) at most (size, seeds, category, and the exact release name — `.maximum`, or the `<strong>` before a
   film's story —, which gives the quality / language / episode where the card's title is the site's own wording). A card whose
   page cannot be read is left out. Its torrent pages are oxtorrent.co's (magnet only); a relative picture becomes a full address.
+- Torrents (both sites): each search card gives the TMDB id it was matched to (`tmdb_id`), by which Nexus finds a library title
+  among the cards (« Télécharger » on its page). A series' or an anime's episodes join the folder already there for it
+  (`nexus_cli.series_folder`: movix's « Titre_avec_underscores », anime-sama's, a torrent's), in the `--dest` given — the
+  library folder that holds the title when the download starts from its page.
 - A stop (SIGTERM from Nexus: pause, cancel, restart) kills the script's whole process group: ffmpeg ends on
   SIGTERM only at its next packet, never if the host went silent. ffmpeg / ffprobe read with `-rw_timeout`
   (`FFMPEG_RW_TIMEOUT_S`, 60 s); a stream cut short that way (under 95 % of its length) is a failure.

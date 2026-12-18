@@ -2205,6 +2205,42 @@ test('downloads: one search over the six scripts, choose chapters, queue runs wi
   await page.context().close()
 })
 
+test('library « Télécharger »: every site, the episodes already there shown as downloaded, the next season first', async () => {
+  // Breaking Bad: S1E1, S1E2, S2E1 in the library (no language in their names: downloaded in any language)
+  const id = sql(`SELECT id FROM media_items WHERE file_path LIKE '%Breaking Bad%'`)
+  const page = await newPage(admin)
+  await page.goto(`${B}/media/${id}`, { waitUntil: 'networkidle' })
+  await page.click('button[aria-label="Télécharger d’autres épisodes"]')
+  // No download made its files: movix, the series found by its TMDB id, opened on season 2 (after S2E1)
+  await page.waitForSelector('[role=radiogroup][aria-label="Site"] [aria-checked="true"]:has-text("movix")')
+  await page.waitForSelector('text=Source : movix')
+  const chips = '[role=dialog] [role=group][aria-label="épisodes"] button'
+  await page.waitForSelector(chips)
+  eq(await page.$eval('[role=dialog] select', (s) => s.selectedOptions[0].textContent), 'Saison 2', 'opens on the next season')
+  eq(await page.locator(`${chips}[title$="déjà téléchargé"]`).count(), 1, 'S2E1 is in the library')
+  await page.click('button:has-text("Tout sélectionner")')
+  await page.waitForSelector('button:has-text("Télécharger 2 épisodes")')
+  await page.selectOption('[role=dialog] select', '1')
+  eq(await page.locator(`${chips}[title$="déjà téléchargé"]`).count(), 2, 'S1E1 and S1E2 are in the library')
+  // OxTorrent: the same series there, its episodes already in the library marked, left out of « Tout sélectionner »
+  await page.click('[role=radiogroup][aria-label="Site"] >> text=OxTorrent')
+  await page.waitForSelector('text=Source : OxTorrent')
+  await page.waitForSelector('text=Déjà dans la bibliothèque')
+  eq(await page.locator('[role=dialog] select').inputValue(), '2', 'OxTorrent opens on season 2 too')
+  eq(await page.locator('text=Déjà dans la bibliothèque').count(), 1, 'S2E1 marked')
+  await page.click('button:has-text("Tout sélectionner")')
+  await page.waitForSelector('button:has-text("Télécharger 1 épisode")')
+  assert(!(await page.isChecked('input[aria-label="Épisode 1"]')), 'the episode already there is not checked')
+  await page.screenshot({ path: `${SHOTS}/library-download-torrent.png` })
+  // Torrent911 does not have it: said in the sheet, which stays open for another site
+  await page.click('[role=radiogroup][aria-label="Site"] >> text=Torrent911')
+  await page.waitForSelector('text=Pas trouvé sur Torrent911')
+  await page.waitForSelector('text=est introuvable sur Torrent911')
+  await page.click('[role=radiogroup][aria-label="Site"] >> text=movix')
+  await page.waitForSelector('text=Source : movix')
+  await page.context().close()
+})
+
 test('session: the server restarting (refresh answering 502 / 500) never signs out; Nexus refusing it does', async () => {
   const s = await login('admin', 'Admin1234')
   const page = await newPage(s)

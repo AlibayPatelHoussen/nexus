@@ -22,7 +22,7 @@ import {
 export type Status = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
 
 const MAX_PARALLEL = () => Math.max(1, Math.min(8, Number(process.env.DOWNLOADS_PARALLEL) || 2))
-const SEARCH_TIMEOUT = () => Number(process.env.DOWNLOADS_SEARCH_TIMEOUT_MS) || 90_000
+export const SEARCH_TIMEOUT = () => Number(process.env.DOWNLOADS_SEARCH_TIMEOUT_MS) || 90_000
 const DETAILS_TIMEOUT = () => Number(process.env.DOWNLOADS_DETAILS_TIMEOUT_MS) || 180_000
 
 // ─── Live updates (Socket.io namespace /downloads) ───────────────────────────
@@ -48,7 +48,7 @@ export function onDownloadFinished(fn: FinishListener) { finishListeners.push(fn
 // ─── Search & details ──────────────────────────────────────────────────────
 
 /** Remote artwork goes through the signed image proxy (no CORS, no hotlink). */
-function withImages<T extends Record<string, unknown>>(obj: T): T {
+export function withImages<T extends Record<string, unknown>>(obj: T): T {
   const out: Record<string, unknown> = { ...obj }
   for (const key of ['poster_url', 'thumbnail_url']) {
     if (typeof out[key] === 'string') out[key] = signedImage(out[key] as string)
@@ -154,6 +154,8 @@ export interface CreateInput {
   part?: unknown
   item?: unknown
   replace?: unknown
+  /** From a library title's « Télécharger »: its id (saved next to it) */
+  media?: unknown
 }
 
 const shortText = (v: unknown, max: number, re = /^[\p{L}\p{N} .,:'’&()·+\-–/]+$/u) => {
@@ -236,9 +238,25 @@ async function otherVersions(item: string) {
   return rows
 }
 
+/**
+ * From a library title (its « Télécharger »): saved in the library folder that holds it, so the new
+ * episodes join it — an anime found on movix or in a torrent site's « Séries » goes with the anime,
+ * not to the series library (the script finds the title's own folder there, whatever its name).
+ */
+async function libraryDest(media: unknown, kind: Kind): Promise<string | null> {
+  if (media == null) return null
+  if (typeof media !== 'string' || !/^[0-9a-f-]{36}$/i.test(media)) throw new ValidationError('Titre de la bibliothèque invalide')
+  if (kind !== 'serie' && kind !== 'anime') return null
+  const { rows } = await query<{ type: string; file_path: string }>('SELECT type, file_path FROM media_items WHERE id = $1', [media])
+  const m = rows[0]
+  if (!m || (m.type !== 'serie' && m.type !== 'anime') || !path.isAbsolute(m.file_path)) return null
+  return path.dirname(m.file_path)
+}
+
 /** userId: the account that asked (null: an automatic download whose owner was deleted). */
 export async function createDownload(input: CreateInput, userId: string | null) {
   const c = cleanInput(input)
+  const dest = (await libraryDest(input.media, c.kind)) ?? destFor(c.kind)
   if (isTorrent(c.source) && c.options.item) {
     const others = await otherVersions(c.options.item)
     const same = others.filter((r) => r.source_id === String(input.id))
@@ -270,7 +288,7 @@ export async function createDownload(input: CreateInput, userId: string | null) 
     `INSERT INTO downloads (kind, source_script, source_id, title, poster_url, options, selection, dest_path, created_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
     [c.kind, c.source, String(input.id), c.title, c.poster, JSON.stringify(c.options), JSON.stringify(c.selection),
-      destFor(c.kind), userId],
+      dest, userId],
   )
   broadcastStatus(rows[0])
   void tick()
@@ -383,7 +401,7 @@ async function launch(row: DownloadRow) {
     applyEvent(progress, e)
     // Each finished episode / chapter shows up in the library a few seconds later,
     // without waiting for the rest of the job (it can be read right away)
-    if (e.type === 'item_done') rescanSoon(row.kind, () => writeHints({ ...row, progress }))
+    if (e.type === 'item_done') rescanSoon(libraryKind(row), () => writeHints({ ...row, progress }))
     emitFor(row, 'download:progress', { id: row.id, progress })
     if (Date.now() - lastSave > 2000 || e.type !== 'progress') {
       lastSave = Date.now()
@@ -417,18 +435,18 @@ async function launch(row: DownloadRow) {
   const finished = await setStatus(row.id, status, { progress, error: error?.slice(0, 1000) ?? null })
   const someDone = Number(progress.items_done || 0) > 0
   // The full rescan below replaces the one waiting (it also covers the other jobs of this kind)
-  if (finished && (status === 'done' || someDone)) cancelRescanSoon(row.kind)
+  if (finished && (status === 'done' || someDone)) cancelRescanSoon(libraryKind(row))
   // Paused, cancelled or failed after some items: what is finished stays readable
   if (finished && status !== 'done' && someDone) {
     await writeHints(finished).catch(() => {})
-    void rescanLibrary(row.kind)
+    void rescanLibrary(libraryKind(row))
   }
   if (finished && (status === 'done' || status === 'failed')) {
     let libraryUpdated = Promise.resolve()
     if (status === 'done') {
       await writeHints(finished).catch((err: Error) => logger.warn(`Download hint: ${err.message}`))
       await removeReplaced(finished).catch((err: Error) => logger.warn(`Download replace: ${err.message}`))
-      libraryUpdated = rescanLibrary(row.kind)
+      libraryUpdated = rescanLibrary(libraryKind(row))
     }
     for (const fn of finishListeners) {
       try { fn(finished, libraryUpdated) } catch (err) { logger.warn(`download listener: ${(err as Error).message}`) }
@@ -458,7 +476,7 @@ async function renamedTo(file: string): Promise<string> {
 export async function removeReplaced(row: DownloadRow) {
   const ids = (row.options.replaces ?? []).filter((id) => /^[0-9a-f-]{36}$/i.test(id) && id !== row.id)
   if (!ids.length) return
-  const root = path.resolve(destFor(row.kind))
+  const root = path.resolve(row.dest_path || destFor(row.kind))
   const mine = new Set(((row.progress as { files?: string[] }).files ?? []).map((f) => path.resolve(f)))
   const { rows } = await query<DownloadRow>('SELECT * FROM downloads WHERE id = ANY($1::uuid[])', [ids])
   for (const old of rows) {
@@ -626,6 +644,18 @@ const SCANS: Partial<Record<Kind, [string, () => Promise<number>]>> = {
   film: ['films', () => MediaScanner.scanFilms()],
   serie: ['series', () => MediaScanner.scanSeries()],
   youtube: ['youtube', () => MediaScanner.scanYoutube()],
+}
+
+/** The library a job's files went to: the one holding its folder (an anime found on movix, saved next
+ *  to the anime: animes), else its kind's. */
+export function libraryKind(row: Pick<DownloadRow, 'kind' | 'dest_path'>): Kind {
+  if (!row.dest_path || (row.kind !== 'serie' && row.kind !== 'anime')) return row.kind
+  const dest = path.resolve(row.dest_path)
+  for (const k of ['anime', 'serie'] as const) {
+    const root = path.resolve(destFor(k))
+    if (dest === root || dest.startsWith(root + path.sep)) return k
+  }
+  return row.kind
 }
 
 /** Delay that groups the episodes / chapters finished close together into one rescan. */

@@ -17,9 +17,8 @@ interface DetailHeroProps {
   isFav:      boolean | null
   onFav:      () => void
   favBusy?:   boolean
-  /** Admin, series / anime: « Télécharger » more episodes (round glass button after « + ») */
+  /** Series / anime / manga: « Télécharger » more episodes (round glass button after « + ») */
   onDownload?: () => void
-  downloadBusy?: boolean
   /** Line above the synopsis: the episode up next */
   upNext?:    string | null
   /** A film with several files: its « Version » menu (beside the buttons; under them on iPhone) */
@@ -87,7 +86,7 @@ const BLUR_MASK = 'linear-gradient(0deg, #000 0%, #000 30%, transparent 52%)'
  * the round glass « + », the synopsis beside them. The artwork keeps the
  * `media-art` view-transition name: the poster that was clicked grows into it.
  */
-export default function DetailHero({ media, facts, rating, playLabel, canPlay, onPlay, isFav, onFav, favBusy, upNext, onDownload, downloadBusy, versionMenu }: DetailHeroProps) {
+export default function DetailHero({ media, facts, rating, playLabel, canPlay, onPlay, isFav, onFav, favBusy, upNext, onDownload, versionMenu }: DetailHeroProps) {
   const { device } = useShell()
   const phone = device === 'phone'
   const art = useRef<HTMLDivElement>(null)
@@ -120,14 +119,13 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
     <motion.button
       type="button"
       onClick={onDownload}
-      aria-busy={downloadBusy || undefined}
       whileTap={{ scale: 0.9 }}
       transition={spring.press}
       className={cn(size, 'shrink-0 grid place-items-center rounded-full glass-clear')}
       aria-label="Télécharger d’autres épisodes"
       title="Télécharger d’autres épisodes"
     >
-      <Download size={phone ? 22 : 19} strokeWidth={2.25} className={downloadBusy ? 'animate-pulse' : undefined} />
+      <Download size={phone ? 22 : 19} strokeWidth={2.25} />
     </motion.button>
   )
 

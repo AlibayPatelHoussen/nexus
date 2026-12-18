@@ -32,6 +32,14 @@ if '--search' in args:
             seasons=[{'number': 1, 'packs': [{'label': 'Saison complète', 'episodes': None, 'versions': [v(5550, '1080p', 'MULTI', 'MULTI', 40, '12.4 GB')]}],
                       'episodes': [{'number': n, 'title': f'Épisode {n}', 'versions': [v(5560 + n, '1080p', 'MULTI', 'MULTI', 30, '1.2 GB'),
                                                                                        v(5570 + n, '720p', 'VOSTFR', 'VOSTFR', 12, '400 MB')]} for n in (1, 2)]}])
+    elif name == 'oxtorrent' and q.lower() == 'breaking bad':
+        # A library series (« Télécharger » on its page): seasons 1 and 2 on the site
+        def v(i, s, n):
+            return {'id': f'oxtorrent:serie:{i}', 'release': f'Breaking.Bad.S0{s}E0{n}.MULTi.1080p', 'resolution': '1080p', 'source': 'WEB-DL', 'codec': 'x264',
+                    'language': 'MULTI', 'language_family': 'MULTI', 'size': '1.1 GB', 'size_bytes': 1, 'seeders': 25, 'leechers': 1}
+        out(type='result', id='oxtorrent:group:serie:breaking-bad', source='oxtorrent', kind='serie', title='Breaking Bad', year=2008,
+            seasons=[{'number': s, 'packs': [], 'episodes': [{'number': n, 'title': f'Épisode {n}', 'versions': [v(7000 + s * 10 + n, s, n)]} for n in ((1, 2, 3) if s == 1 else (1, 2))]}
+                     for s in (1, 2)])
     elif name == 'torrent911' and q.lower() == 'one piece':
         def v(i, res, lang, fam, seeds, size):
             return {'id': f'torrent911:film:{i}-one-piece-film-red-{res}', 'release': f'One.Piece.Film.Red.2022.{lang}.{res}.WEB.x264', 'resolution': res,
@@ -55,8 +63,12 @@ elif '--details' in args:
     elif ident.startswith(('oxtorrent:', 'torrent911:')):
         out(type='details', id=ident, kind='serie', title='One Piece', release='One.Piece.S01.MULTi.1080p.WEB.x264', size='12.4 GB',
             seeds=40, leech=3, langs=['MULTI'], quality='1080p', season=1, downloadable=True, description='Saison 1 complète.')
-    elif ident.startswith('movix:tv'):
+    elif ident == 'movix:tv:37854':
         out(type='details', id=ident, kind='serie', title='One Piece', langs=['VF', 'VOSTFR'], seasons=[{'id': 1, 'label': 'Saison 1', 'episodes': [{'n': n, 'label': f'E{n:02d}', 'downloaded': []} for n in range(1, 9)]}])
+    elif ident.startswith('movix:tv'):
+        # A library series found by its TMDB id (« Télécharger » on its page): two seasons of three episodes
+        out(type='details', id=ident, kind='serie', title='Breaking Bad', langs=['VF', 'VOSTFR'], seasons=[
+            {'id': s, 'label': f'Saison {s}', 'langs': ['VF', 'VOSTFR'], 'episodes': [{'n': n, 'label': f'E{n:02d}', 'downloaded': []} for n in range(1, 4)]} for s in (1, 2)])
     else:
         out(type='details', id=ident, kind='film', title='One Piece Film - Red', langs=[{'lang': 'VF', 'downloaded': False}, {'lang': 'VOSTFR', 'downloaded': False}])
     out(type='done')
