@@ -20,6 +20,20 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+const FOLD_LETTERS: Record<string, string> = { œ: 'oe', æ: 'ae', ß: 'ss', ø: 'o', đ: 'd', ł: 'l', ı: 'i' }
+
+/** Text as searches compare it, like the server's nexus_fold: no accents, case, spaces or punctuation (« L'Été » → « lete »). */
+export function foldText(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[œæßøđłı]/g, (c) => FOLD_LETTERS[c]).replace(/[^\p{L}\p{N}]+/gu, '')
+}
+
+/** Does `text` hold the search `q`, accents, case, spaces and punctuation aside? An empty search: yes. */
+export function textMatches(text: string, q: string): boolean {
+  const f = foldText(q)
+  return !f || foldText(text).includes(f)
+}
+
 /** « Supprimer « x » ? »: ? ! : ; and » never start a line alone, « never ends one (no-break spaces) */
 export function frenchSpaces(text: string): string {
   return text.replace(/ ([?!:;»])/g, '\u00a0$1').replace(/« /g, '«\u00a0')

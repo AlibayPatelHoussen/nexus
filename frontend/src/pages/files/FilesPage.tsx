@@ -16,7 +16,7 @@ import { useContextMenu } from '@/components/ui/useContextMenu'
 import type { MenuItem } from '@/components/ui/ContextMenu'
 import { useFiles } from '@/hooks/useFiles'
 import { filesService } from '@/services/filesService'
-import { cn, formatBytes, formatDate } from '@/utils'
+import { cn, formatBytes, formatDate, textMatches } from '@/utils'
 import type { FileEntry } from '@/types'
 import { serverError, showError } from '@/utils/errorToast'
 import Page from '@/components/shell/Page'
@@ -102,7 +102,7 @@ export default function FilesPage() {
 
   useEffect(() => { setSearch(''); setSelecting(false) }, [currentPath])
 
-  const filtered = useMemo(() => entries.filter((e) => e.name.toLowerCase().includes(search.toLowerCase())), [entries, search])
+  const filtered = useMemo(() => entries.filter((e) => textMatches(e.name, search)), [entries, search])
 
   async function confirmDelete(entry: FileEntry) {
     const isDir = entry.type === 'directory'

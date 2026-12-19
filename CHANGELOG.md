@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Search: accents, case and typos aside
+- « pokemon » finds « Pokémon », « spiderman » « Spider-Man », « oeuvre » « Œuvre », « ete » « L'Été… »: accents, capitals, hyphens, apostrophes and spaces no longer count, in Films / Séries / Animes / Scans, in the IPTV channels, in Fichiers, in the command palette and for Jarvis
+- A typo still finds the title (« interstelar », « pokemn », « harry poter »), after the titles that contain the search as typed; a number or a short word has to be there as typed (« Saison 2 » does not find « Saison 3 », « Fast 7 » not « Fast 8 »), and every word typed has to be in the title
+
 ### Changed — Confirmations: the iOS 26 alert, in the middle of the screen
 - « Supprimer le compte ? », « Supprimer « … » ? » and every other confirmation open as a glass card in the middle of the screen, on iPhone (no longer the sheet from the bottom) and on a computer (no longer from the top): the title and the message on the left, the buttons as capsules inside the card
 - The colours stay: a deletion's button reads red, another action's button is blue, « Annuler » grey; side by side when the two fit, else one above the other with « Annuler » at the bottom

@@ -6,6 +6,17 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pg_trgm"; -- fuzzy search
 
+-- Text as searches compare it: no accents, case or punctuation (« L'Été » → « l ete »), see 029_search.sql
+CREATE OR REPLACE FUNCTION nexus_fold(t text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS $fold$
+  SELECT btrim(regexp_replace(
+    translate(
+      replace(replace(replace(lower(replace(replace(t, 'Œ', 'oe'), 'Æ', 'ae')), 'œ', 'oe'), 'æ', 'ae'), 'ß', 'ss'),
+      'ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžƠơƯưǍǎǏǐǑǒǓǔǕǖǗǘǙǚǛǜǞǟǠǡǦǧǨǩǪǫǬǭǰǴǵǸǹǺǻȀȁȂȃȄȅȆȇȈȉȊȋȌȍȎȏȐȑȒȓȔȕȖȗȘșȚțȞȟȦȧȨȩȪȫȬȭȮȯȰȱȲȳøØđĐłŁıħĦŧŦƀ',
+      'aaaaaaceeeeiiiinooooouuuuyaaaaaaceeeeiiiinooooouuuuyyaaaaaaccccccccddeeeeeeeeeegggggggghhiiiiiiiiijjkkllllllnnnnnnoooooorrrrrrssssssssttttuuuuuuuuuuuuwwyyyzzzzzzoouuaaiioouuuuuuuuuuaaaaggkkoooojggnnaaaaaaeeeeiiiioooorrrruuuusstthhaaeeooooooooyyooddllihhttb'),
+    '[^[:alnum:]]+', ' ', 'g'))
+$fold$;
+
 -- ─── USERS ───────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS users (
   id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -121,6 +132,7 @@ CREATE INDEX IF NOT EXISTS idx_media_tmdb     ON media_items(tmdb_id);
 CREATE INDEX IF NOT EXISTS idx_media_imdb     ON media_items(imdb_id);
 CREATE INDEX IF NOT EXISTS idx_media_anilist  ON media_items(anilist_id);
 CREATE INDEX IF NOT EXISTS idx_media_title    ON media_items USING gin(title gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_media_title_fold ON media_items USING gin ((replace(nexus_fold(title), ' ', '')) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_media_version_of ON media_items(version_of) WHERE version_of IS NOT NULL;
 
 -- ─── EPISODES (séries & animes) ──────────────────────
@@ -352,6 +364,7 @@ CREATE INDEX IF NOT EXISTS idx_iptv_channels_curated    ON iptv_channels(curated
 CREATE INDEX IF NOT EXISTS idx_iptv_channels_categories ON iptv_channels USING GIN (categories);
 CREATE INDEX IF NOT EXISTS idx_iptv_channels_languages  ON iptv_channels USING GIN (languages);
 CREATE INDEX IF NOT EXISTS idx_iptv_channels_name       ON iptv_channels (lower(name));
+CREATE INDEX IF NOT EXISTS idx_iptv_channels_name_fold  ON iptv_channels USING gin ((replace(nexus_fold(name), ' ', '')) gin_trgm_ops);
 
 -- « Mes chaînes » (IPTV › Paramètres, admins): channels added with their stream address (m3u8),
 -- one by one or from an M3U list; written into iptv_channels as « my-<id> » and kept by every

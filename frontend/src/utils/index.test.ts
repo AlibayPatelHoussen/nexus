@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cn, frenchSpaces } from './index'
+import { cn, foldText, frenchSpaces, textMatches } from './index'
 
 describe('cn', () => {
   it('knows the custom type scale and radii', () => {
@@ -19,5 +19,18 @@ describe('frenchSpaces', () => {
     expect(frenchSpaces('Supprimer le compte « alice » ?')).toBe('Supprimer le compte «\u00a0alice\u00a0»\u00a0?')
     expect(frenchSpaces('Attention : fichiers ; supprimés !')).toBe('Attention\u00a0: fichiers\u00a0; supprimés\u00a0!')
     expect(frenchSpaces('Rien à changer')).toBe('Rien à changer')
+  })
+})
+
+describe('foldText / textMatches', () => {
+  it('compares searches without accents, case, spaces or punctuation', () => {
+    expect(foldText("L'Été de Quorvel")).toBe('letedequorvel')
+    expect(foldText('Œuvre Ø ß')).toBe('oeuvreoss')
+    expect(foldText('進撃の巨人')).toBe('進撃の巨人')
+    expect(textMatches('Pokémon', 'POKEMON')).toBe(true)
+    expect(textMatches('Spider-Man', 'spiderman')).toBe(true)
+    expect(textMatches('Télé-Québec', 'tele quebec')).toBe(true)
+    expect(textMatches('Films', 'series')).toBe(false)
+    expect(textMatches('Films', '  ')).toBe(true)
   })
 })

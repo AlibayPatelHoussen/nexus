@@ -57,6 +57,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   media) have the IPTV apart: its own iPhone tab and sidebar section « Télévision » (`iptvTab`); admins find it under Médias.
 - **Database**: `backend/src/db/schema.sql` is the full current schema (fresh installs); every change also gets a
   numbered file in `backend/src/db/migrations/` (see its README). Both must stay in sync.
+- **Search**: every text search goes through `utils/search.ts` `searchSql` / `searchSqlAt` (SQL `nexus_fold()`: lowercase, no
+  accents, ligatures spelt out, punctuation → space; matched without spaces, trigram indexes `idx_*_fold`; as typed too, for CJK).
+  With `fuzzy` (library, Jarvis) every word typed must be in the title, words of 4+ letters by `word_similarity` ≥ 0.6, numbers and
+  short words as typed; exact matches first. The frontend's lists filter with `textMatches` (`utils/index.ts`, same folding).
 - **Media library**: `services/scanner.ts` walks the media folders, looks titles up on TMDB / AniList /
   MangaDex and upserts `media_items` / episodes / chapters (MangaDex: `pickManga` — title closeness, derived works last
   unless named and never winning a near tie, the folder's last chapter vs a finished work's `lastChapter`, near ties to MangaDex's

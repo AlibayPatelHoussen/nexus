@@ -137,6 +137,9 @@ describe('IPTV catalogue', () => {
     expect((await list('category=news&language=fra')).items.map((c: { id: string }) => c.id)).toEqual(['France24.fr'])
     expect((await list('q=une')).items.map((c: { id: string }) => c.id)).toEqual(['TF1.fr'])
     expect((await list('q=médias')).items.map((c: { id: string }) => c.id)).toEqual(['France24.fr'])
+    // Accents, case and punctuation aside
+    expect((await list('q=MEDIAS')).items.map((c: { id: string }) => c.id)).toEqual(['France24.fr'])
+    expect((await list('q=tf-1')).items.map((c: { id: string }) => c.id)).toEqual(['TF1.fr'])
     expect((await list('q=100%25')).items.map((c: { id: string }) => c.id)).toEqual(['Cartoon.us'])   // % taken literally
     expect((await list('q=%25')).total).toBe(1)
     const desc = await list('sort=-name&limit=2&page=1')
