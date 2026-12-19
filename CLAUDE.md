@@ -204,7 +204,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `barOverride`). Design system: `design/tokens.css` (all colours, radii, glass materials),
   `design/motion.ts` (springs), `index.css` (glass / bar utilities, shelves), `components/ui/*`,
   `components/media/*` (Hero billboard, MediaRow shelves, MediaCard, DetailHero, EpisodesSection).
-  `cn()` in `utils` is tailwind-merge extended with the custom type scale and radii.
+  `cn()` in `utils` is tailwind-merge extended with the custom type scale, radii and sizes (`min-h-control`…).
+  Confirmations: `useConfirm()` → `components/ui/ConfirmDialog.tsx`, the iOS 26 alert centred on every device (kit sizes:
+  300 pt card, 48 pt capsules side by side or stacked; `danger` = red label, else the blue button); never `window.confirm`.
   Video subtitles (« Sous-titres » in `pages/player/VideoPlayer.tsx`): `services/subtitles.ts` + `GET /api/files/subtitles|subtitle`
   (files next to the video with its name — Jellyfin's `.fr.default.srt`, `.forced` — and text tracks inside it, as WebVTT,
   `offset` for a converted stream), `<track>`s drawn by the browser (iPhone full screen too); the choice per folder

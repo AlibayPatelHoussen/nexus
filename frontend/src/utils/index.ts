@@ -8,12 +8,21 @@ const twMerge = extendTailwindMerge({
     classGroups: {
       'font-size': [{ text: ['largetitle', 'title', 'headline', 'body', 'callout', 'subhead', 'caption'] }],
       rounded: [{ rounded: ['card', 'group', 'control', 'sheet', 'glass', 'sidebar', 'pill'] }],
+      // …and our sizes, so a className's min-h-[48px] replaces a component's min-h-control
+      'min-h': [{ 'min-h': ['row', 'control', 'hit'] }],
+      'min-w': [{ 'min-w': ['hit'] }],
+      h: [{ h: ['toolbar', 'control'] }],
     },
   },
 })
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
+}
+
+/** « Supprimer « x » ? »: ? ! : ; and » never start a line alone, « never ends one (no-break spaces) */
+export function frenchSpaces(text: string): string {
+  return text.replace(/ ([?!:;»])/g, '\u00a0$1').replace(/« /g, '«\u00a0')
 }
 
 const NUM = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
