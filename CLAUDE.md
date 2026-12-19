@@ -265,5 +265,3 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
 - Checks: `python3 -m unittest discover downloaders`, backend `npm test` (see e2e/setup.sh for the
   test database), `npm run e2e`, frontend `npx tsc --noEmit && npx eslint src --quiet && npx vitest run`.
 - Never show secrets (.env). `/media/scripts` holds the owner's original scripts: never modify them.
-- `docs/idees.md`: the owner's ideas kept for later (in French). Add one there when the owner asks to keep it; when one is
-  done, move it to the CHANGELOG and take it out.
