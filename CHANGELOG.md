@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Confirmations: the iOS 26 alert, in the middle of the screen
+- « Supprimer le compte ? », « Supprimer « … » ? » and every other confirmation open as a glass card in the middle of the screen, on iPhone (no longer the sheet from the bottom) and on a computer (no longer from the top): the title and the message on the left, the buttons as capsules inside the card
+- The colours stay: a deletion's button reads red, another action's button is blue, « Annuler » grey; side by side when the two fit, else one above the other with « Annuler » at the bottom
+- A « ? » or « » » no longer starts a line alone in their title
+
 ### Added — Comics: comics-tracker in Téléchargements and in Scans
 - comics-tracker.net is searched with the other sites: one card per series' albums (« Bone (1995) · 9 tomes »), per kiosk magazine, per scantrad series (« Absolute Batman (Scantrad) · 19 numéros en ligne ») and per one-shot. Its sheet lists the albums by name (« Tome 1 · La Forêt sans retour · 138 pages »), already downloaded ones ticked
 - Downloaded into Scans as `.cbz` (one per album or issue), with their cover; a « Comics » pill and shelf in Scans, « 9 tomes » / « 19 numéros » on their page, their albums named « Tome 1 », « Numéro 7 »
