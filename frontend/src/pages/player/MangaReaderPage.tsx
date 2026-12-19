@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import PageFlip, { type PageFlipHandle } from '@/components/media/PageFlip'
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -145,7 +145,7 @@ export default function MangaReaderPage() {
     resetKey: `${chapterId}-${currentPage}-${mode}`,
   })
 
-  const chapters: Chapter[] = media?.chapters || []
+  const chapters: Chapter[] = useMemo(() => media?.chapters || [], [media?.chapters])
   const langs = chapterVersions(chapters)
   // The version of the chapter being read (« VF », « VF Noir et blanc »), so next / previous stay in it
   const activeLang = langParam ?? chapters.find((c) => c.id === chapterId)?.language ?? langs[0] ?? null

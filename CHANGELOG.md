@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Housekeeping
+- Stopping Nexus (a restart, a deploy) waits for the download scripts to stop (5 s at most) before closing: no job left marked as running
+- An unused component (ActionSheet) is gone; a context menu's title has its proper size on iPhone; no more lint warnings in the backend, fewer in the interface
+
 ### Changed — Rounded corners from the design tokens
 - 61 corners written by hand now use the design's tokens where the value is the same (menus 26 px and their selected item 18 px, controls 8 px, small thumbnails and buttons 6 px, badges 4 px, cards 14 px): nothing changes on screen, one place to change them all
 

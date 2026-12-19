@@ -19,7 +19,7 @@ const router = Router()
 router.use(authenticate, requireMedia)
 
 /** Starts the four scripts; results arrive over Socket.io (download:search_result). */
-router.post('/search', asyncHandler(async (req: Request, res: Response) => {
+router.post('/search', asyncHandler((req: Request, res: Response) => {
   const data = startSearch(req.body?.query, req.user!.userId)
   res.status(202).json({ success: true, data })
 }))

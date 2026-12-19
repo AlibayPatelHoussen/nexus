@@ -603,9 +603,11 @@ export async function startDownloadWorker() {
   await tick()
 }
 
+/** Stops the worker: the scripts running are stopped (back in the queue at the next start); once they have exited (5 s at most). */
 export async function stopDownloadWorker() {
   started = false
-  for (const r of running.values()) { r.stopAs = 'queued'; r.handle.kill() }
+  const exits = [...running.values()].map((r) => { r.stopAs = 'queued'; r.handle.kill(); return r.handle.done.catch(() => null) })
+  await Promise.race([Promise.allSettled(exits), new Promise((resolve) => setTimeout(resolve, 5000).unref())])
 }
 
 // ─── Actions ───────────────────────────────────────────────────────────────
