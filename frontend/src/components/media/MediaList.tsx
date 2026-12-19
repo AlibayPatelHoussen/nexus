@@ -24,7 +24,7 @@ function PhoneList({ items }: { items: MediaItem[] }) {
         <ListRow
           key={i.id}
           to={`/media/${i.id}`}
-          icon={<Artwork src={i.posterPath} alt="" type={i.type} className="w-10 rounded-[4px]" />}
+          icon={<Artwork src={i.posterPath} alt="" type={i.type} cover={i.type === 'manga' || i.type === 'webtoon'} className="w-10 rounded-[4px]" />}
           title={i.title}
           subtitle={[i.year, i.genres?.[0], rating(i.rating) && `${rating(i.rating)} / 10`].filter(Boolean).join(' · ')}
           accessory="chevron"
@@ -101,7 +101,7 @@ function Table({ items }: { items: MediaItem[] }) {
               >
                 <td className="pl-4 pr-2 truncate">
                   <span className="flex items-center gap-2 min-w-0">
-                    <Artwork src={i.posterPath} alt="" type={i.type} className="w-4 rounded-[2px] shrink-0" />
+                    <Artwork src={i.posterPath} alt="" type={i.type} cover={i.type === 'manga' || i.type === 'webtoon'} className="w-4 rounded-[2px] shrink-0" />
                     <span className="truncate">{i.title}</span>
                   </span>
                 </td>

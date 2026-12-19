@@ -2,6 +2,7 @@ import { query } from '../config/database'
 import { logger } from '../utils/logger'
 import { AppError, NotFoundError, ValidationError } from '../utils/errors'
 import { LANG_RE, SEASON_RE, parseSourceId } from './downloadScripts'
+import { comicsHint } from './comics'
 import { createDownload, getDetails } from './downloads'
 import { collect, type ScriptEvent } from './downloadScripts'
 
@@ -12,13 +13,14 @@ import { collect, type ScriptEvent } from './downloadScripts'
  * was turned on (or at the last check) are added to the queue. anime-sama's
  * titles go faster: its home page lists what was just added (« Derniers scans
  * / épisodes ajoutés »), read every 10 minutes — a followed title that shows
- * there with something new is checked at once.
+ * there with something new is checked at once. Same for comics-tracker's scantrad
+ * series (its /scantrad page: each series' last issue online).
  */
 
 export interface FollowRow {
   id: string
   source_id: string
-  source_script: 'anisama' | 'movix'
+  source_script: 'anisama' | 'comics' | 'movix'
   kind: 'anime' | 'manga' | 'serie'
   title: string
   poster_url: string | null
@@ -65,7 +67,7 @@ export interface FollowInput { id: unknown; title: unknown; poster_url?: unknown
 /** Turns following on (remembering what exists today) or off. */
 export async function setFollow(input: FollowInput, userId: string): Promise<FollowRow | null> {
   const { source, kind } = parseSourceId(input.id)
-  if (source !== 'anisama' && source !== 'movix') throw new ValidationError('Ce titre ne peut pas être suivi')
+  if (source !== 'anisama' && source !== 'comics' && source !== 'movix') throw new ValidationError('Ce titre ne peut pas être suivi')
   if (kind !== 'anime' && kind !== 'manga' && kind !== 'serie') throw new ValidationError('Seuls les animes, séries et mangas peuvent être suivis')
   const id = String(input.id)
   if (input.enabled !== true) {
@@ -132,32 +134,38 @@ export async function checkDueFollows(force = false): Promise<number> {
   return queued
 }
 
-// ─── anime-sama: what was just added ─────────────────────────────────────────
+// ─── anime-sama, comics-tracker: what was just added ─────────────────────────
 // A card seen before (same title, same « Chapitre 13 à 15 ») is not checked again
 const seenCards = new Set<string>()
 let latestRunning: Promise<number> | null = null
+/** The sites whose script lists what was just added (--latest) */
+const LATEST_SOURCES = ['anisama', 'comics'] as const
 
 /**
- * Reads anime-sama's latest additions and checks at once the followed titles that show there with
- * something new (the first time: every followed title that shows). Nothing followed on anime-sama:
- * the site is not even asked. Returns how many episodes / chapters were queued.
+ * Reads anime-sama's latest additions (and comics-tracker's scantrad issues) and checks at once the
+ * followed titles that show there with something new (the first time: every followed title that shows).
+ * Nothing followed on a site: it is not even asked. Returns how many episodes / chapters were queued.
  */
 export function checkLatest(): Promise<number> {
   latestRunning ??= (async () => {
-    const { rows: follows } = await query<FollowRow>(`SELECT * FROM follows WHERE enabled AND source_script = 'anisama'`)
-    if (!follows.length) return 0
-    const { events } = await collect('anisama', ['--latest'], 2 * 60_000)
-    const cards = events.filter((e) => e.type === 'latest' && typeof e.id === 'string') as (ScriptEvent & { id: string; path?: string; info?: string })[]
-    const fresh = new Set<string>()
-    for (const c of cards) {
-      const key = `${c.id}|${c.path ?? ''}|${c.info ?? ''}`
-      if (!seenCards.has(key)) { seenCards.add(key); fresh.add(c.id) }
-    }
-    if (seenCards.size > 2000) [...seenCards].slice(0, seenCards.size - 1000).forEach((k) => seenCards.delete(k))
+    const { rows: follows } = await query<FollowRow>(
+      'SELECT * FROM follows WHERE enabled AND source_script = ANY($1::text[])', [LATEST_SOURCES])
     let queued = 0
-    // anisama:manga:slug, and its other scans (anisama:manga:slug~scan_…)
-    for (const f of follows) {
-      if (fresh.has(f.source_id.split('~')[0])) queued += (await checkFollow(f)).length
+    for (const source of LATEST_SOURCES) {
+      const mine = follows.filter((f) => f.source_script === source)
+      if (!mine.length) continue
+      const { events } = await collect(source, ['--latest'], 2 * 60_000)
+      const cards = events.filter((e) => e.type === 'latest' && typeof e.id === 'string') as (ScriptEvent & { id: string; path?: string; info?: string })[]
+      const fresh = new Set<string>()
+      for (const c of cards) {
+        const key = `${c.id}|${c.path ?? ''}|${c.info ?? ''}`
+        if (!seenCards.has(key)) { seenCards.add(key); fresh.add(c.id) }
+      }
+      if (seenCards.size > 2000) [...seenCards].slice(0, seenCards.size - 1000).forEach((k) => seenCards.delete(k))
+      // anisama:manga:slug, and its other scans (anisama:manga:slug~scan_…); comics: the id itself (…~s)
+      for (const f of mine) {
+        if (fresh.has(source === 'anisama' ? f.source_id.split('~')[0] : f.source_id)) queued += (await checkFollow(f)).length
+      }
     }
     return queued
   })().finally(() => { latestRunning = null })
@@ -176,7 +184,7 @@ export function startFollowChecker() {
   timer.unref()
   setTimeout(() => { void checkDueFollows().catch(() => {}) }, 5 * 60_000).unref()
   latestTimer = setInterval(() => {
-    void checkLatest().catch((err: Error) => logger.warn(`anime-sama latest additions: ${err.message}`))
+    void checkLatest().catch((err: Error) => logger.warn(`Latest additions: ${err.message}`))
   }, LATEST_EVERY_MS())
   latestTimer.unref()
 }
@@ -202,8 +210,8 @@ const targets = new Map<string, { at: number; target: Omit<FollowTarget, 'follow
  */
 export async function followTarget(mediaId: string): Promise<FollowTarget> {
   if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new NotFoundError('Titre')
-  const { rows } = await query<{ type: string; title: string; file_path: string }>(
-    'SELECT type, title, file_path FROM media_items WHERE id = $1', [mediaId])
+  const { rows } = await query<{ type: string; title: string; file_path: string; origin: string | null }>(
+    'SELECT type, title, file_path, origin FROM media_items WHERE id = $1', [mediaId])
   const media = rows[0]
   if (!media) throw new NotFoundError('Titre')
   const kind = media.type === 'webtoon' ? 'manga' : media.type
@@ -219,22 +227,28 @@ export async function followTarget(mediaId: string): Promise<FollowTarget> {
   let title: string
   const dl = await query<{ source_id: string; options: { lang?: string; season?: string }; title: string; poster_url: string | null }>(
     `SELECT source_id, options, title, poster_url FROM downloads
-     WHERE kind = $1 AND source_script IN ('anisama', 'movix') AND EXISTS (
+     WHERE kind = $1 AND source_script IN ('anisama', 'comics', 'movix') AND EXISTS (
        SELECT 1 FROM jsonb_array_elements_text(COALESCE(progress->'files', '[]'::jsonb)) f WHERE f LIKE $2 || '/%')
      ORDER BY created_at DESC LIMIT 1`, [kind, media.file_path])
+  const comic = kind === 'manga' ? await comicsHint(media.file_path) : null
   if (dl.rows[0]) {
     ({ source_id: sourceId, title, poster_url: poster } = dl.rows[0])
     lang = dl.rows[0].options.lang
     season = dl.rows[0].options.season
+  } else if (comic) {
+    // A comic says where it comes from (comicstracker.py wrote it next to its albums)
+    ({ id: sourceId, title } = comic)
+    poster = comic.poster ?? null
+    lang = 'VF'
   } else {
-    const source = kind === 'serie' ? 'movix' : 'anisama'
+    const source = kind === 'serie' ? 'movix' : media.origin === 'comics' ? 'comics' : 'anisama'
     const { events } = await collect(source, ['--search', media.title], 90_000)
     const results = events.filter((e: ScriptEvent) => e.type === 'result' && e.kind === kind)
     // Same name only (never another title that merely came first)
     const want = norm(media.title)
     const hit = results.find((e) => norm(String(e.title)) === want)
       ?? results.find((e) => { const t = norm(String(e.title)); return t.startsWith(`${want} `) || want.startsWith(`${t} `) })
-    if (!hit) throw new AppError(`« ${media.title} » est introuvable sur ${source === 'movix' ? 'movix' : 'anime-sama'}`, 404)
+    if (!hit) throw new AppError(`« ${media.title} » est introuvable sur ${{ movix: 'movix', comics: 'comics-tracker', anisama: 'anime-sama' }[source]}`, 404)
     sourceId = String(hit.id)
     poster = typeof hit.poster_url === 'string' ? hit.poster_url : null
     title = String(hit.title)

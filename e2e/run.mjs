@@ -1912,7 +1912,7 @@ test('images: a missing image shows a clean placeholder', async () => {
   }
 })
 
-test('detail page: artwork is whole (contain), 2:3, and never covered by the text', async () => {
+test('detail page: a book cover fills its whole 2:3 front (cover), never covered by the text', async () => {
   for (const width of [390, 1280]) {
     const id = sql(`SELECT id FROM media_items WHERE type='manga' AND poster_path IS NOT NULL LIMIT 1`)
     const page = await newPage(admin, { width, height: 900 })
@@ -1931,7 +1931,7 @@ test('detail page: artwork is whole (contain), 2:3, and never covered by the tex
         inside: frame.left >= 0 && frame.right <= window.innerWidth,
       }
     })
-    eq(r.fit, 'contain', `object-fit at ${width}px`)
+    eq(r.fit, 'cover', `object-fit at ${width}px`)   // covers of another size than the book's fill it too
     assert(Math.abs(r.ratio - 2 / 3) < 0.02, `ratio ${r.ratio} at ${width}px`)
     assert(!r.overTitle && !r.overButton, `text over the artwork at ${width}px`)
     assert(r.inside, `artwork out of the screen at ${width}px`)
@@ -1959,6 +1959,32 @@ test('manga: manhwa / manhua / webtoon told by MangaDex (else AniList), shown as
   await page.goto(`${B}/media/${solo.id}`, { waitUntil: 'networkidle' })
   await page.locator('text=/Manhwa · Webtoon · 2 chapitres/ >> visible=true').first().waitFor({ timeout: 10000 })
   await page.screenshot({ path: `${SHOTS}/manga-pills-detail.png` })
+  await page.context().close()
+})
+
+test('comics: shown as their folder says, « Comics » pill and shelf, albums by name, synopsis and genres found without key', async () => {
+  const comic = () => (sql(`SELECT origin || '|' || coalesce(mangadex_id, '-') || '|' || title FROM media_items WHERE file_path LIKE '%/Bone (1995)'`))
+  eq(comic(), 'comics|-|Bone (1995)', 'a comic, never matched on MangaDex')
+  // In the background after the scan: Google Books (synopsis, by ISBN), then the GCD (genres, by the ISBN-10 printed on it)
+  const id = sql(`SELECT id FROM media_items WHERE file_path LIKE '%/Bone (1995)'`)
+  let media
+  for (let i = 0; i < 40; i++) {
+    media = (await api(`/api/media/${id}`, { token: admin.accessToken })).json.data
+    if (media.overview && media.genres?.length) break
+    await sleep(500)
+  }
+  eq(media.overview, 'Chassés de Boneville, les trois cousins Bone se perdent dans une vallée mystérieuse.', 'French synopsis from Google Books')
+  eq(media.genres, ['Fantasy', 'Humour'], 'genres from the GCD')
+  const page = await newPage(admin)
+  await page.goto(`${B}/manga`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('h2:has-text("Comics")', { timeout: 15000 })
+  await page.waitForSelector('button[aria-label="Bone (1995), Comics"]', { timeout: 5000 })
+  await page.goto(`${B}/media/${id}`, { waitUntil: 'networkidle' })
+  await page.locator('text=/Comics · 1995 · 2 tomes/ >> visible=true').first().waitFor({ timeout: 10000 })
+  await page.locator('text=Tome 2 >> visible=true').first().waitFor({ timeout: 5000 })
+  await page.locator('h2:has-text("Tomes")').first().waitFor({ timeout: 5000 })             // « Tomes », not « Chapitres »
+  eq(await page.locator('text=Pas le bon titre ?').count(), 0, 'no MangaDex match to fix')
+  await page.screenshot({ path: `${SHOTS}/comics-detail.png` })
   await page.context().close()
 })
 
@@ -2136,6 +2162,32 @@ test('youtube: videos of /media/youtube with channel, duration and thumbnail; pl
   await page.waitForURL(/\/player\//)
   await page.waitForSelector('video')
   await page.context().close()
+})
+
+test('downloads: comics-tracker — a comic found by the search, its albums by name, one queued', async () => {
+  const page = await newPage(admin, { width: 1280, height: 800 })
+  await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })
+  await page.fill('input[type=search]', 'bone')
+  await page.keyboard.press('Enter')
+  const card = page.locator('button[aria-label="Bone (1995), manga"]')
+  await card.waitFor({ timeout: 10000 })
+  await card.locator('span', { hasText: /^Comics$/ }).first().waitFor({ timeout: 5000 })   // its pill, not « Manga »
+  eq(await card.locator('span', { hasText: /^Manga$/ }).count(), 0, 'no « Manga » pill')
+  await card.click()
+  // Its albums: « Tome 1 · La Forêt sans retour · 138 pages », the first one already there
+  await page.locator('button[title="Tome 1 · La Forêt sans retour · 138 pages — déjà téléchargé"]').waitFor({ timeout: 10000 })
+  await page.locator('button[title="Tome 2 · La Grande Course · 132 pages"]').click()
+  await page.waitForSelector('text=Télécharger automatiquement les nouveaux tomes')
+  await page.screenshot({ path: `${SHOTS}/comics-sheet.png` })
+  await page.click('button:has-text("Télécharger 1 tome")')
+  await page.waitForSelector('text=ajouté à la file')
+  await page.context().close()
+  let job
+  for (let i = 0; i < 40 && job?.status !== 'done'; i++) {
+    await sleep(500)
+    job = (await api('/api/downloads', { token: admin.accessToken })).json.data.find((d) => d.source_id === 'comics:manga:bone_1995~t')
+  }
+  eq([job?.status, job?.source_script, job?.selection?.chapters], ['done', 'comics', [2]], 'downloaded')
 })
 
 test('downloads: one search over the six scripts, choose chapters, queue runs with live progress', async () => {

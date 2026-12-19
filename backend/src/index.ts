@@ -28,6 +28,7 @@ import { startFollowChecker } from './services/follows'
 import { startSiteCheckers } from './services/sites'
 import { startCatalogueRefresher } from './services/catalogue'
 import { startImdbSync } from './services/imdb'
+import { startComicsInfoSync } from './services/comicsInfo'
 import { startYtDlpUpdater } from './services/ytdlp'
 import { startKeyframeIndexer } from './services/keyframeIndexer'
 import { startJarvisNotifier } from './services/jarvis'
@@ -213,6 +214,7 @@ if (require.main === module) {
     startIptvWorker()
     startCatalogueRefresher()
     startImdbSync()
+    startComicsInfoSync()
     startYtDlpUpdater()
     startKeyframeIndexer()
     startJarvisNotifier()

@@ -4,6 +4,15 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Comics: comics-tracker in Téléchargements and in Scans
+- comics-tracker.net is searched with the other sites: one card per series' albums (« Bone (1995) · 9 tomes »), per kiosk magazine, per scantrad series (« Absolute Batman (Scantrad) · 19 numéros en ligne ») and per one-shot. Its sheet lists the albums by name (« Tome 1 · La Forêt sans retour · 138 pages »), already downloaded ones ticked
+- Downloaded into Scans as `.cbz` (one per album or issue), with their cover; a « Comics » pill and shelf in Scans, « 9 tomes » / « 19 numéros » on their page, their albums named « Tome 1 », « Numéro 7 »
+- The same as anime-sama's scans: « Télécharger » on a comic's page opens comics-tracker on that title (the next albums, those already there ticked; « Site » switches to anime-sama), the automatic downloads follow it, and a followed scantrad series is checked every 10 minutes for its new issue online
+- Synopsis and genres without any key: the synopsis in French from Google Books (by the albums' ISBN), the genres from the Grand Comics Database (comics.org: the French album by its barcode, else the original series' first issue). Looked up in the background, once per title (the GCD allows 30 requests an hour: a few titles an hour); `GCD_API_TOKEN` (a GCD account's token) and `GOOGLE_BOOKS_API_KEY` are optional, for more
+
+### Changed — Scans: every cover fills the book
+- In Scans, on a title's page and in the lists, a cover of another size than the book's fills its whole front (cropped at the edges) instead of leaving bands around it
+
 ### Changed — « Manga » is now « Scans »
 - The tab (iPhone), the sidebar and the page are called « Scans » (mangas, manhwas, webtoons); « Ma liste » and the storage say « Scans » too. A title's own kind (« Manga », « Webtoon ») is unchanged
 - Its ↓ button opens Téléchargements again, the search over every site, as before

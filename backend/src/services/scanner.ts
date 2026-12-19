@@ -3,6 +3,8 @@ import path from 'path'
 import { query, withTransaction } from '../config/database'
 import { ConflictError } from '../utils/errors'
 import { chapterVersion, findChapters } from './chapters'
+import { comicsHint, type ComicsHint } from './comics'
+import { enrichComicsSoon } from './comicsInfo'
 import { logger } from '../utils/logger'
 import axios from 'axios'
 import { catalogueSynopsis, tagFr } from './frenchMeta'
@@ -92,6 +94,11 @@ export function parseChapterNumber(name: string): number {
   const rawNum   = explicit?.[1] ?? fallback?.[1] ?? '0'
   const num      = parseFloat(rawNum.replace('_', '.'))
   return Number.isFinite(num) ? num : 0
+}
+
+/** The name a chapter keeps when it says what it is (comics: « Tome 3 », « Numéro 22 », « One-shot »); null: « Chapitre N » */
+export function chapterTitle(name: string): string | null {
+  return /^(tome|numéro|numero|one-shot|intégrale|integrale)\b/i.test(name.trim()) ? name.trim().slice(0, 100) : null
 }
 
 // ─── Parse filename ──────────────────────────────────
@@ -479,7 +486,8 @@ export async function isFilmFolder(animePath: string): Promise<boolean> {
 // ─── Manga, manhwa, manhua, webtoon ──────────────────
 /** When each known title without an origin was last looked up (quick scans) */
 const originTried = new Map<string, number>()
-export type MangaOrigin = 'manga' | 'manhwa' | 'manhua'
+/** comics: a comic from comics-tracker.net (its folder's .nexus.json says so, never looked up) */
+export type MangaOrigin = 'manga' | 'manhwa' | 'manhua' | 'comics'
 const ORIGIN_BY_LANGUAGE: Record<string, MangaOrigin> = { ja: 'manga', ko: 'manhwa', zh: 'manhua', 'zh-hk': 'manhua' }
 const ORIGIN_BY_COUNTRY: Record<string, MangaOrigin> = { JP: 'manga', KR: 'manhwa', CN: 'manhua', TW: 'manhua', HK: 'manhua' }
 
@@ -1150,6 +1158,16 @@ export class MediaScanner {
           }
         }
 
+        // A comic from comics-tracker: what its folder says (title, cover), never MangaDex
+        const comic = await comicsHint(mangaPath)
+        if (comic) {
+          await MediaScanner.saveComic(mangaPath, comic)
+          await MediaScanner.scanChapters(mangaPath, entry.name)
+          await query('UPDATE media_items SET file_size = $1 WHERE file_path = $2', [await getDirSize(mangaPath), mangaPath])
+          count++
+          continue
+        }
+
         originTried.set(mangaPath, Date.now())
         const mdx = await searchMangaDex(title, await lastLocalChapter(mangaPath), await sourceNames(mangaPath))
         const f = await mangaFields(mdx, title)
@@ -1194,8 +1212,24 @@ export class MediaScanner {
     } catch (err) {
       logger.error(`Manga scan error: ${err}`)
     }
+    // Comics: their synopsis (Google Books) and genres (Grand Comics Database) in the background, gently
+    enrichComicsSoon()
 
     return count
+  }
+
+  /** A comic's row: its title, cover and synopsis from its .nexus.json, the « Comics » pill */
+  static async saveComic(mangaPath: string, c: ComicsHint): Promise<void> {
+    await query(
+      `INSERT INTO media_items (type, title, file_path, overview, poster_path, year, genres, origin, webtoon, last_scanned)
+       VALUES ('manga', $1, $2, $3, $4, $5, '{}', 'comics', FALSE, NOW())
+       ON CONFLICT (file_path) DO UPDATE SET
+         title = EXCLUDED.title, overview = COALESCE(EXCLUDED.overview, media_items.overview),
+         poster_path = COALESCE(EXCLUDED.poster_path, media_items.poster_path), year = COALESCE(EXCLUDED.year, media_items.year),
+         -- a folder first matched on MangaDex (before its .nexus.json) is a comic now
+         mangadex_id = NULL, origin = 'comics', webtoon = FALSE, last_scanned = NOW()`,
+      [c.title, mangaPath, c.description, c.poster, c.year],
+    )
   }
 
   static async scanChapters(mangaPath: string, _mangaName: string): Promise<void> {
@@ -1214,23 +1248,24 @@ export class MediaScanner {
       const n = parseChapterNumber(c.name)
       // No number in the name ("Prologue", "Oneshot"…): keep the folder order
       return { chapPath: c.path, chapNum: n > 0 || /\b0+\b/.test(c.name) ? n : i + 1, pageCount: c.pageCount,
-        version: chapterVersion(mangaPath, c.path) }
+        version: chapterVersion(mangaPath, c.path), title: chapterTitle(c.name) }
     })
 
     // Upsert on folder_path so existing chapters keep their id (and therefore
     // users' read_history), then drop chapters whose folder disappeared.
     // Done atomically so a failing scan never leaves a manga without chapters.
     await withTransaction(async (client) => {
-      for (const { chapPath, chapNum, pageCount, version } of chapterRows) {
+      for (const { chapPath, chapNum, pageCount, version, title } of chapterRows) {
         await client.query(
           `INSERT INTO chapters (media_item_id, chapter_number, title, folder_path, page_count, language)
-           VALUES ($1, $2, NULL, $3, $4, $5)
+           VALUES ($1, $2, $6, $3, $4, $5)
            ON CONFLICT (folder_path) DO UPDATE SET
              media_item_id  = EXCLUDED.media_item_id,
              chapter_number = EXCLUDED.chapter_number,
+             title          = EXCLUDED.title,
              page_count     = EXCLUDED.page_count,
              language       = EXCLUDED.language`,
-          [mediaId, chapNum, chapPath, pageCount, version],
+          [mediaId, chapNum, chapPath, pageCount, version, title],
         )
       }
       await client.query(

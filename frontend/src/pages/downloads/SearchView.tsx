@@ -30,10 +30,10 @@ export interface SearchState { query: string; searchId: string | null; results: 
 export const EMPTY_SEARCH: SearchState = { query: '', searchId: null, results: [], sources: {} }
 
 /**
- * Order of the results: anime (anime-sama), manga (anime-sama), torrents (OxTorrent, then Torrent911),
- * films (films.py), films (movix), series (movix), YouTube videos.
+ * Order of the results: anime (anime-sama), manga (anime-sama), comics (comics-tracker), torrents (OxTorrent,
+ * then Torrent911), films (films.py), films (movix), series (movix), YouTube videos.
  */
-const ORDER: string[] = ['anisama:anime', 'anisama:manga', 'oxtorrent:film', 'oxtorrent:serie', 'oxtorrent:anime',
+const ORDER: string[] = ['anisama:anime', 'anisama:manga', 'comics:manga', 'oxtorrent:film', 'oxtorrent:serie', 'oxtorrent:anime',
   'torrent911:film', 'torrent911:serie', 'torrent911:anime', 'films:film', 'movix:film', 'movix:serie', 'youtube:youtube']
 export function rank(r: Pick<SearchResult, 'source' | 'kind'>): number {
   const i = ORDER.indexOf(`${r.source}:${r.kind}`)
@@ -249,9 +249,9 @@ function CatalogueLine() {
 function PosterCard({ r, onOpen }: { r: SearchResult; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} className="group flex flex-col self-start text-left min-w-0 press-soft rounded-[10px]" aria-label={`${r.title}, ${r.kind}`}>
-      <Artwork src={r.poster_url} alt="" type={r.kind === 'anime' ? 'anime' : r.kind === 'manga' ? 'manga' : r.kind}
+      <Artwork src={r.poster_url} alt="" type={r.kind === 'anime' ? 'anime' : r.kind === 'manga' ? 'manga' : r.kind} cover={r.kind === 'manga'}
         title={r.title} className="w-full rounded-[8px] transition-transform duration ease-out lg:group-hover:scale-[1.03]" />
-      <span className="flex items-center gap-1.5 mt-2"><KindBadge kind={r.kind} />{r.year && <span className="text-caption text-label2 tabular">{r.year}</span>}</span>
+      <span className="flex items-center gap-1.5 mt-2"><KindBadge kind={r.kind} source={r.source} />{r.year && <span className="text-caption text-label2 tabular">{r.year}</span>}</span>
       <span className="block mt-1 text-subhead font-medium text-label line-clamp-2">{r.title}</span>
       {subtitleOf(r) && <span className="block text-caption text-label2 truncate">{subtitleOf(r)}</span>}
     </button>
@@ -276,14 +276,14 @@ function ResultRow({ r, onOpen }: { r: SearchResult; onOpen: () => void }) {
   return (
     <button type="button" role="listitem" onClick={onOpen}
       className="nx-row nx-row-inset relative w-full flex items-center gap-3 px-4 py-2.5 text-left pressable">
-      <Artwork src={video ? r.thumbnail_url ?? r.poster_url : r.poster_url} alt="" ratio={video ? '16 / 9' : '2 / 3'} type={r.kind} cover={video}
+      <Artwork src={video ? r.thumbnail_url ?? r.poster_url : r.poster_url} alt="" ratio={video ? '16 / 9' : '2 / 3'} type={r.kind} cover={video || r.kind === 'manga'}
         className={cn('shrink-0 rounded-[6px]', video ? 'w-[128px]' : 'w-[60px]')}>
         {video && r.duration ? <span className="absolute right-1 bottom-1 px-1 rounded-[3px] text-[10px] font-semibold text-white tabular" style={{ background: 'rgba(0,0,0,.75)' }}>{formatDuration(r.duration)}</span> : null}
       </Artwork>
       <span className="flex-1 min-w-0">
         <span className="block text-[17px] leading-snug text-label line-clamp-2">{r.title}</span>
         <span className="flex items-center gap-1.5 mt-1 text-subhead text-label2 min-w-0">
-          <KindBadge kind={r.kind} />
+          <KindBadge kind={r.kind} source={r.source} />
           <span className="truncate">{[r.year, subtitleOf(r)].filter(Boolean).join(' · ')}</span>
         </span>
       </span>

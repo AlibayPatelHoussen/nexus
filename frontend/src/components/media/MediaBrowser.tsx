@@ -156,8 +156,9 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
       .map(([g]) => ({ genre: g, items: items.filter((i) => i.genres?.includes(g)).slice(0, 24) }))
   }, [items])
 
-  // Manga page: its manhwa, manhua and webtoons on shelves of their own
+  // Scans page: its comics, manhwa, manhua and webtoons on shelves of their own
   const kindRows = useMemo(() => !books ? [] : [
+    { title: 'Comics', items: items.filter((i) => i.origin === 'comics') },
     { title: 'Manhwa', items: items.filter((i) => i.origin === 'manhwa') },
     { title: 'Manhua', items: items.filter((i) => i.origin === 'manhua') },
     { title: 'Webtoons', items: items.filter((i) => i.webtoon) },

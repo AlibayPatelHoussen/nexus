@@ -244,6 +244,22 @@ http.createServer((req, res) => {
       return json(res, { data: mdWork(q, Number(one[1]) - 8000) })
     }
 
+    // Comics: Google Books by ISBN (the French synopsis), the Grand Comics Database (the genres)
+    if (p === '/books/volumes') {
+      const isbn = (url.searchParams.get('q') || '').replace(/^isbn:/, '')
+      if (isbn !== '9782840550631') return json(res, { totalItems: 0 })
+      return json(res, { totalItems: 1, items: [{ volumeInfo: { title: 'Bone T1', language: 'fr',
+        industryIdentifiers: [{ type: 'ISBN_13', identifier: isbn }],
+        description: '<p>Chassés de Boneville, les trois cousins Bone se perdent dans une vallée mystérieuse.</p>' } }] })
+    }
+    if (p === '/gcd/issues/') {
+      return json(res, { count: 1, next: null, results: url.searchParams.get('isbn') === '2-84055-063-6' ? [{ id: 77, variant_of: null }] : [] })
+    }
+    if (p === '/gcd/issues/77/') {
+      return json(res, { id: 77, stories: [{ type: { name: 'comic story' }, genre: 'fantasy; humor', synopsis: '' }] })
+    }
+    if (p.startsWith('/gcd/')) return json(res, { count: 0, next: null, results: [] })
+
     json(res, { error: 'not mocked', path: p }, 404)
   })
 }).listen(port, () => console.log(`mock metadata on ${port}`))

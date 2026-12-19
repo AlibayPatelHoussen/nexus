@@ -240,7 +240,7 @@ const TOOLS: ToolDef[] = [
   // ── Downloads ──
   {
     name: 'nexus_chercher_telechargement',
-    description: 'Cherche un film, une série, un anime, un manga ou une vidéo YouTube à télécharger, sur toutes les sources de Nexus (anime-sama, movix, tiprov, OxTorrent, Torrent911, YouTube). Renvoie des identifiants à passer à nexus_details_telechargement puis nexus_telecharger.',
+    description: 'Cherche un film, une série, un anime, un manga, un comic ou une vidéo YouTube à télécharger, sur toutes les sources de Nexus (anime-sama, comics-tracker, movix, tiprov, OxTorrent, Torrent911, YouTube). Renvoie des identifiants à passer à nexus_details_telechargement puis nexus_telecharger.',
     parameters: { type: 'object', properties: {
       recherche: { type: 'string', description: 'Titre à chercher, ex. « One Piece », « Dune »' },
       type: { type: 'string', description: 'Garder seulement ce type', enum: ['film', 'serie', 'anime', 'manga', 'youtube'] },

@@ -111,7 +111,7 @@ export interface MediaItem {
   anilistId:     number | null
   mangadexId:    string | null
   /** Manga: where it comes from (null: unknown) and whether it reads as a long vertical strip */
-  origin?:       'manga' | 'manhwa' | 'manhua' | null
+  origin?:       'manga' | 'manhwa' | 'manhua' | 'comics' | null
   webtoon?:      boolean
   overview:      string | null
   posterPath:    string | null

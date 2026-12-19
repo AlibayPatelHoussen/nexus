@@ -164,6 +164,15 @@ for folder, nums, colour in (('VF', (1, 2), (220, 120, 40)), ('VF Noir et blanc'
 # No chapter at all
 d = os.path.join(root, 'scans', 'Empty Manga'); os.makedirs(d, exist_ok=True)
 open(os.path.join(d, 'readme.txt'), 'w').write('nothing here')
+# A comic from comics-tracker: its .nexus.json says which title it is (never looked up on MangaDex)
+import json
+d = os.path.join(root, 'scans', 'Bone (1995)', 'VF'); os.makedirs(d, exist_ok=True)
+for n in (1, 2):
+    with zipfile.ZipFile(os.path.join(d, f'Tome {n}.cbz'), 'w') as z:
+        for i in range(1, 3): z.writestr(f'{i:04d}.png', page(f'Bone T{n} p{i}', (200, 170, 40)))
+json.dump({'comics': {'id': 'comics:manga:bone_1995~t', 'title': 'Bone (1995)', 'year': 1995, 'isbn': ['9782840550631'],
+                      'vo': [{'name': 'Bone', 'year': 1991}], 'site': 'https://comics-tracker.net'}},
+          open(os.path.join(root, 'scans', 'Bone (1995)', '.nexus.json'), 'w'))
 d = os.path.join(root, 'scans', 'Berserk', 'Volume 1'); os.makedirs(d, exist_ok=True)
 pages = [Image.new('RGB', (400, 600), (200, 50 * i, 50)) for i in range(1, 3)]
 pages[0].save(os.path.join(d, 'Chapitre 1.pdf'), save_all=True, append_images=pages[1:])
@@ -230,6 +239,10 @@ IMAGE_PROXY_HOSTS=localhost
 IMAGE_CACHE_DIR=$E2E/image-cache
 ANILIST_API_URL=http://localhost:$MOCK_PORT/anilist
 MANGADEX_API_URL=http://localhost:$MOCK_PORT/mangadex
+GOOGLE_BOOKS_API_URL=http://localhost:$MOCK_PORT/books
+GOOGLE_BOOKS_MIN_INTERVAL_MS=0
+GCD_API_URL=http://localhost:$MOCK_PORT/gcd
+GCD_MIN_INTERVAL_MS=0
 RATE_LIMIT_MAX=100000
 AUTH_RATE_LIMIT_MAX=1000
 LOG_FILE=$E2E/nexus.log

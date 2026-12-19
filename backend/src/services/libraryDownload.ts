@@ -6,6 +6,7 @@ import { NotFoundError, ValidationError } from '../utils/errors'
 import { collect, type ScriptEvent, type Source } from './downloadScripts'
 import { SEARCH_TIMEOUT, getDetails, withImages } from './downloads'
 import { describeEpisodeVersion } from './episodeVersions'
+import { comicsHint } from './comics'
 
 /**
  * « Télécharger » on a series, an anime or a manga of the library: the same title on
@@ -20,14 +21,19 @@ import { describeEpisodeVersion } from './episodeVersions'
 
 type LibraryKind = 'serie' | 'anime' | 'manga'
 
-/** The sites that have this kind (anime-sama: animes and scans only; movix: every TMDB series, animes included). */
+/** The sites that have this kind (anime-sama: animes and scans only; movix: every TMDB series, animes included;
+ *  comics-tracker: comics, first for a comic of the library). */
 export const SITES_FOR: Record<LibraryKind, Source[]> = {
   serie: ['movix', 'oxtorrent', 'torrent911'],
   anime: ['anisama', 'movix', 'oxtorrent', 'torrent911'],
-  manga: ['anisama'],
+  manga: ['anisama', 'comics'],
 }
+const sitesFor = (media: { kind: LibraryKind; origin: string | null }): Source[] =>
+  media.kind === 'manga' && media.origin === 'comics' ? ['comics', 'anisama'] : SITES_FOR[media.kind]
 
-const SITE_NAME: Partial<Record<Source, string>> = { anisama: 'anime-sama', movix: 'movix', oxtorrent: 'OxTorrent', torrent911: 'Torrent911' }
+const SITE_NAME: Partial<Record<Source, string>> = {
+  anisama: 'anime-sama', comics: 'comics-tracker', movix: 'movix', oxtorrent: 'OxTorrent', torrent911: 'Torrent911',
+}
 
 /** One episode of the library: its languages (« VF », « VOSTFR »); none known = every language. */
 export interface LibraryEpisode { season: number; episode: number; langs: string[] }
@@ -43,7 +49,7 @@ export interface LibraryTarget {
 
 interface MediaRow {
   id: string; type: string; title: string; original_title: string | null; year: number | null
-  tmdb_id: number | null; tmdb_kind: string | null; file_path: string
+  tmdb_id: number | null; tmdb_kind: string | null; file_path: string; origin: string | null
 }
 
 export const norm = (t: string) => t.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
@@ -60,7 +66,7 @@ export function sameName(a: string, b: string): 0 | 1 | 2 {
 async function loadMedia(mediaId: string): Promise<MediaRow & { kind: LibraryKind }> {
   if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new NotFoundError('Titre')
   const { rows } = await query<MediaRow>(
-    'SELECT id, type, title, original_title, year, tmdb_id, tmdb_kind, file_path FROM media_items WHERE id = $1', [mediaId])
+    'SELECT id, type, title, original_title, year, tmdb_id, tmdb_kind, file_path, origin FROM media_items WHERE id = $1', [mediaId])
   const media = rows[0]
   if (!media) throw new NotFoundError('Titre')
   const kind = media.type === 'webtoon' ? 'manga' : media.type
@@ -85,8 +91,9 @@ export async function originOf(media: { file_path: string }, sources: Source[]):
      ORDER BY d.created_at DESC LIMIT 1`, [sources, media.file_path])
   if (rows[0]) return rows[0].source_script
   try {
-    const hint = JSON.parse(await fs.readFile(path.join(media.file_path, '.nexus.json'), 'utf8')) as { source?: string; anime_sama?: unknown }
+    const hint = JSON.parse(await fs.readFile(path.join(media.file_path, '.nexus.json'), 'utf8')) as { source?: string; anime_sama?: unknown; comics?: unknown }
     if (sources.includes(hint.source as Source)) return hint.source as Source
+    if (hint.comics && sources.includes('comics')) return 'comics'
     if (hint.anime_sama && sources.includes('anisama')) return 'anisama'
   } catch { /* no hint */ }
   return null
@@ -167,6 +174,18 @@ async function findOn(source: Source, media: MediaRow & { kind: LibraryKind }): 
       logger.info(`Library download ${media.id}: ${id} — ${(err as Error).message}, search by name`)
     }
   }
+  // A comic downloaded from comics-tracker says which title it is (its folder's .nexus.json)
+  if (source === 'comics') {
+    const hint = await comicsHint(media.file_path)
+    if (hint) {
+      try {
+        const d = await getDetails(hint.id)
+        return { id: hint.id, source, kind: 'manga', title: String(d.title || hint.title), poster_url: d.poster_url ?? null, langs: ['VF'] }
+      } catch (err) {
+        logger.info(`Library download ${media.id}: ${hint.id} — ${(err as Error).message}, search by name`)
+      }
+    }
+  }
   // Series and animes: a site may file an anime with its series (movix, a torrent's « Séries »)
   const kinds = media.kind === 'manga' ? ['manga'] : ['serie', 'anime']
   const names = namesOf(media)
@@ -186,7 +205,7 @@ async function findOn(source: Source, media: MediaRow & { kind: LibraryKind }): 
 /** GET /api/downloads/media/:id/target?source= — no source: the site the files came from. */
 export async function libraryTarget(mediaId: string, wanted?: unknown): Promise<LibraryTarget> {
   const media = await loadMedia(mediaId)
-  const sources = SITES_FOR[media.kind]
+  const sources = sitesFor(media)
   if (wanted != null && wanted !== '' && !sources.includes(wanted as Source)) throw new ValidationError('Site invalide pour ce titre')
   const source = (wanted as Source | undefined) || (await originOf(media, sources)) || sources[0]
   const library = media.kind === 'manga' ? [] : await libraryEpisodes(media)
