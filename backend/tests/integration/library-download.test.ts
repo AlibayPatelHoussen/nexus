@@ -41,7 +41,10 @@ if '--search' in args:
         out(type='result', id='anisama:anime:frieren', source='anisama', kind='anime', title='Frieren')
     out(type='done')
 elif '--details' in args:
-    if arg('--details') == 'movix:tv:94605':
+    if name == 'comicstracker' and arg('--details') == 'comics:manga:bone_1995~t':
+        out(type='details', id=arg('--details'), kind='manga', title='Bone (1995)', poster_url='https://comics-tracker.net/api/image-proxy/image/b.webp?w=600',
+            langs=[{'lang': 'VF', 'label': 'VF', 'chapters': [{'n': 1, 'pages': 138, 'label': 'Tome 1', 'downloaded': True}]}])
+    elif arg('--details') == 'movix:tv:94605':
         out(type='details', id=arg('--details'), kind='serie', title='Arcane', poster_url='https://image.tmdb.org/t/p/w342/a.jpg', seasons=[])
     else:
         out(type='error', message='Introuvable')
@@ -52,13 +55,15 @@ const admin = { Authorization: `Bearer ${makeToken('admin')}` }
 const user = { Authorization: `Bearer ${makeToken('user')}` }
 const series = path.join(OUT, 'series')
 const animes = path.join(OUT, 'animes')
+const scans = path.join(OUT, 'scans')
 let arcane = ''
 let frieren = ''
+let bone = ''
 
 const calls = () => (fs.existsSync(ARGS_LOG) ? fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]) : [])
 
 beforeAll(async () => {
-  for (const f of ['anisama', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
+  for (const f of ['anisama', 'comicstracker', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
   process.env.DOWNLOADERS_DIR = DIR
   process.env.SERIES_PATH = series
   process.env.ANIMES_PATH = animes
@@ -81,12 +86,19 @@ beforeAll(async () => {
   const f = await query<{ id: string }>(
     `INSERT INTO media_items (type, title, file_path) VALUES ('anime', 'Frieren', $1) RETURNING id`, [path.join(animes, 'Frieren')])
   frieren = f.rows[0].id
+  // Bone: a comic downloaded from comics-tracker (its folder says which title it is)
+  const folder = path.join(scans, 'Bone (1995)')
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(folder, '.nexus.json'), JSON.stringify({ comics: { id: 'comics:manga:bone_1995~t', title: 'Bone (1995)' } }))
+  const b = await query<{ id: string }>(
+    `INSERT INTO media_items (type, title, file_path, origin) VALUES ('manga', 'Bone (1995)', $1, 'comics') RETURNING id`, [folder])
+  bone = b.rows[0].id
 })
 
 afterAll(async () => {
   await query('DELETE FROM downloads')
   await query('DELETE FROM media_renames WHERE media_item_id = $1', [arcane])
-  await query('DELETE FROM media_items WHERE id = ANY($1::uuid[])', [[arcane, frieren]])
+  await query('DELETE FROM media_items WHERE id = ANY($1::uuid[])', [[arcane, frieren, bone]])
 })
 
 describe('Library « Télécharger »: every site', () => {
@@ -146,6 +158,16 @@ describe('Library « Télécharger »: every site', () => {
     fs.writeFileSync(path.join(animes, 'Frieren', '.nexus.json'), JSON.stringify({ source: 'torrent911', title: 'Frieren' }))
     const res = await request(app).get(`/api/downloads/media/${frieren}/target`).set(user)
     expect(res.body.data.source).toBe('torrent911')
+  })
+
+  it('a comic: comics-tracker first, straight from the id its folder gives (no search)', async () => {
+    const res = await request(app).get(`/api/downloads/media/${bone}/target`).set(user)
+    expect(res.status).toBe(200)
+    expect(res.body.data.sources).toEqual(['comics', 'anisama'])
+    expect(res.body.data.source).toBe('comics')
+    expect(res.body.data.result).toEqual(expect.objectContaining({ id: 'comics:manga:bone_1995~t', source: 'comics', kind: 'manga', title: 'Bone (1995)' }))
+    expect(res.body.data.result.poster_url).toMatch(/^\/api\/images\/remote\?/)
+    expect(calls().some((c) => c[0] === 'comicstracker' && c.includes('--search'))).toBe(false)
   })
 
   it('saves the new episodes next to the title: an anime found on movix goes with the animes', async () => {

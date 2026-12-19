@@ -8,8 +8,13 @@ def arg(k): return args[args.index(k) + 1] if k in args else None
 
 if '--search' in args:
     q = arg('--search')
-    time.sleep({'anisama': 0.3, 'movix': 0.8, 'films': 1.5, 'oxtorrent': 1.2, 'torrent911': 1.3, 'youtube': 1.0}[name])
-    if name == 'anisama' and q.lower() != 'one piece':
+    time.sleep({'anisama': 0.3, 'comicstracker': 0.6, 'movix': 0.8, 'films': 1.5, 'oxtorrent': 1.2, 'torrent911': 1.3, 'youtube': 1.0}[name])
+    if name == 'comicstracker' and q.lower() == 'bone':
+        out(type='result', id='comics:manga:bone_1995~t', source='comics', kind='manga', title='Bone (1995)', poster_url=f'{IMG}/ct/bone.png',
+            description='2 tomes · De Jeff Smith', langs=['VF'])
+    elif name == 'comicstracker':
+        pass
+    elif name == 'anisama' and q.lower() != 'one piece':
         slug = re.sub(r'[^a-z0-9]+', '-', q.lower()).strip('-')
         out(type='result', id=f'anisama:anime:{slug}', source='anisama', kind='anime', title=q, poster_url=f'{IMG}/as/{slug}.png', seasons=[{'id': 'saison1', 'label': 'Saison 1', 'langs': ['VOSTFR']}])
         out(type='result', id=f'anisama:manga:{slug}', source='anisama', kind='manga', title=q, poster_url=f'{IMG}/as/{slug}-scan.png', langs=['VF'])
@@ -51,7 +56,11 @@ if '--search' in args:
     out(type='done')
 elif '--details' in args:
     ident = arg('--details')
-    if ident.startswith('anisama:manga'):
+    if ident.startswith('comics:manga'):
+        out(type='details', id=ident, kind='manga', title='Bone (1995)', langs=[{'lang': 'VF', 'label': 'VF', 'chapters': [
+            {'n': 1, 'pages': 138, 'label': 'Tome 1 · La Forêt sans retour', 'downloaded': True},
+            {'n': 2, 'pages': 132, 'label': 'Tome 2 · La Grande Course', 'downloaded': False}]}])
+    elif ident.startswith('anisama:manga'):
         out(type='details', id=ident, kind='manga', title='One Piece', langs=[{'lang': 'VF', 'chapters': [{'n': n, 'pages': 18, 'downloaded': n == 1} for n in range(1, 41)]}])
     elif ident.startswith('anisama:anime'):
         out(type='details', id=ident, kind='anime', title='One Piece', seasons=[
@@ -78,11 +87,11 @@ elif '--download' in args:
         a, _, b = part.partition('-')
         nums += list(range(int(a), int(b or a) + 1))
     for i, n in enumerate(nums, 1):
-        item = f'Chapitre {n}' if ident.startswith('anisama:manga') else 'One.Piece.S01.MULTi.1080p.WEB.x264' if ident.startswith(('oxtorrent:', 'torrent911:')) else f'Episode {n}'
+        item = f'Tome {n}' if ident.startswith('comics:manga') else f'Chapitre {n}' if ident.startswith('anisama:manga') else 'One.Piece.S01.MULTi.1080p.WEB.x264' if ident.startswith(('oxtorrent:', 'torrent911:')) else f'Episode {n}'
         out(type='item_start', name=item, index=i, total=len(nums))
         for step in range(1, 6):
             time.sleep(0.25)
-            if ident.startswith('anisama:manga'):
+            if ident.startswith(('anisama:manga', 'comics:manga')):
                 out(type='progress', item=item, chapter=i, chapters_total=len(nums), page=step * 4, pages_total=20)
             else:
                 out(type='progress', item=item, percent=step * 20, downloaded_mb=step * 60.0, total_mb=300.0, speed='4.2 MB/s', eta=f'{(5 - step)}s')

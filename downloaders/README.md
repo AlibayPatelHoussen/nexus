@@ -10,6 +10,10 @@ python3 anisama.py --json --details anisama:anime:one-piece
 python3 anisama.py --json --latest            # the home page's latest additions (scans, episodes)
 python3 anisama.py --json --download anisama:anime:one-piece --season saison1 --lang VOSTFR --episodes 1-12 --dest /media/animes
 python3 anisama.py --json --download anisama:manga:one-piece --lang VF --chapters 1-50 --dest /media/scans
+python3 comicstracker.py --json --search "absolute batman"
+python3 comicstracker.py --json --details comics:manga:bone_1995~t
+python3 comicstracker.py --json --latest      # the scantrad series' last issue online
+python3 comicstracker.py --json --download comics:manga:absolute_batman_2026~s --lang VF --chapters 7-25 --dest /media/scans
 python3 movix.py   --json --download movix:tv:37854 --lang VF --season 1 --episodes 1-12 --dest /media/series
 python3 movix.py   --json --download movix:movie:603 --lang VF --dest /media/films
 python3 films.py   --json --download films:<id> --dest /media/films --title "Avatar"
@@ -82,6 +86,20 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   (`FFMPEG_RW_TIMEOUT_S`, 60 s); a stream cut short that way (under 95 % of its length) is a failure.
 - `anisama.py` keeps, next to a manga's chapters, the names anime-sama gives the work (`.nexus.json`,
   `anime_sama.names`, from the title page's `#titreOeuvre` / `#titreAlter`): Nexus finds the right MangaDex entry with them.
+- `comicstracker.py`: comics from comics-tracker.net, read through the site's own JSON (no account): `/api/search` (French
+  editions), `/api/editions/by-series`, `/api/editions/<id>/data`, the `/scantrad` page (`__NEXT_DATA__`: the series translated
+  issue by issue, and which issues are online). One Nexus title per series' albums (`comics:manga:<series>~t`, « Tome N »), its
+  numbered issues (`~n`, « Numéro N »: kiosk magazines), a scantrad series (`~s`, « Titre (Scantrad) ») or a one-shot
+  (`comics:manga:<edition>`); the year is in the title (« Absolute Batman (2025) ») so that two series of one name stay apart.
+  An album's pages: `/api/r2-proxy/list?prefix64=` (signed for about a day, header `x-pages-query`), then each image from
+  images.comics-tracker.net, else (that host unreachable) through the site (`/api/r2-proxy/image`). Saved as
+  `<Titre>/VF/Tome N.cbz` (images only, in order, `0001.jpg`…). Next to it, `.nexus.json` « comics » says which title it is
+  (id, title, cover, year, the original US series its albums collect — from their contents « Absolute Batman (2024) #1 » —
+  and the French albums' ISBNs): the library shows the folder as that comic (« Comics » pill, never looked up on MangaDex),
+  takes its synopsis from Google Books (by ISBN) and its genres from the Grand Comics Database (the French album by its
+  barcode / ISBN, else the original series' first issue), and « Télécharger » / the automatic downloads find it again by its id. A folder renamed by hand is
+  found again by its `.nexus.json`. `--latest`: one card per scantrad series with an issue online (Nexus checks the followed
+  ones at once, every 10 minutes). `COMICSTRACKER_URL` forces the site's address.
 - `films.py`: the site moves from one domain to another. The address that works is kept in
   `data/films_site.json` (not versioned; Réglages › Bibliothèque › Site de films writes it too, tried first);
   when it stops answering, `site_url()` follows the site (redirect, « nouvelle adresse » page, the other

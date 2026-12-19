@@ -14,12 +14,13 @@ const TONE: Record<DownloadKind, [string, string]> = {
   youtube: ['var(--red-text)', 'var(--red-soft)'],
 }
 
-export default function KindBadge({ kind, className }: { kind: DownloadKind; className?: string }) {
+/** A comic (comics-tracker) is a « manga » for the queue: told apart by its source */
+export default function KindBadge({ kind, source, className }: { kind: DownloadKind; source?: string; className?: string }) {
   const [color, background] = TONE[kind]
   return (
     <span className={cn('inline-flex items-center h-[18px] px-1.5 rounded-[5px] text-[11px] font-semibold tracking-[0.01em] whitespace-nowrap', className)}
       style={{ color, background }}>
-      {KIND_LABEL[kind]}
+      {source === 'comics' ? 'Comics' : KIND_LABEL[kind]}
     </span>
   )
 }

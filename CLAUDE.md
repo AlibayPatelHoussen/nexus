@@ -62,7 +62,16 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   unless named and never winning a near tie, the folder's last chapter vs a finished work's `lastChapter`, near ties to MangaDex's
   relevance order; the names anime-sama gives the work, kept by anisama.py in the folder's `.nexus.json` (`anime_sama.names`), are
   searched too and the best one counts; a wrong
-  match is fixed by an admin with « Pas le bon titre ? » on the manga's page — `services/mangaMatch.ts`, `match_manual`, never looked up again). Background enrichment (`services/imdb.ts`,
+  match is fixed by an admin with « Pas le bon titre ? » on the manga's page — `services/mangaMatch.ts`, `match_manual`, never looked up again).
+  Comics (comicstracker.py): their folder's `.nexus.json` « comics » (`services/comics.ts` `comicsHint`) makes the row (`saveComic`:
+  title, cover, year, `origin = 'comics'` → « Comics » pill / shelf, never MangaDex); chapters named « Tome N » / « Numéro N » keep
+  that name (`chapterTitle` → `chapters.title`; « 9 tomes » `chaptersCount`). Their synopsis / genres, without key
+  (`services/comicsInfo.ts`, after scans and daily, `books_checked_at` / `gcd_checked_at`, a month before asking again): Google Books
+  by the albums' ISBNs (`googleBooks.ts`, French synopsis), then the Grand Comics Database (`gcd.ts`, API v2, 30 requests an hour
+  anonymous — one every 125 s —, `GCD_API_TOKEN` optional): the French album by its barcode (= ISBN-13; the GCD keeps the ISBN as
+  printed, hyphens anyhow), then its ISBN hyphenated / ISBN-10 (`isbnLookups`), else the original series' first issue (`vo`); never
+  in tests (`enrichComicsSoon`), `COMICS_INFO=off`.
+  In Scans a cover always fills the book's front (`Artwork cover`). Background enrichment (`services/imdb.ts`,
   `services/artwork.ts`, after scans and daily): IMDb ids + ratings from the official dataset, Apple
   TV-style artwork (textless key art, title logo) from TMDB `/images`. Remote artwork is never sent to
   the browser directly: `services/images.ts` + `routes/images.ts` proxy and cache it
@@ -85,7 +94,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   mode (argument arrays, validated values, minimal env, own process group: a job ends when its script does, what it leaves
   — ffmpeg holding its output — is killed; ffmpeg reads with `-rw_timeout`, `nexus_cli.FFMPEG_RW_TIMEOUT_S`); `services/downloads.ts` keeps the queue,
   `follows.ts` auto-downloads new episodes (every title every 6 h; anime-sama's home « derniers ajouts » read every 10 min by
-  `anisama.py --latest`, a followed title showing with a new card is checked at once — `checkLatest`), `downloadNotifications.ts` + `push.ts` send web push.
+  `anisama.py --latest`, a followed title showing with a new card is checked at once — `checkLatest`; comicstracker.py's `--latest` too:
+  a followed scantrad series with a new issue online), `downloadNotifications.ts` + `push.ts` send web push.
+  Comics: `comicstracker.py` (comics-tracker.net, source `comics`, ids `comics:manga:<series>~t|~n|~s` or `comics:manga:<edition>`,
+  `.cbz` per album / issue, `.nexus.json` « comics » next to them); Scans' sites are anime-sama + comics-tracker, a comic's first.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.
   Torrents (aria2): `oxtorrent.py` (OxTorrent) is also the engine of `torrent911.py` (Torrent911, same torrent pages: `use_site`
   gives the site's ids `torrent911:<kind>:<n>-<name>`, address, kept address `data/torrent911.json`; its result cards have no size /

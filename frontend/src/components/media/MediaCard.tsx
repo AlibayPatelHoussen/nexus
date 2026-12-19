@@ -112,7 +112,8 @@ export default function MediaCard({ item, progress, duration, subtitle, shape = 
           type={item.type}
           title={item.title}
           subtitle={item.year}
-          cover={wide}
+          // A book's cover fills its whole front, whatever the image's own size (cut, never bars)
+          cover={wide || book}
           className={book
             // Apple Books: a printed cover, small corners, resting on the shelf with a soft shadow
             ? 'w-full rounded-[6px] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.35)] transition-shadow duration-300 group-hover:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.5)]'

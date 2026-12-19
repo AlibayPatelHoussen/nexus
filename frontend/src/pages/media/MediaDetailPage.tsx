@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Check, ChevronsUpDown, Download, Play, Plus, RotateCw, Star, Trash2, Tv } from 'lucide-react'
 import MediaRow from '@/components/media/MediaRow'
 import DetailHero from '@/components/media/DetailHero'
-import { mangaPills } from '@/components/media/mangaKind'
+import { chaptersCount, mangaPills } from '@/components/media/mangaKind'
 import Artwork from '@/components/media/Artwork'
 import Skeleton from '@/components/ui/Skeleton'
 import ChaptersSection from '@/components/media/ChaptersSection'
@@ -277,7 +277,7 @@ export default function MediaDetailPage() {
     isShow && seasonsCount ? `${seasonsCount} saison${seasonsCount > 1 ? 's' : ''}` : null,
     isShow && episodes.length ? `${episodes.length} épisode${episodes.length > 1 ? 's' : ''}` : null,
     !isShow && media.duration ? formatDuration(media.duration) : null,
-    isReading && chapters.length ? `${chapters.length} chapitre${chapters.length > 1 ? 's' : ''}` : null,
+    isReading && chapters.length ? chaptersCount(chapters) : null,
   ].filter(Boolean) as string[]
   const r = rating(media.rating)
 
@@ -355,13 +355,14 @@ export default function MediaDetailPage() {
         />
       )}
     >
-      {/* ── Manga / webtoon (Apple Books until step 5): the cover whole, details beside it ── */}
+      {/* ── Manga / webtoon (Apple Books until step 5): the cover filling the book, details beside it ── */}
       {isReading && (
       <section className={cn('flex gap-6 lg:gap-8 mb-8', phone ? 'flex-col items-center text-center' : 'items-start')}>
         <Artwork
           src={media.posterPath || media.backdropPath}
           alt={media.title}
           ratio={media.posterPath || !media.backdropPath ? '2 / 3' : '16 / 9'}
+          cover={!!media.posterPath}
           type={media.type}
           title={media.title}
           subtitle={media.year}
@@ -457,7 +458,7 @@ export default function MediaDetailPage() {
           {media.language && <ListRow title="Langue" detail={media.language.toUpperCase()} />}
           {!currentVersion && media.fileSize && media.fileSize > 0 ? <ListRow title="Taille" detail={formatBytes(media.fileSize)} /> : null}
           {/* The automatic MangaDex match can be wrong: the right work, chosen by hand */}
-          {isReading && isAdmin && (
+          {isReading && isAdmin && media.origin !== 'comics' && (
             <ListRow title="Pas le bon titre ?" subtitle="Choisir la bonne œuvre (titre, couverture, résumé)" onClick={() => setMatchOpen(true)} />
           )}
         </Group>
@@ -484,7 +485,7 @@ export default function MediaDetailPage() {
       {similar.length > 0 && <MediaRow title="Titres similaires" items={similar} />}
       {dlKind && <LibraryDownloadSheet media={media} open={dlOpen} onClose={() => setDlOpen(false)} />}
       {versionMenu.element}
-      {isReading && isAdmin && <MangaMatchSheet open={matchOpen} onClose={() => setMatchOpen(false)} mediaId={media.id} />}
+      {isReading && isAdmin && media.origin !== 'comics' && <MangaMatchSheet open={matchOpen} onClose={() => setMatchOpen(false)} mediaId={media.id} />}
     </Page>
   )
 }

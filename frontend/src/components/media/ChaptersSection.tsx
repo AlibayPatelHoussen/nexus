@@ -20,6 +20,7 @@ import {
 import type { OfflineCount } from '@/services/offlineIndex'
 import { cn, formatBytes } from '@/utils'
 import { chapterVersions, versionName } from './chapterVersions'
+import { chapterNoun } from './mangaKind'
 import type { ReadingState } from './readingState'
 
 interface Props {
@@ -37,7 +38,6 @@ interface Props {
 }
 
 const formatNumber = (n: number) => (Number.isInteger(n) ? String(n) : n.toLocaleString('fr-FR', { maximumFractionDigits: 1 }))
-const chaptersWord = (n: number) => `${n} chapitre${n > 1 ? 's' : ''}`
 
 function kindOf(path: string): 'PDF' | 'CBZ' | null {
   const ext = path.split('.').pop()?.toLowerCase()
@@ -50,6 +50,9 @@ function kindOf(path: string): 'PDF' | 'CBZ' | null {
  *  started shows its page. Several versions (VF / VOSTFR, colour / black & white): one at a time.
  *  « Sélectionner » (or a long press / right click on a chapter) marks chapters read or unread at once. */
 export default function ChaptersSection({ media, chapters, reading, onRead, onMark, onScan, scanning }: Props) {
+  // A comic's albums are « tomes » / « numéros »
+  const word = chapterNoun(chapters.map((c) => c.title))
+  const chaptersWord = (n: number) => `${n} ${word}${n > 1 ? 's' : ''}`
   const [desc, setDesc] = useState(false)
   const phone = useShell().device === 'phone'
   const versions = useMemo(() => chapterVersions(chapters), [chapters])
@@ -144,9 +147,9 @@ export default function ChaptersSection({ media, chapters, reading, onRead, onMa
     <div className={cn('mb-10', phone && selecting && 'pb-16')}>
       <div className="flex flex-wrap items-end justify-between gap-3 mb-3">
         <div>
-          <h2 className="text-title text-label">Chapitres</h2>
+          <h2 className="text-title text-label">{word === 'tome' ? 'Tomes' : word === 'numéro' ? 'Numéros' : 'Chapitres'}</h2>
           <p className="text-subhead text-label2 mt-0.5 tabular">
-            {selecting ? (selected.size ? `${chaptersWord(selected.size)} sélectionné${selected.size > 1 ? 's' : ''}` : 'Touche les chapitres à marquer')
+            {selecting ? (selected.size ? `${chaptersWord(selected.size)} sélectionné${selected.size > 1 ? 's' : ''}` : `Touche les ${word}s à marquer`)
               : `${chaptersWord(shown.length)}${readHere ? ` · ${readHere === shown.length ? 'tous lus' : `${readHere} lu${readHere > 1 ? 's' : ''}`}` : ''}`}
           </p>
         </div>

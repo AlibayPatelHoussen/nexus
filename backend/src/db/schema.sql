@@ -76,8 +76,10 @@ CREATE TABLE IF NOT EXISTS media_items (
   meta_checked_at TIMESTAMPTZ,     -- anime: last AniList / TMDB match by the scanner (NULL: to look up again)
   mangadex_id     VARCHAR(100),
   match_manual    BOOLEAN NOT NULL DEFAULT FALSE,   -- manga: the work chosen by an admin (« Pas le bon titre ? »), never looked up again
-  origin          VARCHAR(10),     -- manga: 'manga' | 'manhwa' | 'manhua' (NULL: not looked up yet)
+  origin          VARCHAR(10),     -- manga: 'manga' | 'manhwa' | 'manhua' | 'comics' (NULL: not looked up yet)
   webtoon         BOOLEAN NOT NULL DEFAULT FALSE,   -- manga read as a long vertical strip
+  books_checked_at TIMESTAMPTZ,    -- comics: last Google Books lookup by ISBN (synopsis; NULL: to look up)
+  gcd_checked_at  TIMESTAMPTZ,     -- comics: last Grand Comics Database lookup (genres; NULL: to look up)
   mal_id          INTEGER,
   imdb_id         VARCHAR(16),     -- from TMDB external_ids
 
@@ -265,7 +267,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS downloads (
   id             UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   kind           VARCHAR(10) NOT NULL CHECK (kind IN ('anime', 'manga', 'film', 'serie', 'youtube')),
-  source_script  VARCHAR(10) NOT NULL CHECK (source_script IN ('anisama', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube')),
+  source_script  VARCHAR(10) NOT NULL CHECK (source_script IN ('anisama', 'comics', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube')),
   source_id      TEXT NOT NULL,
   title          TEXT NOT NULL,
   poster_url     TEXT,
@@ -305,7 +307,7 @@ CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
 CREATE TABLE IF NOT EXISTS follows (
   id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   source_id        TEXT NOT NULL UNIQUE,
-  source_script    VARCHAR(10) NOT NULL CHECK (source_script IN ('anisama', 'movix')),
+  source_script    VARCHAR(10) NOT NULL CHECK (source_script IN ('anisama', 'comics', 'movix')),
   kind             VARCHAR(10) NOT NULL CHECK (kind IN ('anime', 'manga', 'serie')),
   title            TEXT NOT NULL,
   poster_url       TEXT,

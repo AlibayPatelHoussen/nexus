@@ -17,6 +17,7 @@ import Skeleton from '@/components/ui/Skeleton'
 import { useConfirm } from '@/components/ui/useConfirm'
 import Artwork from '@/components/media/Artwork'
 import KindBadge from '@/components/downloads/KindBadge'
+import { chapterNoun } from '@/components/media/mangaKind'
 import { cn } from '@/utils'
 import { formatDuration } from './SearchView'
 import TorrentSheet from './TorrentSheet'
@@ -181,7 +182,9 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
     if (!details) return []
     if (r?.kind === 'manga') {
       const l = (details.langs ?? []).find((x) => typeof x !== 'string' && x.lang === lang) as { chapters?: DetailChapter[] } | undefined
-      return (l?.chapters ?? []).map((c) => ({ n: c.n, label: `Chapitre ${c.n} · ${c.pages} pages`, done: c.downloaded }))
+      return (l?.chapters ?? []).map((c) => ({
+        n: c.n, label: [c.label ?? `Chapitre ${c.n}`, c.pages ? `${c.pages} pages` : null].filter(Boolean).join(' · '), done: c.downloaded,
+      }))
     }
     const s = (details.seasons ?? []).find((x) => String(x.id) === season && (r?.kind !== 'anime' || x.lang === lang))
     const number = seasonNumberOf(season)
@@ -236,9 +239,9 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
 
   const multi = r.kind === 'anime' || r.kind === 'serie' || r.kind === 'manga'
   const count = selected.size
-  const action = multi
-    ? `Télécharger${count ? ` ${count} ${r.kind === 'manga' ? `chapitre${count > 1 ? 's' : ''}` : `épisode${count > 1 ? 's' : ''}`}` : ''}`
-    : 'Télécharger'
+  // A comic's albums are « tomes » / « numéros »
+  const noun = r.kind === 'manga' ? (r.source === 'comics' ? chapterNoun(items.map((i) => i.label)) : 'chapitre') : 'épisode'
+  const action = multi ? `Télécharger${count ? ` ${count} ${noun}${count > 1 ? 's' : ''}` : ''}` : 'Télécharger'
   const canQueue = !busy && (!needsDetails || !!details) && (!multi || count > 0)
   const video = r.kind === 'youtube'
 
@@ -255,12 +258,12 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
       <div className="flex flex-col gap-5">
         <div className="flex gap-4">
           <Artwork src={video ? r.thumbnail_url ?? r.poster_url : details?.poster_url ?? r.poster_url} alt="" ratio={video ? '16 / 9' : '2 / 3'}
-            type={r.kind} title={r.title} cover={video} loading="eager"
+            type={r.kind} title={r.title} cover={video || r.kind === 'manga'} loading="eager"
             className={cn('shrink-0 rounded-[8px]', video ? 'w-[200px] max-sm:w-[140px]' : 'w-[96px] max-sm:w-[76px]')} />
           <div className="min-w-0 flex flex-col gap-1.5">
             {phone && <h2 className="text-headline text-label">{r.title}</h2>}
             <div className="flex flex-wrap items-center gap-2 text-subhead text-label2">
-              <KindBadge kind={r.kind} />
+              <KindBadge kind={r.kind} source={r.source} />
               {r.year && <span className="tabular">{r.year}</span>}
               {video && r.channel && <span>{r.channel}</span>}
               {video && r.duration ? <span className="tabular">{formatDuration(r.duration)}</span> : null}
@@ -304,13 +307,13 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
               {langsForSeason.length === 1 && <span className="text-subhead text-label2">{langName(langsForSeason[0])}</span>}
             </div>
             {multi && (items.length
-              ? <ItemPicker items={items} selected={selected} onChange={setSelected} noun={r.kind === 'manga' ? 'chapitre' : 'épisode'} />
+              ? <ItemPicker items={items} selected={selected} onChange={setSelected} noun={noun} />
               : <p className="text-subhead text-label2">Rien de disponible pour ce choix.</p>)}
             {filmDone && <p className="flex items-center gap-1.5 text-subhead text-ok-text"><Check size={14} strokeWidth={2.5} />Déjà téléchargé en {lang}</p>}
             {followable && (
               <div className="flex items-start justify-between gap-4 rounded-[10px] bg-fill2 px-3 py-2.5">
                 <div className="min-w-0">
-                  <p className="text-body text-label">Télécharger automatiquement les {r.kind === 'manga' ? 'nouveaux chapitres' : 'nouveaux épisodes'}</p>
+                  <p className="text-body text-label">Télécharger automatiquement les nouveaux {noun}s</p>
                   <p className="text-caption text-label2 mt-0.5">
                     {follow?.enabled
                       ? `${[follow.options.season ? seasonIds.find(([id]) => id === String(follow.options.season))?.[1] ?? follow.options.season : null, follow.options.lang && langName(follow.options.lang)].filter(Boolean).join(' · ')} · ${followCadence(r.id)}${follow.last_error ? ` · dernier essai : ${follow.last_error}` : ''}`

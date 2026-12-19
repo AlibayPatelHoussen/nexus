@@ -1,7 +1,7 @@
 import { api } from './api'
 
 export type DownloadKind = 'anime' | 'manga' | 'film' | 'serie' | 'youtube'
-export type DownloadSource = 'anisama' | 'movix' | 'films' | 'oxtorrent' | 'torrent911' | 'youtube'
+export type DownloadSource = 'anisama' | 'comics' | 'movix' | 'films' | 'oxtorrent' | 'torrent911' | 'youtube'
 
 /** Torrent sites: one card per film / series with its versions inside (TorrentSheet) */
 export const isTorrent = (source: string | undefined): boolean => source === 'oxtorrent' || source === 'torrent911'
@@ -48,7 +48,8 @@ export function langLabel(code: string | null | undefined): string {
 }
 
 export interface DetailEpisode { n: number; label: string; downloaded: boolean | string[]; available?: boolean; air_date?: string | null; langs?: string[] | null }
-export interface DetailChapter { n: number; pages: number; downloaded: boolean }
+/** label: comics-tracker names its albums (« Tome 1 · La Forêt sans retour », « Numéro 22 »); pages may be unknown */
+export interface DetailChapter { n: number; pages: number | null; downloaded: boolean; label?: string }
 
 export interface Details {
   id:           string
@@ -119,6 +120,7 @@ export function originalImage(url: string | null | undefined): string | null {
 /** Where a result comes from: the site and the script that downloads it */
 export const SOURCE_INFO: Record<DownloadSource, { site: string; script: string }> = {
   anisama: { site: 'anime-sama', script: 'anisama.py' },
+  comics:  { site: 'comics-tracker', script: 'comicstracker.py' },
   movix:   { site: 'movix', script: 'movix.py' },
   films:   { site: 'tiprov', script: 'films.py' },
   oxtorrent: { site: 'OxTorrent', script: 'oxtorrent.py' },
@@ -132,10 +134,11 @@ export interface Follow {
   last_checked_at: string | null; last_error: string | null
 }
 
-/** How fast a followed title's new episodes / chapters are found: anime-sama's latest additions are read
- *  every 10 minutes, the other sites are asked every 6 hours (server: services/follows.ts) */
+/** How fast a followed title's new episodes / chapters are found: anime-sama's latest additions and
+ *  comics-tracker's scantrad issues are read every 10 minutes, the other sites are asked every 6 hours
+ *  (server: services/follows.ts) */
 export const followCadence = (sourceId: string | undefined) =>
-  sourceId?.startsWith('anisama:') ? 'dès leur sortie (vérifié toutes les 10 min)' : 'vérifié toutes les 6 h'
+  sourceId?.startsWith('anisama:') || /^comics:manga:.+~s$/.test(sourceId ?? '') ? 'dès leur sortie (vérifié toutes les 10 min)' : 'vérifié toutes les 6 h'
 
 export interface CatalogueInfo { count: number; updatedAt: string | null; refreshing: boolean; last: { at: string; added: number; error: string | null } | null }
 

@@ -108,7 +108,7 @@ describe('downloads', () => {
          { type: 'result', id: 'anisama:manga:one-piece', source, kind: 'manga', title: 'One Piece', langs: ['VF'] }]
       : source === 'movix' ? [{ type: 'error', message: 'site injoignable' }] : [] }))
     const out = await runTool('nexus_chercher_telechargement', { recherche: 'One Piece', type: 'anime' }, 'owner')
-    expect(mCollect).toHaveBeenCalledTimes(6)      // anime-sama, movix, tiprov, OxTorrent, Torrent911, YouTube
+    expect(mCollect).toHaveBeenCalledTimes(7)      // anime-sama, comics-tracker, movix, tiprov, OxTorrent, Torrent911, YouTube
     expect(out).toContain('One Piece · anime · langues VOSTFR/VF · 1 saison(s) · id anisama:anime:one-piece')
     expect(out).not.toContain('anisama:manga')
   })
