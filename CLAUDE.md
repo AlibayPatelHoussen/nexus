@@ -201,7 +201,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   (`depot/`, never sent straight: one stuck upload made restic drop the whole night) then sent to Drive by rclone, data → index
   → snapshots → deletions, 4 h a night at most, going on the next night; rebuilt on a new machine by `scripts/restaurer-serveur.sh`).
 - **Deploy**: GitHub webhook `routes/deploy.ts` only writes a request file; `scripts/auto-deploy.sh`
-  (systemd path unit) runs `scripts/deploy.sh` outside the app (build, `scripts/migrate-db.sh`, restart).
+  (systemd path unit) runs `scripts/deploy.sh` outside the app (build, `scripts/migrate-db.sh`, restart; it also keeps
+  `/etc/logrotate.d/nexus` from `scripts/logrotate.conf`: pm2's logs in `logs/` daily, 7 kept, compressed, copytruncate).
   Node.js: 26 LTS on the server and in the CI (`scripts/node-upgrade.sh [major]`: runs as its own systemd unit `nexus-node-upgrade` —
   Nexus, hence its Terminal, restarts during it —, NodeSource, `pm2 update`, deploy.sh under the auto-deploy lock);
   @types/node follows the server's major (Dependabot ignores ≥ 27); undici ≥ 7 needs `proxyTunnel: true` for the IPTV VPN.

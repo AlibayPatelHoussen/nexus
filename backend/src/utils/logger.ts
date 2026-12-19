@@ -19,8 +19,11 @@ export const logger = winston.createLogger({
     logFormat,
   ),
   transports: [
+    // Colours in a terminal only: pm2's log files (backend-out.log) stay plain text
     new winston.transports.Console({
-      format: combine(colorize(), timestamp({ format: 'HH:mm:ss' }), logFormat),
+      format: process.stdout.isTTY
+        ? combine(colorize(), timestamp({ format: 'HH:mm:ss' }), logFormat)
+        : combine(timestamp({ format: 'HH:mm:ss' }), logFormat),
     }),
     new winston.transports.File({
       filename: process.env.LOG_FILE || 'logs/nexus.log',

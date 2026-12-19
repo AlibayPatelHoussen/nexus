@@ -138,6 +138,22 @@ if [ -x /usr/local/sbin/nexus-backup ] && ! cmp -s scripts/backup.sh /usr/local/
   sudo -n install -m 755 scripts/backup.sh /usr/local/sbin/nexus-backup && echo "💾 Backup script updated"
 fi
 
+# ── Logs: a file a day, 7 kept, compressed (logrotate; scripts/logrotate.conf) ──
+if [ -d /etc/logrotate.d ]; then
+  ROTATE_CONF="$(sed -e "s|@LOG_DIR@|$LOG_DIR|g" -e "s|@PM2_HOME@|${PM2_HOME:-$HOME/.pm2}|g" \
+                     -e "s|@USER@|$(id -un)|g" -e "s|@GROUP@|$(id -gn)|g" scripts/logrotate.conf)"
+  if [ "$(cat /etc/logrotate.d/nexus 2>/dev/null)" != "$ROTATE_CONF" ]; then
+    if sudo -n true 2>/dev/null \
+       && printf '%s\n' "$ROTATE_CONF" | sudo -n tee /etc/logrotate.d/nexus >/dev/null \
+       && sudo -n chmod 644 /etc/logrotate.d/nexus; then
+      echo "🗞️  Log rotation set (7 days, compressed): /etc/logrotate.d/nexus"
+    else
+      printf '%s\n' "$ROTATE_CONF" > "$LOG_DIR/nexus.logrotate"
+      echo "⚠️  The logs in $LOG_DIR are not rotated yet. Once:  sudo install -m 644 $LOG_DIR/nexus.logrotate /etc/logrotate.d/nexus"
+    fi
+  fi
+fi
+
 # ── Apply schema / pending migrations (as postgres superuser) ──
 echo "🗄️  Running DB migrations..."
 bash scripts/migrate-db.sh nexus
