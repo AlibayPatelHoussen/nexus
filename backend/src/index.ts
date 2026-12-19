@@ -34,6 +34,7 @@ import { startKeyframeIndexer } from './services/keyframeIndexer'
 import { startLibraryWatch } from './services/libraryWatch'
 import { startJarvisNotifier } from './services/jarvis'
 import terminalRoutes from './routes/terminal'
+import clientErrorsRoutes from './routes/clientErrors'
 import imagesRoutes   from './routes/images'
 import castRoutes     from './routes/cast'
 import iptvRoutes     from './routes/iptv'
@@ -139,6 +140,7 @@ app.use('/api/users', usersRoutes)
 app.use('/api/transfers', transfersRoutes)
 app.use('/api/library/rename', renameRoutes)
 app.use('/api/terminal', terminalRoutes)
+app.use('/api/client-errors', clientErrorsRoutes)
 app.get('/api/health', (_req, res) => {
   void iptvPublicUrl().catch(() => null).then((iptvUrl) => res.json({
     status:    'ok',
