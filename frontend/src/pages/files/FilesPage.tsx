@@ -27,8 +27,7 @@ import Sheet from '@/components/ui/Sheet'
 import TextField from '@/components/ui/TextField'
 import SearchField from '@/components/ui/SearchField'
 import EmptyState from '@/components/ui/EmptyState'
-import Spinner from '@/components/ui/Spinner'
-import { SkeletonRows } from '@/components/ui/Skeleton'
+import Skeleton, { SkeletonRows } from '@/components/ui/Skeleton'
 
 const EDITABLE_EXTS = ['.txt', '.md', '.json', '.yaml', '.yml', '.conf',
   '.service', '.env', '.sh', '.py', '.ts', '.tsx', '.js', '.jsx',
@@ -519,7 +518,7 @@ function Editor({ entry, onClose }: { entry: FileEntry; onClose: () => void }) {
       footer={<><span className="mr-auto text-caption text-label2 font-mono truncate max-md:hidden">{entry.path}</span><Button onClick={close} className="max-md:hidden">Annuler</Button><Button variant="primary" loading={saving} disabled={loading} onClick={save} className="max-md:hidden">Enregistrer</Button></>}
       className="md:h-[78vh] max-md:h-[92dvh]"
     >
-      {loading ? <div className="grid place-items-center h-full min-h-[200px]"><Spinner /></div> : (
+      {loading ? <SkeletonLines /> : (
         <textarea
           className="w-full h-full min-h-[50vh] p-3 rounded-[8px] resize-none outline-hidden font-mono text-[13px] leading-relaxed text-label bg-surface2"
           style={{ boxShadow: 'inset 0 0 0 .5px var(--separator)' }}
@@ -531,5 +530,14 @@ function Editor({ entry, onClose }: { entry: FileEntry; onClose: () => void }) {
         />
       )}
     </Sheet>
+  )
+}
+
+/** The file's text while it loads: lines of different lengths, like code. */
+function SkeletonLines() {
+  return (
+    <div className="flex flex-col gap-2.5 p-3 rounded-[8px] bg-surface2 min-h-[50vh]" aria-busy="true" aria-label="Chargement du fichier">
+      {Array.from({ length: 14 }, (_, i) => <Skeleton key={i} className="h-3" style={{ width: `${25 + ((i * 37) % 65)}%` }} />)}
+    </div>
   )
 }

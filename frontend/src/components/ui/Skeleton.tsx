@@ -25,3 +25,14 @@ export function SkeletonRows({ rows = 3 }: { rows?: number }) {
     </div>
   )
 }
+
+/** A page whose code is still loading: its large title and a few groups of rows. */
+export function SkeletonPage() {
+  return (
+    <div className="gutter safe-x pt-6 flex flex-col gap-6" aria-busy="true" aria-label="Chargement">
+      <Skeleton className="h-8 w-48 max-w-[60%] rounded-[8px]" />
+      <SkeletonRows rows={4} />
+      <SkeletonRows rows={3} />
+    </div>
+  )
+}

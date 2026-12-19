@@ -6,7 +6,7 @@ import { homePath, useAccess } from '@/components/shell/access'
 import LoginPage     from '@/pages/login/LoginPage'
 import DashboardPage from '@/pages/dashboard/DashboardPage'
 import NotFoundPage  from '@/pages/NotFoundPage'
-import Spinner       from '@/components/ui/Spinner'
+import { SkeletonPage } from '@/components/ui/Skeleton'
 import ErrorBoundary from '@/components/ErrorBoundary'
 
 const FilesPage = lazy(() => import('@/pages/files/FilesPage'))
@@ -45,9 +45,8 @@ const PAGE_CHUNKS: (() => Promise<unknown>)[] = [
   () => import('@/pages/iptv/IptvPage'),
 ]
 
-function PageLoader() {
-  return <div className="flex items-center justify-center h-full min-h-[300px]"><Spinner /></div>
-}
+// A page whose code is still loading (rare: they load in the background once the app is idle)
+const PageLoader = SkeletonPage
 
 function Guard({ children }: { children: React.ReactNode }) {
   const isAuth = useAuthStore((s) => s.isAuth)
