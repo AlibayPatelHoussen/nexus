@@ -34,7 +34,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   server: {
@@ -53,5 +53,21 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    // hls.js (~580 kB) and pdf.js (~500 kB) are files of their own, loaded only by the player and the reader
+    chunkSizeWarningLimit: 600,
+    rolldownOptions: {
+      output: {
+        // The libraries every page needs, in files of their own: they stay in the browser's cache from one
+        // version of Nexus to the next (only the app's own code changes), and load side by side. Only those
+        // the shell itself uses: a library of one page (hls.js, pdf.js, xterm, lucide's icons…) stays with it.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom|cookie|set-cookie-parser)[\\/]/ },
+            { name: 'motion', test: /node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/ },
+            { name: 'libs', test: /node_modules[\\/](@tanstack|axios|socket\.io-client|socket\.io-parser|engine\.io-client|engine\.io-parser|@socket\.io|tailwind-merge|clsx|zustand|react-hot-toast|goober)[\\/]/ },
+          ],
+        },
+      },
+    },
   },
 })

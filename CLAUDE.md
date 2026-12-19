@@ -204,7 +204,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   Nexus, hence its Terminal, restarts during it —, NodeSource, `pm2 update`, deploy.sh under the auto-deploy lock);
   @types/node follows the server's major (Dependabot ignores ≥ 27); undici ≥ 7 needs `proxyTunnel: true` for the IPTV VPN.
   Settings › Version compares interface and server commits.
-- **Frontend** (`frontend/src`): React Router pages in `pages/`, React Query for server state,
+- **Frontend** (`frontend/src`): React Router pages in `pages/` (lazy, except Aperçu / login; `vite.config.ts` puts the libraries
+  the shell needs in `react` / `motion` / `libs` chunks, kept in the cache across deploys — a library of one page stays out of them), React Query for server state,
   Zustand (`stores/authStore.ts`: session, appearance), API calls in `services/`. Shell:
   `components/shell/` (`AppShell` picks the desktop sidebar or the iPhone tab bar via `useShell().device`;
   iPhone: `TabKeepAlive` keeps each tab's page alive, each in its own framer `LayoutGroup` — a `layoutId` is per tab;

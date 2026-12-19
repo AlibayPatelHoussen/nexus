@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Nexus opens faster after an update
+- The libraries every page needs (React, the animations, the network) are in files of their own, kept by the browser from one version of Nexus to the next: after an update, only Nexus's own code is downloaded again (120 kB instead of 711 kB), and the files load side by side
+
 ### Added — Libraries kept up to date by themselves
 - Files copied, moved or deleted by hand in a media folder (Fichiers, SFTP, another disk…) show in Films / Séries / Animes / Scans / YouTube by themselves, without « Analyser » nor opening the page: Nexus watches the folders and scans the library a minute after the last change (a copy still going on is waited for)
 - A library folder found empty all at once (a disk not mounted) is left alone: its titles are not forgotten
