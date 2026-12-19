@@ -119,7 +119,7 @@ function Popover({ x, y, items, title, above, alignEnd, onClose }: Omit<ContextM
       )}
       style={{ ...pos, animation: 'nx-menu-in 260ms var(--ease-spring) both', transformOrigin: origin }}
     >
-      {phone && title && <div className="px-4 pt-1.5 pb-2 text-footnote text-label2 truncate">{title}</div>}
+      {phone && title && <div className="px-4 pt-1.5 pb-2 text-caption text-label2 truncate">{title}</div>}
       {items.map((it, i) =>
         'separator' in it ? (
           <div key={`s${i}`} role="separator" className={cn('h-px', phone ? 'my-1.5 mx-4' : 'my-[5px] mx-2')} style={{ background: 'var(--separator)' }} />

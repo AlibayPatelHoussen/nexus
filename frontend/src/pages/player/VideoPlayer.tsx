@@ -500,7 +500,6 @@ export default function VideoPlayer({
   useEffect(() => {
     const v = videoRef.current
     if (v) showSub(v, subId)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subs, subId, subOffset])
 
   // Chosen elsewhere: the subtitles menu of the iPhone's full-screen player. A track the browser turns on
@@ -519,7 +518,6 @@ export default function VideoPlayer({
     }
     v.textTracks.addEventListener('change', onChange)
     return () => v.textTracks.removeEventListener('change', onChange)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Lines placed by the file stay; the others go above the control bar while it shows (Apple TV app)

@@ -11,7 +11,7 @@ const RELOADED_KEY = 'nexus-reloaded-for-update'
  * Nexus was updated while this page was open: the code of the page asked for is gone from the server.
  * Reloads once (the new version), never twice in a minute (a server really missing a file would loop).
  */
-export function reloadForUpdate(): boolean {
+function reloadForUpdate(): boolean {
   try {
     const last = Number(sessionStorage.getItem(RELOADED_KEY))
     if (last && Date.now() - last < 60_000) return false
