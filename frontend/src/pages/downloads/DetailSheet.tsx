@@ -48,10 +48,10 @@ function ItemPicker({ items, selected, onChange, noun }: { items: Item[]; select
         <span className="flex items-center gap-1.5 text-subhead text-label2 ml-auto">
           De
           <input inputMode="decimal" value={from} onChange={(e) => setFrom(e.target.value.replace(/[^\d.]/g, ''))} placeholder={String(all[0] ?? '')}
-            aria-label={`Premier ${noun}`} className="w-16 h-7 px-2 rounded-[6px] bg-fill text-label text-center tabular outline-hidden" />
+            aria-label={`Premier ${noun}`} className="w-16 h-7 px-2 rounded-small bg-fill text-label text-center tabular outline-hidden" />
           à
           <input inputMode="decimal" value={to} onChange={(e) => setTo(e.target.value.replace(/[^\d.]/g, ''))} placeholder={String(all[all.length - 1] ?? '')}
-            aria-label={`Dernier ${noun}`} className="w-16 h-7 px-2 rounded-[6px] bg-fill text-label text-center tabular outline-hidden" />
+            aria-label={`Dernier ${noun}`} className="w-16 h-7 px-2 rounded-small bg-fill text-label text-center tabular outline-hidden" />
           <Button size="small" onClick={applyRange}>Choisir</Button>
         </span>
       </div>
@@ -62,7 +62,7 @@ function ItemPicker({ items, selected, onChange, noun }: { items: Item[]; select
           return (
             <button key={it.n} type="button" onClick={() => toggle(it.n)} aria-pressed={on} disabled={soon}
               title={`${it.label ?? `${noun} ${it.n}`}${it.done ? ' — déjà téléchargé' : ''}${it.off ? ` — ${it.off}` : ''}`}
-              className={cn('relative h-9 rounded-[8px] text-subhead tabular font-medium',
+              className={cn('relative h-9 rounded-control text-subhead tabular font-medium',
                 on ? 'bg-accent-fill text-white' : soon ? 'bg-fill text-label3 opacity-50 border border-dashed border-separator cursor-not-allowed' : it.done ? 'bg-fill text-label3' : 'bg-fill text-label')}>
               {it.n}
               {it.done && <Check size={10} strokeWidth={3} className={cn('absolute top-1 right-1', on ? 'text-white' : 'text-ok-text')} aria-hidden="true" />}
@@ -259,7 +259,7 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
         <div className="flex gap-4">
           <Artwork src={video ? r.thumbnail_url ?? r.poster_url : details?.poster_url ?? r.poster_url} alt="" ratio={video ? '16 / 9' : '2 / 3'}
             type={r.kind} title={r.title} cover={video || r.kind === 'manga'} loading="eager"
-            className={cn('shrink-0 rounded-[8px]', video ? 'w-[200px] max-sm:w-[140px]' : 'w-[96px] max-sm:w-[76px]')} />
+            className={cn('shrink-0 rounded-control', video ? 'w-[200px] max-sm:w-[140px]' : 'w-[96px] max-sm:w-[76px]')} />
           <div className="min-w-0 flex flex-col gap-1.5">
             {phone && <h2 className="text-headline text-label">{r.title}</h2>}
             <div className="flex flex-wrap items-center gap-2 text-subhead text-label2">
@@ -280,7 +280,7 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
         {needsDetails && isLoading && (
           <div className="flex flex-col gap-3" aria-label="Chargement de la liste">
             <Skeleton className="h-7 w-64" />
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(52px,1fr))] gap-1.5">{Array.from({ length: 24 }).map((_, i) => <Skeleton key={i} className="h-9 rounded-[8px]" />)}</div>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(52px,1fr))] gap-1.5">{Array.from({ length: 24 }).map((_, i) => <Skeleton key={i} className="h-9 rounded-control" />)}</div>
           </div>
         )}
         {needsDetails && isError && (

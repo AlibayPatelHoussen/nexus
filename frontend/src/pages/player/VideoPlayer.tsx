@@ -1142,7 +1142,7 @@ export default function VideoPlayer({
       >
       <div
         // Liquid Glass control bar over the video: fades in / out, settles on a spring
-        className={`glass-media rounded-[26px] ${touch ? 'px-3 py-0.5' : 'px-2.5 py-1 sm:px-4 sm:pt-2 sm:pb-2.5'}`}
+        className={`glass-media rounded-menu ${touch ? 'px-3 py-0.5' : 'px-2.5 py-1 sm:px-4 sm:pt-2 sm:pb-2.5'}`}
         style={fade(barsVisible && !locked)}
       >
         <div className={touch ? 'hidden' : 'hidden sm:flex items-center gap-2'}>

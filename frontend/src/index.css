@@ -60,6 +60,10 @@
   --radius-glass: var(--r-glass);
   --radius-sidebar: var(--r-sidebar);
   --radius-pill: var(--r-pill);
+  --radius-menu: var(--r-menu);
+  --radius-menu-item: var(--r-menu-item);
+  --radius-small: var(--r-small);
+  --radius-tiny: var(--r-tiny);
 
   --transition-duration-fast: 150ms;
   --default-transition-duration: 200ms;

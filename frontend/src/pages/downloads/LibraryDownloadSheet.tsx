@@ -69,7 +69,7 @@ export default function LibraryDownloadSheet({ media, open, onClose }: { media: 
         {searching && (
           <div className="flex flex-col gap-5" aria-label={`Recherche sur ${siteName}`} aria-busy="true">
             <div className="flex gap-4">
-              <Skeleton className="shrink-0 w-[96px] max-sm:w-[76px] aspect-[2/3] rounded-[8px]" />
+              <Skeleton className="shrink-0 w-[96px] max-sm:w-[76px] aspect-[2/3] rounded-control" />
               <div className="flex-1 flex flex-col gap-2 pt-1">
                 <Skeleton className="h-5 w-48 max-w-full" />
                 <Skeleton className="h-4 w-24" />
@@ -77,7 +77,7 @@ export default function LibraryDownloadSheet({ media, open, onClose }: { media: 
               </div>
             </div>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(52px,1fr))] gap-1.5">
-              {Array.from({ length: 18 }).map((_, i) => <Skeleton key={i} className="h-9 rounded-[8px]" />)}
+              {Array.from({ length: 18 }).map((_, i) => <Skeleton key={i} className="h-9 rounded-control" />)}
             </div>
           </div>
         )}

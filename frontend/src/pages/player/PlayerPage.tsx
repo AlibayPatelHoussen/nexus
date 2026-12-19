@@ -299,7 +299,7 @@ export default function PlayerPage() {
       {media && (
         <div className="w-full max-w-[1100px] mx-auto gutter safe-x py-6 flex flex-col gap-8" style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}>
           <div className="flex items-start gap-4">
-            <Artwork src={media.posterPath} alt="" type={media.type} className="w-16 shrink-0 rounded-[6px]" />
+            <Artwork src={media.posterPath} alt="" type={media.type} className="w-16 shrink-0 rounded-small" />
             <div className="flex-1 min-w-0">
               <h1 className="text-title text-label wrap-break-word">{media.title}</h1>
               <p className="text-subhead text-label2 mt-0.5 tabular">

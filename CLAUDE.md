@@ -213,7 +213,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `components/shell/` (`AppShell` picks the desktop sidebar or the iPhone tab bar via `useShell().device`;
   iPhone: `TabKeepAlive` keeps each tab's page alive, each in its own framer `LayoutGroup` — a `layoutId` is per tab;
   `Page` is the scaffold every page uses: toolbar / navigation bar, large title, `hero`, `leading`,
-  `barOverride`). Design system: `design/tokens.css` (all colours, radii, glass materials),
+  `barOverride`). Design system: `design/tokens.css` (all colours, radii — `rounded-card | group | control | sheet | glass | sidebar | pill |
+  menu | menu-item | small | tiny` —, glass materials),
   `design/motion.ts` (springs), `index.css` (glass / bar utilities, shelves), `components/ui/*`,
   `components/media/*` (Hero billboard, MediaRow shelves, MediaCard, DetailHero, EpisodesSection).
   `cn()` in `utils` is tailwind-merge extended with the custom type scale, radii and sizes (`min-h-control`…).

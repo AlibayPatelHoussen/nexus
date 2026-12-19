@@ -80,7 +80,7 @@ export function ListRow({
           ? <span className="shrink-0 text-accent flex [&_svg]:w-[18px] [&_svg]:h-[18px]" aria-hidden="true">{icon}</span>
           : (
             <span
-              className="shrink-0 w-[26px] h-[26px] max-md:w-[29px] max-md:h-[29px] rounded-[6px] max-md:rounded-[7px] grid place-items-center text-white [&_svg]:w-[15px] [&_svg]:h-[15px] max-md:[&_svg]:w-[17px] max-md:[&_svg]:h-[17px]"
+              className="shrink-0 w-[26px] h-[26px] max-md:w-[29px] max-md:h-[29px] rounded-small max-md:rounded-[7px] grid place-items-center text-white [&_svg]:w-[15px] [&_svg]:h-[15px] max-md:[&_svg]:w-[17px] max-md:[&_svg]:h-[17px]"
               style={{ background: TONE[iconTone] }}
               aria-hidden="true"
             >

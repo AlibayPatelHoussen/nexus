@@ -116,11 +116,11 @@ export default function MediaCard({ item, progress, duration, subtitle, shape = 
           cover={wide || book}
           className={book
             // Apple Books: a printed cover, small corners, resting on the shelf with a soft shadow
-            ? 'w-full rounded-[6px] shadow-[0_6px_16px_-4px_rgba(0,0,0,0.35)] transition-shadow duration-300 group-hover:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.5)]'
+            ? 'w-full rounded-small shadow-[0_6px_16px_-4px_rgba(0,0,0,0.35)] transition-shadow duration-300 group-hover:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.5)]'
             : 'w-full rounded-card transition-shadow duration-300 group-hover:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.55)] group-focus-visible:shadow-[0_18px_40px_-12px_rgba(0,0,0,0.55)]'}
         >
           {/* Hairline rim (tv.apple.com: 1 px white @16 % + 0.5 px inner shadow); a book's spine light */}
-          <span className={book ? 'absolute inset-0 rounded-[6px] pointer-events-none bg-[linear-gradient(90deg,rgba(255,255,255,0.18),transparent_5%,rgba(0,0,0,0.12)_7%,transparent_10%)]' : 'absolute inset-0 rounded-card pointer-events-none shadow-[inset_0_0_0_1px_var(--poster-rim)]'} aria-hidden="true" />
+          <span className={book ? 'absolute inset-0 rounded-small pointer-events-none bg-[linear-gradient(90deg,rgba(255,255,255,0.18),transparent_5%,rgba(0,0,0,0.12)_7%,transparent_10%)]' : 'absolute inset-0 rounded-card pointer-events-none shadow-[inset_0_0_0_1px_var(--poster-rim)]'} aria-hidden="true" />
           {/* Specular reflection following the pointer */}
           <span
             className="absolute inset-0 rounded-card pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-300"

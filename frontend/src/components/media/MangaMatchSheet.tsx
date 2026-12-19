@@ -84,7 +84,7 @@ export default function MangaMatchSheet({ open, onClose, mediaId }: Props) {
                 <button type="button" disabled={!!saving || c.current} onClick={() => void choose(c)}
                   className="w-full flex items-center gap-3 px-4 py-2.5 text-left pressable hoverable disabled:opacity-100"
                   aria-label={`${c.title}${c.current ? ', titre actuel' : ''}`}>
-                  <Artwork src={c.cover} alt="" type="manga" ratio="2 / 3" className="w-[44px] shrink-0 rounded-[6px]" />
+                  <Artwork src={c.cover} alt="" type="manga" ratio="2 / 3" className="w-[44px] shrink-0 rounded-small" />
                   <span className="flex-1 min-w-0">
                     <span className={cn('block text-label leading-snug line-clamp-2', c.current && 'font-semibold')}>{c.title}</span>
                     <span className="block text-subhead text-label2 mt-0.5 line-clamp-2">{details(c)}</span>

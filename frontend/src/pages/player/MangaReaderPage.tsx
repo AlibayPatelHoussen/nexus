@@ -370,7 +370,7 @@ export default function MangaReaderPage() {
       {/* Top bar: appears on move / tap, fades while reading */}
       <div
         // Apple Books: the reading chrome floats in clear glass and fades away while reading
-        className="fixed z-30 left-2.5 right-2.5 flex items-center gap-2 px-2 min-h-[48px] rounded-[26px] glass-media transition-[opacity,transform] duration-300"
+        className="fixed z-30 left-2.5 right-2.5 flex items-center gap-2 px-2 min-h-[48px] rounded-menu glass-media transition-[opacity,transform] duration-300"
         style={{ top: 'calc(env(safe-area-inset-top, 0px) + 8px)', opacity: showUI ? 1 : 0, transform: showUI ? 'none' : 'translateY(-6px)', pointerEvents: showUI ? 'auto' : 'none' }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -508,7 +508,7 @@ export default function MangaReaderPage() {
       {/* Bottom bar (page modes): position, page count, chapters */}
       {mode !== 'vertical' && pages.length > 0 && (
         <div
-          className="fixed z-30 left-2.5 right-2.5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(640px,calc(100%-32px))] rounded-[26px] glass-media px-4 pt-2.5 pb-3 transition-[opacity,transform] duration-300"
+          className="fixed z-30 left-2.5 right-2.5 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-[min(640px,calc(100%-32px))] rounded-menu glass-media px-4 pt-2.5 pb-3 transition-[opacity,transform] duration-300"
           style={{ bottom: 'max(10px, env(safe-area-inset-bottom))', opacity: showUI ? 1 : 0, transform: showUI ? 'none' : 'translateY(6px)', pointerEvents: showUI ? 'auto' : 'none' }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -535,7 +535,7 @@ export default function MangaReaderPage() {
       {isDesktop && filteredChapters.length > 0 && (
         <aside
           aria-label="Chapitres"
-          className="fixed right-2.5 bottom-2.5 w-60 z-20 overflow-y-auto rounded-[26px] glass-media transition-transform duration-slow ease-sheet"
+          className="fixed right-2.5 bottom-2.5 w-60 z-20 overflow-y-auto rounded-menu glass-media transition-transform duration-slow ease-sheet"
           style={{ top: 66, transform: showUI ? 'none' : 'translateX(calc(100% + 16px))' }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -544,7 +544,7 @@ export default function MangaReaderPage() {
             <div className="flex gap-1 px-3 pb-2">
               {langs.map((l) => (
                 <button key={l} type="button" onClick={() => changeLang(l)} aria-pressed={activeLang === l}
-                  className={`px-2 min-h-[24px] rounded-[6px] text-caption font-medium ${activeLang === l ? 'bg-white/25 text-white' : 'text-white/60 hover:bg-white/10'}`}>{versionName(l, langs)}</button>
+                  className={`px-2 min-h-[24px] rounded-small text-caption font-medium ${activeLang === l ? 'bg-white/25 text-white' : 'text-white/60 hover:bg-white/10'}`}>{versionName(l, langs)}</button>
               ))}
             </div>
           )}
@@ -552,7 +552,7 @@ export default function MangaReaderPage() {
             {filteredChapters.map((chap) => (
               <li key={chap.id}>
                 <button type="button" onClick={() => changeChapter(chap)} aria-current={chap.id === chapterId ? 'true' : undefined}
-                  className={`w-full flex items-center justify-between gap-2 px-2.5 h-8 rounded-[6px] text-body text-left ${chap.id === chapterId ? 'bg-accent text-white' : 'text-white/80 hover:bg-white/10'}`}>
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 h-8 rounded-small text-body text-left ${chap.id === chapterId ? 'bg-accent text-white' : 'text-white/80 hover:bg-white/10'}`}>
                   <span className="truncate">{chapterLabel(chap)}</span>
                   {chap.pageCount ? <span className="text-caption opacity-60 tabular">{chap.pageCount} p.</span> : null}
                 </button>

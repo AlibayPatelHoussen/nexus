@@ -7,7 +7,7 @@ const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
       'font-size': [{ text: ['largetitle', 'title', 'headline', 'body', 'callout', 'subhead', 'caption'] }],
-      rounded: [{ rounded: ['card', 'group', 'control', 'sheet', 'glass', 'sidebar', 'pill'] }],
+      rounded: [{ rounded: ['card', 'group', 'control', 'sheet', 'glass', 'sidebar', 'pill', 'menu', 'menu-item', 'small', 'tiny'] }],
       // …and our sizes, so a className's min-h-[48px] replaces a component's min-h-control
       'min-h': [{ 'min-h': ['row', 'control', 'hit'] }],
       'min-w': [{ 'min-w': ['hit'] }],

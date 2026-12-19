@@ -311,7 +311,7 @@ function OfflineGroup({ offline, onSwitch, phone }: { offline: ReturnType<typeof
         <ListRow title="À garder">
           <PullDownMenu label="Chapitres à garder" value={String(offline.count)} options={COUNTS}
             onChange={(v) => offline.setCount(v === 'all' ? 'all' : (Number(v) as OfflineCount))}
-            className={cn('flex items-center gap-1 -mr-1.5 px-1.5 min-h-[44px] rounded-[8px] text-label2 hoverable', !phone && 'min-h-[28px]')}>
+            className={cn('flex items-center gap-1 -mr-1.5 px-1.5 min-h-[44px] rounded-control text-label2 hoverable', !phone && 'min-h-[28px]')}>
             {countLabel}
             <ChevronsUpDown size={phone ? 16 : 13} strokeWidth={2} aria-hidden="true" />
           </PullDownMenu>

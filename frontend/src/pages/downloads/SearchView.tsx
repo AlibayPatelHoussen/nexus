@@ -255,7 +255,7 @@ function PosterCard({ r, onOpen }: { r: SearchResult; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} className="group flex flex-col self-start text-left min-w-0 press-soft rounded-[10px]" aria-label={`${r.title}, ${r.kind}`}>
       <Artwork src={r.poster_url} alt="" type={r.kind === 'anime' ? 'anime' : r.kind === 'manga' ? 'manga' : r.kind} cover={r.kind === 'manga'}
-        title={r.title} className="w-full rounded-[8px] transition-transform duration ease-out lg:group-hover:scale-[1.03]" />
+        title={r.title} className="w-full rounded-control transition-transform duration ease-out lg:group-hover:scale-[1.03]" />
       <span className="flex items-center gap-1.5 mt-2"><KindBadge kind={r.kind} source={r.source} />{r.year && <span className="text-caption text-label2 tabular">{r.year}</span>}</span>
       <span className="block mt-1 text-subhead font-medium text-label line-clamp-2">{r.title}</span>
       {subtitleOf(r) && <span className="block text-caption text-label2 truncate">{subtitleOf(r)}</span>}
@@ -267,8 +267,8 @@ function VideoCard({ r, onOpen }: { r: SearchResult; onOpen: () => void }) {
   return (
     <button type="button" onClick={onOpen} className="group flex flex-col self-start text-left min-w-0 press-soft rounded-[10px]" aria-label={r.title}>
       <Artwork src={r.thumbnail_url ?? r.poster_url} alt="" ratio="16 / 9" type="youtube" title={r.title} cover
-        className="w-full rounded-[8px] transition-transform duration ease-out lg:group-hover:scale-[1.02]">
-        {r.duration ? <span className="absolute right-1.5 bottom-1.5 px-1.5 py-px rounded-[4px] text-[11px] font-semibold text-white tabular" style={{ background: 'rgba(0,0,0,.75)' }}>{formatDuration(r.duration)}</span> : null}
+        className="w-full rounded-control transition-transform duration ease-out lg:group-hover:scale-[1.02]">
+        {r.duration ? <span className="absolute right-1.5 bottom-1.5 px-1.5 py-px rounded-tiny text-[11px] font-semibold text-white tabular" style={{ background: 'rgba(0,0,0,.75)' }}>{formatDuration(r.duration)}</span> : null}
       </Artwork>
       <span className="block mt-2 text-subhead font-medium text-label line-clamp-2">{r.title}</span>
       <span className="flex items-center gap-1.5 mt-0.5 text-caption text-label2 min-w-0"><KindBadge kind="youtube" /><span className="truncate">{r.channel}</span></span>
@@ -280,7 +280,7 @@ function VideoCard({ r, onOpen }: { r: SearchResult; onOpen: () => void }) {
 function SkeletonRow() {
   return (
     <div className="nx-row nx-row-inset flex items-center gap-3 px-4 py-2.5" aria-hidden="true">
-      <Skeleton className="shrink-0 w-[60px] aspect-2/3 rounded-[6px]" />
+      <Skeleton className="shrink-0 w-[60px] aspect-2/3 rounded-small" />
       <span className="flex-1 flex flex-col gap-2">
         <Skeleton className="h-3.5 w-3/5" />
         <Skeleton className="h-3 w-2/5" />
@@ -292,7 +292,7 @@ function SkeletonRow() {
 function SkeletonPoster() {
   return (
     <div className="flex flex-col gap-2" aria-hidden="true">
-      <Skeleton className="aspect-2/3 rounded-[8px]" />
+      <Skeleton className="aspect-2/3 rounded-control" />
       <Skeleton className="h-3.5 w-4/5" />
       <Skeleton className="h-3 w-1/2" />
     </div>
@@ -305,7 +305,7 @@ function ResultRow({ r, onOpen }: { r: SearchResult; onOpen: () => void }) {
     <button type="button" role="listitem" onClick={onOpen}
       className="nx-row nx-row-inset relative w-full flex items-center gap-3 px-4 py-2.5 text-left pressable">
       <Artwork src={video ? r.thumbnail_url ?? r.poster_url : r.poster_url} alt="" ratio={video ? '16 / 9' : '2 / 3'} type={r.kind} cover={video || r.kind === 'manga'}
-        className={cn('shrink-0 rounded-[6px]', video ? 'w-[128px]' : 'w-[60px]')}>
+        className={cn('shrink-0 rounded-small', video ? 'w-[128px]' : 'w-[60px]')}>
         {video && r.duration ? <span className="absolute right-1 bottom-1 px-1 rounded-[3px] text-[10px] font-semibold text-white tabular" style={{ background: 'rgba(0,0,0,.75)' }}>{formatDuration(r.duration)}</span> : null}
       </Artwork>
       <span className="flex-1 min-w-0">

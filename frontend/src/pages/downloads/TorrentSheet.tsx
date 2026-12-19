@@ -51,13 +51,13 @@ function Filters({ versions, value, onChange, label }: { versions: TorrentVersio
 function VersionRow({ v, selected, best, onSelect, name }: { v: TorrentVersion; selected: boolean; best: boolean; onSelect: () => void; name: string }) {
   const dead = v.seeders === 0
   return (
-    <label className={cn('flex items-center gap-3 px-3 py-2 rounded-[8px] cursor-pointer', selected ? 'bg-accent-soft' : 'hover:bg-fill', dead && 'opacity-50')}
+    <label className={cn('flex items-center gap-3 px-3 py-2 rounded-control cursor-pointer', selected ? 'bg-accent-soft' : 'hover:bg-fill', dead && 'opacity-50')}
       title={v.release}>
       <input type="radio" name={name} checked={selected} onChange={onSelect} className="accent-(--accent-fill)" />
       <span className="flex-1 min-w-0">
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="text-body font-medium text-label tabular">{versionLabel(v)}</span>
-          {best && <span className="px-1.5 py-px rounded-[4px] bg-fill text-ok-text text-caption font-semibold">Recommandé</span>}
+          {best && <span className="px-1.5 py-px rounded-tiny bg-fill text-ok-text text-caption font-semibold">Recommandé</span>}
           {dead && <span className="text-caption text-label2">aucun seeder</span>}
         </span>
         <span className="block text-caption text-label2 truncate">{versionDetails(v)}</span>
@@ -200,7 +200,7 @@ export default function TorrentSheet({ result, onClose, library }: { result: Tor
       <div className="flex flex-col gap-5">
         <div className="flex gap-4">
           <Artwork src={r.poster_url} alt="" ratio="2 / 3" type={r.kind} title={r.title} loading="eager"
-            className="shrink-0 rounded-[8px] w-[96px] max-sm:w-[76px]" />
+            className="shrink-0 rounded-control w-[96px] max-sm:w-[76px]" />
           <div className="min-w-0 flex flex-col gap-1.5">
             {phone && <h2 className="text-headline text-label">{r.title}</h2>}
             <div className="flex flex-wrap items-center gap-2 text-subhead text-label2">
@@ -246,11 +246,11 @@ export default function TorrentSheet({ result, onClose, library }: { result: Tor
                   <div key={p.label} className="rounded-[10px] bg-fill2 p-2 flex flex-col gap-1">
                     <p className="px-1 text-subhead font-medium text-label">{p.label}</p>
                     {sortVersions(p.versions).map((v) => (
-                      <div key={v.id} className={cn('flex items-center gap-3 px-2 py-1.5 rounded-[8px]', v.seeders === 0 && 'opacity-50')} title={v.release}>
+                      <div key={v.id} className={cn('flex items-center gap-3 px-2 py-1.5 rounded-control', v.seeders === 0 && 'opacity-50')} title={v.release}>
                         <span className="flex-1 min-w-0">
                           <span className="flex items-center gap-1.5">
                             <span className="text-body text-label tabular">{versionLabel(v)}</span>
-                            {recommended(p.versions)?.id === v.id && <span className="px-1.5 py-px rounded-[4px] bg-fill text-ok-text text-caption font-semibold">Recommandé</span>}
+                            {recommended(p.versions)?.id === v.id && <span className="px-1.5 py-px rounded-tiny bg-fill text-ok-text text-caption font-semibold">Recommandé</span>}
                           </span>
                           <span className="block text-caption text-label2 truncate">{versionDetails(v)}</span>
                         </span>
@@ -300,7 +300,7 @@ export default function TorrentSheet({ result, onClose, library }: { result: Tor
                             </span>
                           </span>
                           <button type="button" onClick={() => setOpen(isOpen ? null : e.number)} aria-expanded={isOpen}
-                            className="flex items-center gap-1 h-7 px-2 rounded-[6px] text-caption text-accent-text hoverable">
+                            className="flex items-center gap-1 h-7 px-2 rounded-small text-caption text-accent-text hoverable">
                             {e.versions.length} version{e.versions.length > 1 ? 's' : ''}
                             <ChevronDown size={14} className={cn('transition-transform', isOpen && 'rotate-180')} aria-hidden="true" />
                           </button>

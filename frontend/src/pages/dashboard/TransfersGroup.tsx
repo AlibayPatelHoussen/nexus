@@ -160,7 +160,7 @@ function TransferRow({ t, preview, href, onDownload, bind, onMore }: {
       {/* A real link (keyboard, « Copier le lien »…); the tap itself goes through saveFile */}
       <a href={href} download={t.name} onClick={(e) => { e.preventDefault(); onDownload() }} className={cn('flex-1 min-w-0 flex items-center gap-3 py-[7px] max-md:py-[9px] rounded-[10px] outline-hidden focus-visible:ring-2 focus-visible:ring-accent', !href && 'pointer-events-none')}
         aria-label={`Télécharger ${t.name}, ${detail}`}>
-        <span className="w-9 h-9 shrink-0 rounded-[8px] bg-fill overflow-hidden grid place-items-center text-label2" aria-hidden="true">
+        <span className="w-9 h-9 shrink-0 rounded-control bg-fill overflow-hidden grid place-items-center text-label2" aria-hidden="true">
           {preview && !broken
             ? <img src={preview} alt="" loading="lazy" className="w-full h-full object-cover" onError={() => setBroken(true)} />
             : <Icon size={18} strokeWidth={1.5} />}

@@ -20,7 +20,7 @@ export default function PlayerPanel({ open, title, onClose, children }: Props) {
         <motion.div
           role="dialog"
           aria-label={title}
-          className="absolute z-30 top-2 bottom-2 right-2 w-[min(360px,calc(100%-16px))] glass-media glass-media-dense rounded-[26px] flex flex-col overflow-hidden"
+          className="absolute z-30 top-2 bottom-2 right-2 w-[min(360px,calc(100%-16px))] glass-media glass-media-dense rounded-menu flex flex-col overflow-hidden"
           initial={{ opacity: 0, x: 40, scale: 0.98 }}
           animate={{ opacity: 1, x: 0, scale: 1 }}
           exit={{ opacity: 0, x: 40, scale: 0.98 }}
@@ -61,7 +61,7 @@ export function PanelRow({ icon, title, subtitle, selected, disabled, onClick }:
       disabled={disabled}
       onClick={onClick}
       aria-current={selected || undefined}
-      className={`w-full min-h-[48px] flex items-center gap-3 px-3 py-2 rounded-[18px] text-left transition-colors disabled:opacity-45 ${selected ? 'bg-white/20' : 'hover:bg-white/10 active:bg-white/20'}`}
+      className={`w-full min-h-[48px] flex items-center gap-3 px-3 py-2 rounded-menu-item text-left transition-colors disabled:opacity-45 ${selected ? 'bg-white/20' : 'hover:bg-white/10 active:bg-white/20'}`}
     >
       {icon && <span className="w-8 h-8 grid place-items-center shrink-0 text-white/90">{icon}</span>}
       <span className="min-w-0 flex-1">

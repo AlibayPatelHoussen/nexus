@@ -5,6 +5,8 @@ describe('cn', () => {
   it('knows the custom type scale and radii', () => {
     expect(cn('text-body text-label', 'text-[17px]')).toBe('text-label text-[17px]')
     expect(cn('rounded-pill', 'rounded-glass')).toBe('rounded-glass')
+    expect(cn('rounded-small', 'rounded-menu-item')).toBe('rounded-menu-item')
+    expect(cn('rounded-tiny', 'rounded-[10px]')).toBe('rounded-[10px]')
   })
 
   it('lets a className replace a component’s custom sizes', () => {

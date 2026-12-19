@@ -110,6 +110,10 @@
   --r-glass:   34px;      /* large glass (kit: Liquid Glass Large) */
   --r-sidebar: 18px;      /* floating sidebar, concentric with the window */
   --r-pill:    999px;     /* buttons, segmented controls, search fields, tab bar */
+  --r-menu:      26px;    /* menus, popovers, player panels (iOS 26 / macOS 26 menus) */
+  --r-menu-item: 18px;    /* a menu's selected item: concentric with the menu (26 − 8 inset) */
+  --r-small:     6px;     /* small thumbnails, small fields and buttons inside rows */
+  --r-tiny:      4px;     /* badges, chips, labels on artwork */
 
   /* ── Page gutters ───────────────────────────────────── */
   --page-x:  24px;        /* padding of a page's content */
