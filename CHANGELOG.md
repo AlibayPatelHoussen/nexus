@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — The logs no longer fill the disk
+- The server's logs (`/opt/nexus/logs`: the backend's output and errors, the automatic deploys) start a new file every day (sooner past 50 MB), keep 7 days, compressed (logrotate, set by the deploy; without sudo, the deploy says the one command to run)
+- The backend's output in those files is plain text (no more colour codes)
+
 ### Changed — The caches empty themselves
 - The artwork kept on the server (posters, backgrounds, logos, results' covers) no longer only grows: once a day, an image no title, download, follow or channel shows any more (a title deleted, a poster replaced, a search's results) goes after 14 days without being looked at; above 2 Go, the least recently looked at go first, those still shown last
 - Mangas' pages converted for the reader: a chapter gone from the library loses its pages at once, a page not read for a month goes, 2 Go at most
