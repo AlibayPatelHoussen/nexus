@@ -13,7 +13,8 @@ import { logger } from '../utils/logger'
  * - MangaDex forbids hotlinking its covers,
  * - caching avoids downloading the same image again on every page view.
  */
-const CACHE_DIR = process.env.IMAGE_CACHE_DIR || path.resolve(__dirname, '../../cache/images')
+/** Where the images are kept (cleaned every day: services/cacheCleanup.ts). */
+export const imageCacheDir = () => process.env.IMAGE_CACHE_DIR || path.resolve(__dirname, '../../cache/images')
 const MAX_BYTES = 15 * 1024 * 1024
 const ALLOWED_HOSTS = [
   /^image\.tmdb\.org$/,
@@ -67,6 +68,19 @@ export function validSignature(url: unknown, sig: unknown): url is string {
 
 const inflight = new Map<string, Promise<{ file: string; type: string }>>()
 
+const DAY = 24 * 60 * 60_000
+
+/**
+ * A cached file served again: its date moves to now (once a day at most), so the daily clean-up
+ * keeps what is still looked at and lets go of the rest first.
+ */
+export async function markUsed(file: string) {
+  try {
+    const st = await fs.promises.stat(file)
+    if (Date.now() - st.mtimeMs > DAY) { const now = new Date(); await fs.promises.utimes(file, now, now) }
+  } catch { /* gone in between */ }
+}
+
 /** Download (once) and return the cached file of an allowed (or signed) remote image. */
 export function cachedImage(url: string, trusted = false): Promise<{ file: string; type: string }> {
   if (!trusted && !isAllowed(url)) return Promise.reject(new Error(`host not allowed: ${url}`))
@@ -80,7 +94,7 @@ export function cachedImage(url: string, trusted = false): Promise<{ file: strin
     return Promise.reject(new Error(`bad image url (${(err as Error).message}): ${url}`))
   }
   const key  = crypto.createHash('sha1').update(url).digest('hex')
-  const file = path.join(CACHE_DIR, key.slice(0, 2), key)
+  const file = path.join(imageCacheDir(), key.slice(0, 2), key)
   const meta = `${file}.type`
 
   const existing = inflight.get(key)
@@ -89,6 +103,7 @@ export function cachedImage(url: string, trusted = false): Promise<{ file: strin
   const job = (async () => {
     try {
       const [type] = await Promise.all([fs.promises.readFile(meta, 'utf8'), fs.promises.access(file)])
+      void markUsed(file)
       return { file, type }
     } catch { /* not cached yet */ }
 

@@ -6,6 +6,7 @@ import path from 'path'
 import { promisify } from 'util'
 import sharp from 'sharp'
 import { IMAGE_EXTS, archivePages, chapterKind } from './chapters'
+import { markUsed } from './images'
 import { logger } from '../utils/logger'
 
 /**
@@ -16,7 +17,8 @@ import { logger } from '../utils/logger'
  */
 
 const run = promisify(execFile)
-const CACHE_DIR = process.env.PAGE_CACHE_DIR || path.resolve(__dirname, '../../cache/pages')
+/** Where the converted pages are kept, a folder per chapter (cleaned every day: services/cacheCleanup.ts). */
+export const pageCacheDir = () => process.env.PAGE_CACHE_DIR || path.resolve(__dirname, '../../cache/pages')
 const MAX_JOBS = Math.max(1, Number(process.env.PAGE_JOBS) || 2)   // conversions at the same time
 
 /** Reader widths: a few steps so every screen shares the same cached files. */
@@ -115,9 +117,9 @@ async function outputSize(original: Buffer, width: number): Promise<{ width: num
 export async function pageImage(chapterId: string, chapterPath: string, n: number, width: number): Promise<string> {
   const st = await fs.stat(chapterPath)
   const version = crypto.createHash('sha1').update(`${chapterPath}:${st.mtimeMs}:${st.size}`).digest('hex').slice(0, 10)
-  const base = path.join(CACHE_DIR, chapterId, `${n}-${width}-${version}`)
+  const base = path.join(pageCacheDir(), chapterId, `${n}-${width}-${version}`)
   for (const ext of ['.webp', '.jpg']) {
-    try { await fs.access(base + ext); return base + ext } catch { /* not converted yet */ }
+    try { await fs.access(base + ext); void markUsed(base + ext); return base + ext } catch { /* not converted yet */ }
   }
 
   const running = inflight.get(base)
