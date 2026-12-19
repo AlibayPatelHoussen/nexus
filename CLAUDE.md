@@ -214,6 +214,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `design/motion.ts` (springs), `index.css` (glass / bar utilities, shelves), `components/ui/*`,
   `components/media/*` (Hero billboard, MediaRow shelves, MediaCard, DetailHero, EpisodesSection).
   `cn()` in `utils` is tailwind-merge extended with the custom type scale, radii and sizes (`min-h-control`…).
+  Errors: `components/ErrorBoundary.tsx` around each page (`S` in `App.tsx`, reset by the address) and the whole app; a chunk
+  missing after a deploy reloads once (`reloadForUpdate`); `services/clientErrors.ts` sends render errors and uncaught ones
+  (not axios / play() / aborts) to `POST /api/client-errors` (`routes/clientErrors.ts`: rate-limited, anonymous allowed, logged
+  one line + indented stack).
   Confirmations: `useConfirm()` → `components/ui/ConfirmDialog.tsx`, the iOS 26 alert centred on every device (kit sizes:
   300 pt card, 48 pt capsules side by side or stacked; `danger` = red label, else the blue button); never `window.confirm`.
   Video subtitles (« Sous-titres » in `pages/player/VideoPlayer.tsx`): `services/subtitles.ts` + `GET /api/files/subtitles|subtitle`

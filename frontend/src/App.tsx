@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useEffect, lazy, Suspense } from 'react'
 import { applyAppearance, useAuthStore } from '@/stores/authStore'
 import AppShell      from '@/components/shell/AppShell'
@@ -7,6 +7,7 @@ import LoginPage     from '@/pages/login/LoginPage'
 import DashboardPage from '@/pages/dashboard/DashboardPage'
 import NotFoundPage  from '@/pages/NotFoundPage'
 import Spinner       from '@/components/ui/Spinner'
+import ErrorBoundary from '@/components/ErrorBoundary'
 
 const FilesPage = lazy(() => import('@/pages/files/FilesPage'))
 const JarvisPage = lazy(() => import('@/pages/jarvis/JarvisPage'))
@@ -71,8 +72,14 @@ function Home() {
   return <Navigate to={homePath(useAccess())} replace />
 }
 
+/** A page: its code loaded on demand, and an error screen of its own if it crashes (the shell stays). */
 function S({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<PageLoader />}>{children}</Suspense>
+  const { pathname } = useLocation()
+  return (
+    <ErrorBoundary resetKey={pathname}>
+      <Suspense fallback={<PageLoader />}>{children}</Suspense>
+    </ErrorBoundary>
+  )
 }
 
 export default function App() {
@@ -96,7 +103,7 @@ export default function App() {
         {/* App frame: sidebar / tab bar */}
         <Route path="/" element={<Guard><AppShell /></Guard>}>
           <Route index element={<Home />} />
-          <Route path="dashboard" element={<Need media><DashboardPage /></Need>} />
+          <Route path="dashboard" element={<Need media><S><DashboardPage /></S></Need>} />
           <Route path="jarvis"    element={<AdminOnly><S><JarvisPage   /></S></AdminOnly>} />
           <Route path="files"     element={<AdminOnly><S><FilesPage    /></S></AdminOnly>} />
           <Route path="terminal"  element={<AdminOnly><S><TerminalPage /></S></AdminOnly>} />

@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — An error screen instead of a white page
+- A page that crashes shows « Cette page a rencontré un problème » with « Réessayer » and « Recharger », in its place in the app: the sidebar / tab bar stay, the other pages open normally
+- After an update of Nexus, a page whose code changed reloads by itself (once) instead of staying blank; « Nexus a été mis à jour » if it still cannot
+- These errors, and those nothing caught, go to the server's log (« Interface error … » with the account, the page and the version), before signing in too
+
 ### Changed — Nexus opens faster after an update
 - The libraries every page needs (React, the animations, the network) are in files of their own, kept by the browser from one version of Nexus to the next: after an update, only Nexus's own code is downloaded again (120 kB instead of 711 kB), and the files load side by side
 
