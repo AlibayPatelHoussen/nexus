@@ -83,7 +83,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `services/artwork.ts`, after scans and daily): IMDb ids + ratings from the official dataset, Apple
   TV-style artwork (textless key art, title logo) from TMDB `/images`. Remote artwork is never sent to
   the browser directly: `services/images.ts` + `routes/images.ts` proxy and cache it
-  (`/api/images/media/:id/:field`).
+  (`/api/images/media/:id/:field`); `services/cacheCleanup.ts` empties that cache and the manga pages' (`pageImages.ts`) daily
+  (a hit moves the file's date: `markUsed`; images no row shows go after 14 days unused, chapters gone at once, 2 Go caps, LRU).
 - **Film versions**: films with the same TMDB id are one title, like Jellyfin's versions: `media_items.version_of` → the
   title (the file added first), set by `services/filmVersions.ts` `groupFilmVersions` (after each film scan and at start; a file
   that becomes a version gives the title its users' progress / favourites / ratings); `handOverVersions` before a title's row

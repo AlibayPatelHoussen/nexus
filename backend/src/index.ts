@@ -31,6 +31,7 @@ import { startImdbSync } from './services/imdb'
 import { startComicsInfoSync } from './services/comicsInfo'
 import { startYtDlpUpdater } from './services/ytdlp'
 import { startKeyframeIndexer } from './services/keyframeIndexer'
+import { startCacheCleaner } from './services/cacheCleanup'
 import { startLibraryWatch } from './services/libraryWatch'
 import { startJarvisNotifier } from './services/jarvis'
 import terminalRoutes from './routes/terminal'
@@ -220,6 +221,7 @@ if (require.main === module) {
     startComicsInfoSync()
     startYtDlpUpdater()
     startKeyframeIndexer()
+    startCacheCleaner()
     void startLibraryWatch()
     startJarvisNotifier()
     startTransfersWorker()

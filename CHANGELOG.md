@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — The caches empty themselves
+- The artwork kept on the server (posters, backgrounds, logos, results' covers) no longer only grows: once a day, an image no title, download, follow or channel shows any more (a title deleted, a poster replaced, a search's results) goes after 14 days without being looked at; above 2 Go, the least recently looked at go first, those still shown last
+- Mangas' pages converted for the reader: a chapter gone from the library loses its pages at once, a page not read for a month goes, 2 Go at most
+- `IMAGE_CACHE_UNUSED_DAYS`, `IMAGE_CACHE_MAX_MB`, `PAGE_CACHE_UNUSED_DAYS`, `PAGE_CACHE_MAX_MB` to change them; `CACHE_CLEANUP=off` to switch it off
+
 ### Added — Réglages: how many downloads at once
 - Réglages › Bibliothèque › « Téléchargements simultanés » (admins): from 1 to 8 (2 by default). More: the downloads waiting start at once; fewer: those running finish, the next ones wait. Kept on the server (`DOWNLOADS_PARALLEL` is only the default now)
 
