@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import Spinner from '@/components/ui/Spinner'
 
 interface Props {
   /** Returns the page's image URL (device cache first, then the network / PDF.js) */
@@ -53,7 +52,9 @@ export default function ReaderPage({ load, n, ratio, eager, revoke, className, s
 
   if (src) return <img src={src} alt={`Page ${n}`} className={className} style={style} draggable={false} onError={() => { setSrc(null); setFailed(true) }} />
   return (
-    <div ref={ref} className={`grid place-items-center bg-white/5 ${className ?? ''}`} style={{ ...style, aspectRatio: String(ratio ?? 0.68) }} aria-label={`Page ${n}`}>
+    // Loading: the page's place breathes (a skeleton of the page)
+    <div ref={ref} className={`grid place-items-center bg-white/5 ${className ?? ''}`} aria-label={`Page ${n}`} aria-busy={visible && !failed}
+      style={{ ...style, aspectRatio: String(ratio ?? 0.68), animation: visible && !failed ? 'nx-pulse 1.6s ease-in-out infinite' : undefined }}>
       {failed ? (
         <div className="flex flex-col items-center gap-2 text-center px-4">
           <span className="text-[13px] text-white/60">Page {n} illisible</span>
@@ -65,7 +66,7 @@ export default function ReaderPage({ load, n, ratio, eager, revoke, className, s
             Réessayer
           </button>
         </div>
-      ) : visible ? <Spinner size={22} color="rgba(255,255,255,.7)" /> : null}
+      ) : null}
     </div>
   )
 }

@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Skeletons instead of spinning wheels
+- Téléchargements: while the other sites still search, the places of their results breathe at the end of the list / the grid (no more wheel next to « Recherche dans … »)
+- Fichiers: a text file opening shows lines that breathe; a page of the app whose code is still coming shows its title and rows; the automatic downloads' line while the title is looked up; a manga page still loading in the reader breathes in its place
+- The wheels left are those of a video buffering and of a button working
+
 ### Added — An error screen instead of a white page
 - A page that crashes shows « Cette page a rencontré un problème » with « Réessayer » and « Recharger », in its place in the app: the sidebar / tab bar stay, the other pages open normally
 - After an update of Nexus, a page whose code changed reloads by itself (once) instead of staying blank; « Nexus a été mis à jour » if it still cannot

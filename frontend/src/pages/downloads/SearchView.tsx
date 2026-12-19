@@ -10,7 +10,6 @@ import SegmentedControl from '@/components/ui/SegmentedControl'
 import SearchField from '@/components/ui/SearchField'
 import EmptyState from '@/components/ui/EmptyState'
 import Skeleton from '@/components/ui/Skeleton'
-import Spinner from '@/components/ui/Spinner'
 import Artwork from '@/components/media/Artwork'
 import KindBadge from '@/components/downloads/KindBadge'
 import { cn } from '@/utils'
@@ -179,19 +178,25 @@ export default function SearchView({ socket, state, setState, input, setInput }:
     )
   } else if (shown.length === 0 && pending.length) {
     body = phone
-      ? <div className="flex flex-col gap-3">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[108px] rounded-[12px]" />)}</div>
-      : <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="aspect-2/3 rounded-[8px]" />)}</div>
+      ? <div className="bg-surface rounded-group overflow-hidden" aria-busy="true" aria-label="Recherche en cours">{Array.from({ length: 5 }, (_, i) => <SkeletonRow key={i} />)}</div>
+      : <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6" aria-busy="true" aria-label="Recherche en cours">{Array.from({ length: 8 }, (_, i) => <SkeletonPoster key={i} />)}</div>
   } else if (shown.length === 0) {
     body = <EmptyState icon={<Search strokeWidth={1.25} />} title="Aucun résultat"
       message={filter === 'all' ? 'Essaie un autre titre ou une autre orthographe.' : 'Rien dans ce type. Choisis « Tout » pour voir les autres résultats.'} />
   } else if (phone) {
-    body = <div className="bg-surface rounded-group overflow-hidden" role="list">{shown.map((r) => <ResultRow key={r.id} r={r} onOpen={() => setOpen(r)} />)}</div>
+    body = (
+      <div className="bg-surface rounded-group overflow-hidden" role="list">
+        {shown.map((r) => <ResultRow key={r.id} r={r} onOpen={() => setOpen(r)} />)}
+        {pending.length > 0 && <><SkeletonRow /><SkeletonRow /></>}
+      </div>
+    )
   } else {
     body = (
       <div className="flex flex-col gap-8">
         {posters.length > 0 && (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4 gap-y-6">
             {posters.map((r) => <PosterCard key={r.id} r={r} onOpen={() => setOpen(r)} />)}
+            {pending.length > 0 && Array.from({ length: 3 }, (_, i) => <SkeletonPoster key={i} />)}
           </div>
         )}
         {videos.length > 0 && (
@@ -215,7 +220,7 @@ export default function SearchView({ socket, state, setState, input, setInput }:
       {(pending.length > 0 || failed.length > 0) && (
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-label2" aria-live="polite">
           {pending.length > 0 && (
-            <span className="inline-flex items-center gap-1.5"><Spinner size={12} />Recherche dans {pending.map(([s]) => SOURCE_LABEL[s]).join(', ')}…</span>
+            <span>Recherche dans {pending.map(([s]) => SOURCE_LABEL[s]).join(', ')}…</span>
           )}
           {failed.map(([s, st]) => <span key={s}>{SOURCE_LABEL[s]} : {st.error}</span>)}
         </p>
@@ -240,7 +245,7 @@ function CatalogueLine() {
       {data.last?.added ? ` · ${data.last.added} nouveau${data.last.added > 1 ? 'x' : ''} titre${data.last.added > 1 ? 's' : ''}` : ''}
       {' · '}
       {data.refreshing
-        ? <span className="inline-flex items-center gap-1 align-middle"><Spinner size={10} />Actualisation…</span>
+        ? <span>Actualisation…</span>
         : isAdmin && <button type="button" className="text-accent-text font-medium" onClick={() => downloadsService.refreshCatalogue().then(() => refetch()).catch(() => toast.error('Actualisation impossible'))}>Actualiser</button>}
     </p>
   )
@@ -268,6 +273,29 @@ function VideoCard({ r, onOpen }: { r: SearchResult; onOpen: () => void }) {
       <span className="block mt-2 text-subhead font-medium text-label line-clamp-2">{r.title}</span>
       <span className="flex items-center gap-1.5 mt-0.5 text-caption text-label2 min-w-0"><KindBadge kind="youtube" /><span className="truncate">{r.channel}</span></span>
     </button>
+  )
+}
+
+/** A result still to come (other sites still searching): its place in the list / the grid. */
+function SkeletonRow() {
+  return (
+    <div className="nx-row nx-row-inset flex items-center gap-3 px-4 py-2.5" aria-hidden="true">
+      <Skeleton className="shrink-0 w-[60px] aspect-2/3 rounded-[6px]" />
+      <span className="flex-1 flex flex-col gap-2">
+        <Skeleton className="h-3.5 w-3/5" />
+        <Skeleton className="h-3 w-2/5" />
+      </span>
+    </div>
+  )
+}
+
+function SkeletonPoster() {
+  return (
+    <div className="flex flex-col gap-2" aria-hidden="true">
+      <Skeleton className="aspect-2/3 rounded-[8px]" />
+      <Skeleton className="h-3.5 w-4/5" />
+      <Skeleton className="h-3 w-1/2" />
+    </div>
   )
 }
 

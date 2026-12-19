@@ -6,7 +6,7 @@ import { useDownloadTarget, type DownloadTarget } from '@/hooks/useDownloadTarge
 import { downloadsService, followCadence, langLabel } from '@/services/downloadsService'
 import { Group, ListRow } from '@/components/ui/GroupedList'
 import Toggle from '@/components/ui/Toggle'
-import Spinner from '@/components/ui/Spinner'
+import Skeleton from '@/components/ui/Skeleton'
 
 type Target = DownloadTarget
 
@@ -39,7 +39,7 @@ export default function FollowGroup({ mediaId, kind }: { mediaId: string; kind: 
 
   const where = target ? [kind !== 'manga' ? seasonLabel(target.follow?.options.season ?? target.season) : null, langLabel(target.follow?.options.lang ?? target.lang)].filter(Boolean).join(' · ') : ''
   const subtitle = isLoading
-    ? <span className="inline-flex items-center gap-1.5"><Spinner size={12} />Recherche du titre sur le site…</span>
+    ? <span className="block pt-1" role="status" aria-label="Recherche du titre sur le site…"><Skeleton className="h-3 w-56 max-w-full" /></span>
     : error
       ? (isAxiosError(error) && error.response?.data?.error) || 'Titre introuvable sur le site'
       : on
