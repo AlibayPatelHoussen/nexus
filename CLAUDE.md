@@ -100,7 +100,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   (`nexus-version-lang:<id>`, `pickEpisodeVersion`), the hero's « Version », « Lire en VOSTFR » in `EpisodesSection`, `?ep=&v=`.
 - **Downloads**: `services/downloadScripts.ts` runs the Python scripts of `downloaders/` in `--json`
   mode (argument arrays, validated values, minimal env, own process group: a job ends when its script does, what it leaves
-  — ffmpeg holding its output — is killed; ffmpeg reads with `-rw_timeout`, `nexus_cli.FFMPEG_RW_TIMEOUT_S`); `services/downloads.ts` keeps the queue,
+  — ffmpeg holding its output — is killed; ffmpeg reads with `-rw_timeout`, `nexus_cli.FFMPEG_RW_TIMEOUT_S`); `services/downloads.ts` keeps the queue (jobs at once: `app_settings('downloads').parallel`, 1–8, Réglages ›
+  Bibliothèque `ParallelRow`, else `DOWNLOADS_PARALLEL`, else 2),
   `follows.ts` auto-downloads new episodes (every title every 6 h; anime-sama's home « derniers ajouts » read every 10 min by
   `anisama.py --latest`, a followed title showing with a new card is checked at once — `checkLatest`; comicstracker.py's `--latest` too:
   a followed scantrad series with a new issue online), `downloadNotifications.ts` + `push.ts` send web push.

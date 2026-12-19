@@ -144,6 +144,9 @@ export interface CatalogueInfo { count: number; updatedAt: string | null; refres
 
 /** The films site's address (films.py follows it when it moves; an admin can paste the new one) */
 /** The sites the download scripts follow when they move (Réglages › Bibliothèque) */
+/** How many downloads run at once (admins) */
+export interface DownloadSettings { parallel: number; max: number }
+
 export type SiteName = 'films' | 'movix'
 
 export interface SiteInfo {
@@ -168,6 +171,8 @@ export const downloadsService = {
     const { data } = await api.put<{ data: SiteInfo }>(`/downloads/${name}-site`, { url })
     return data.data
   },
+  settings: async () => (await api.get<{ data: DownloadSettings }>('/downloads/settings')).data.data,
+  setSettings: async (parallel: number) => (await api.put<{ data: DownloadSettings }>('/downloads/settings', { parallel })).data.data,
   catalogue: async () => (await api.get<{ data: CatalogueInfo }>('/downloads/catalogue')).data.data,
   refreshCatalogue: async () => (await api.post<{ data: CatalogueInfo }>('/downloads/catalogue/refresh')).data.data,
   follow: async (id: string) => (await api.get<{ data: Follow | null }>('/downloads/follows', { params: { id } })).data.data,

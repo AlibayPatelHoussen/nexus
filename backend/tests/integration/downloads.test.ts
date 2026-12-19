@@ -175,6 +175,25 @@ describe('Downloads: access', () => {
     expect((await request(app).post('/api/downloads/catalogue/refresh').set(user)).status).toBe(403)
   })
 
+  it('how many run at once: set by the admins (1 to 8), kept, else 2', async () => {
+    const settings = () => request(app).get('/api/downloads/settings').set(admin)
+    expect((await request(app).get('/api/downloads/settings').set(user)).status).toBe(403)
+    expect((await request(app).put('/api/downloads/settings').set(user).send({ parallel: 4 })).status).toBe(403)
+    await query(`DELETE FROM app_settings WHERE key = 'downloads'`)
+    try {
+      expect((await settings()).body.data).toEqual({ parallel: 2, max: 8 })
+      for (const parallel of [0, 9, 2.5, 'x', null]) {
+        expect((await request(app).put('/api/downloads/settings').set(admin).send({ parallel })).status).toBe(422)
+      }
+      expect((await request(app).put('/api/downloads/settings').set(admin).send({ parallel: 4 })).body.data).toEqual({ parallel: 4, max: 8 })
+      expect(_test.maxParallel()).toBe(4)
+      expect((await settings()).body.data.parallel).toBe(4)
+    } finally {
+      await query(`DELETE FROM app_settings WHERE key = 'downloads'`)
+    }
+    expect((await settings()).body.data.parallel).toBe(2)
+  })
+
   it('a « user » account downloads too, and only sees and hears about its own downloads', async () => {
     emitted.length = 0
     const mine = await request(app).post('/api/downloads').set(user)
