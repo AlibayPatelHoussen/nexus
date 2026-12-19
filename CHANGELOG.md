@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Réglages: how many downloads at once
+- Réglages › Bibliothèque › « Téléchargements simultanés » (admins): from 1 to 8 (2 by default). More: the downloads waiting start at once; fewer: those running finish, the next ones wait. Kept on the server (`DOWNLOADS_PARALLEL` is only the default now)
+
 ### Changed — Skeletons instead of spinning wheels
 - Téléchargements: while the other sites still search, the places of their results breathe at the end of the list / the grid (no more wheel next to « Recherche dans … »)
 - Fichiers: a text file opening shows lines that breathe; a page of the app whose code is still coming shows its title and rows; the automatic downloads' line while the title is looked up; a manga page still loading in the reader breathes in its place

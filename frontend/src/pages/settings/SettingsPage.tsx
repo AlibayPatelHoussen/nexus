@@ -15,6 +15,7 @@ import { useConfirm } from '@/components/ui/useConfirm'
 import type { Appearance } from '@/types'
 import NotificationsGroup from './NotificationsGroup'
 import RenameRows from './RenameRows'
+import ParallelRow from './ParallelRow'
 import SiteRows from './SiteRows'
 import { useAccess } from '@/components/shell/access'
 import { ACCESS_LABEL } from '@/services/usersService'
@@ -112,6 +113,7 @@ export default function SettingsPage() {
           </ListRow>
           {/* The files on the server: admins */}
           {isAdmin && !access.iptvHost && <RenameRows />}
+          {isAdmin && !access.iptvHost && <ParallelRow />}
           {isAdmin && !access.iptvHost && <SiteRows name="films" />}
           {isAdmin && !access.iptvHost && <SiteRows name="movix" />}
         </Group>}

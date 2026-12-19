@@ -3,7 +3,8 @@ import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import { authenticate, requireAdmin, requireMedia } from '../middleware/auth'
 import {
-  actOn, assertOwner, createDownload, deleteDownload, getDetails, listDownloads, openTarget, startSearch, type CreateInput,
+  actOn, assertOwner, createDownload, deleteDownload, downloadSettings, getDetails, listDownloads, openTarget, setDownloadSettings,
+  startSearch, type CreateInput,
 } from '../services/downloads'
 import { ValidationError } from '../utils/errors'
 import { catalogueInfo, refreshCatalogue } from '../services/catalogue'
@@ -61,6 +62,14 @@ for (const name of SITE_NAMES) {
     res.json({ success: true, data: await setSite(name, req.body?.url) })
   }))
 }
+
+// How many downloads run at once (admins, Réglages › Bibliothèque)
+router.get('/settings', requireAdmin, asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ success: true, data: await downloadSettings() })
+}))
+router.put('/settings', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await setDownloadSettings(req.body ?? {}) })
+}))
 
 router.get('/catalogue', asyncHandler(async (_req: Request, res: Response) => {
   res.json({ success: true, data: await catalogueInfo() })

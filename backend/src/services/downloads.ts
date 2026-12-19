@@ -21,7 +21,11 @@ import {
 
 export type Status = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
 
-const MAX_PARALLEL = () => Math.max(1, Math.min(8, Number(process.env.DOWNLOADS_PARALLEL) || 2))
+/** Jobs running at once: Réglages › Bibliothèque (app_settings 'downloads'), else DOWNLOADS_PARALLEL, else 2; 1 to 8. */
+export const PARALLEL_MAX = 8
+let parallelSetting: number | null = null
+const clampParallel = (n: number) => Math.max(1, Math.min(PARALLEL_MAX, Math.round(n)))
+const MAX_PARALLEL = () => clampParallel(parallelSetting ?? (Number(process.env.DOWNLOADS_PARALLEL) || 2))
 export const SEARCH_TIMEOUT = () => Number(process.env.DOWNLOADS_SEARCH_TIMEOUT_MS) || 90_000
 const DETAILS_TIMEOUT = () => Number(process.env.DOWNLOADS_DETAILS_TIMEOUT_MS) || 180_000
 
@@ -564,9 +568,35 @@ export async function requeueInterrupted(): Promise<number> {
   return rowCount ?? 0
 }
 
+export interface DownloadSettings { parallel: number; max: number }
+
+/** The settings of the downloads (admins, Réglages › Bibliothèque). */
+export async function downloadSettings(): Promise<DownloadSettings> {
+  await loadDownloadSettings()
+  return { parallel: MAX_PARALLEL(), max: PARALLEL_MAX }
+}
+
+async function loadDownloadSettings() {
+  const { rows } = await query<{ value: { parallel?: unknown } }>(`SELECT value FROM app_settings WHERE key = 'downloads'`)
+  const n = Number(rows[0]?.value.parallel)
+  parallelSetting = Number.isInteger(n) && n > 0 ? clampParallel(n) : null
+}
+
+/** More at once: the jobs waiting start now; fewer: those running finish, the next wait. */
+export async function setDownloadSettings(input: { parallel?: unknown }): Promise<DownloadSettings> {
+  const n = Number(input.parallel)
+  if (!Number.isInteger(n) || n < 1 || n > PARALLEL_MAX) throw new ValidationError(`Entre 1 et ${PARALLEL_MAX} téléchargements à la fois`)
+  await query(`INSERT INTO app_settings (key, value) VALUES ('downloads', $1::jsonb)
+               ON CONFLICT (key) DO UPDATE SET value = app_settings.value || EXCLUDED.value, updated_at = NOW()`, [JSON.stringify({ parallel: n })])
+  parallelSetting = n
+  void tick()
+  return { parallel: n, max: PARALLEL_MAX }
+}
+
 export async function startDownloadWorker() {
   if (started) return
   started = true
+  await loadDownloadSettings().catch((err: Error) => logger.warn(`Download settings: ${err.message}`))
   await requeueInterrupted()
   void backfillHints()
   setInterval(() => { void tick() }, 10_000).unref()
@@ -708,4 +738,4 @@ export function tellOwner(row: Pick<DownloadRow, 'created_by'>, event: string, p
   emit(event, payload, row.created_by ? `user:${row.created_by}` : 'admins')
 }
 
-export const _test = { applyEvent, findDuplicates, running }
+export const _test = { applyEvent, findDuplicates, running, maxParallel: () => MAX_PARALLEL() }
