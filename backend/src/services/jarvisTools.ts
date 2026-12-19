@@ -7,6 +7,7 @@ import { addFavorite, assertChannelId, getChannel, listChannels, removeFavorite 
 import { deleteMediaEverywhere } from './libraryDelete'
 import { isLibraryType, LIBRARY_TYPES, scanLibrary, type LibraryType } from './libraryScan'
 import { MediaScanner } from './scanner'
+import { searchSql } from '../utils/search'
 
 /**
  * Nexus actions offered to Jarvis as tools.
@@ -174,15 +175,16 @@ const TOOLS: ToolDef[] = [
       const q = text(args.recherche, 100)
       if (q.length < 2) throw new ValidationError('Recherche trop courte')
       const type = libraryType(args.type)
-      const params: unknown[] = [`%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`]
-      let where = '(m.title ILIKE $1 OR m.original_title ILIKE $1)'
+      const params: unknown[] = []
+      const match = searchSql(['m.title', 'm.original_title'], q, params, true)
+      let where = match.where
       if (type) { params.push(type === 'manga' ? ['manga', 'webtoon'] : [LIBRARY_TYPES[type]]); where += ' AND m.type = ANY($2)' }
       const { rows } = await query<{ id: string; type: string; title: string; year: number | null; file_path: string; eps: string; seasons: string; chs: string }>(
         `SELECT m.id, m.type, m.title, m.year, m.file_path,
            (SELECT COUNT(*) FROM episodes e WHERE e.media_item_id = m.id AND e.version_of IS NULL) AS eps,
            (SELECT COUNT(DISTINCT e.season) FROM episodes e WHERE e.media_item_id = m.id) AS seasons,
            (SELECT COUNT(*) FROM chapters c WHERE c.media_item_id = m.id) AS chs
-         FROM media_items m WHERE ${where} ORDER BY similarity(m.title, $${params.length + 1}) DESC, m.title LIMIT 15`,
+         FROM media_items m WHERE ${where} ORDER BY ${match.order}similarity(m.title, $${params.length + 1}) DESC, m.title LIMIT 15`,
         [...params, q])
       if (!rows.length) return `Aucun titre « ${q} » dans la bibliothèque.`
       return rows.map((r) => {

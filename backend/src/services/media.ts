@@ -2,6 +2,7 @@ import { query } from '../config/database'
 import { proxied } from './images'
 import { titleOf, versionsOf } from './filmVersions'
 import { episodeOf, episodeVersions, seriesLanguages } from './episodeVersions'
+import { searchSql } from '../utils/search'
 
 export interface MediaFilters {
   type?:    string
@@ -123,9 +124,12 @@ export class MediaService {
     if (type)   { conditions.push(`type = $${i++}`);  params.push(type)   }
     if (year)   { conditions.push(`year = $${i++}`);   params.push(year)   }
     if (genre)  { conditions.push(`$${i++} = ANY(genres)`); params.push(genre) }
-    if (search) {
-      conditions.push(`(title ILIKE $${i} OR original_title ILIKE $${i})`)
-      params.push(`%${search}%`)
+    // Accents, case and punctuation aside, close spellings too (« pokemn »): those containing it first
+    let rank = ''
+    if (search?.trim()) {
+      const s = searchSql(['title', 'original_title'], search.trim().slice(0, 100), params, true)
+      conditions.push(s.where)
+      rank = s.order
       i++
     }
 
@@ -143,7 +147,7 @@ export class MediaService {
                 key_art_path, logo_path, hero_backdrop_path, origin, webtoon
                FROM media_items
          ${where}
-         ORDER BY ${validSort} ${validDir} NULLS LAST
+         ORDER BY ${rank}${validSort} ${validDir} NULLS LAST
          LIMIT $${i} OFFSET $${i + 1}`,
         [...params, limit, offset],
       ),

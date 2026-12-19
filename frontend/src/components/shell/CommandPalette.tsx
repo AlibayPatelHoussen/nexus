@@ -3,14 +3,13 @@ import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { CornerDownLeft, LogOut, Monitor, Moon, Search, Sun, type LucideIcon } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
-import { cn } from '@/utils'
+import { cn, textMatches } from '@/utils'
 import { useModal, usePresence } from '@/components/ui/useSheetLifecycle'
 import { NAV } from './nav'
 import { canSee, useAccess } from './access'
 
 interface Command { id: string; label: string; group: string; icon: LucideIcon; keywords?: string; run: () => void }
 
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 /** Spotlight-like quick search: pages and common actions (⌘K / Ctrl K). */
 export default function CommandPalette({ open, onClose, onLogout }: { open: boolean; onClose: () => void; onLogout: () => void }) {
@@ -37,9 +36,7 @@ export default function CommandPalette({ open, onClose, onLogout }: { open: bool
   ], [access, navigate, setAppearance, onLogout])
 
   const results = useMemo(() => {
-    const n = norm(q.trim())
-    if (!n) return commands
-    return commands.filter((c) => norm(`${c.label} ${c.keywords ?? ''}`).includes(n))
+    return commands.filter((c) => textMatches(`${c.label} ${c.keywords ?? ''}`, q))
   }, [q, commands])
 
   useEffect(() => { setIndex(0) }, [q])

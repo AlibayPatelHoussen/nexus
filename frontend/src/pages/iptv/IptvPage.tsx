@@ -25,7 +25,7 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { useAuthStore } from '@/stores/authStore'
 import { iptvTab, useAccess } from '@/components/shell/access'
 import { spring } from '@/design/motion'
-import { cn } from '@/utils'
+import { cn, textMatches } from '@/utils'
 import { serverError } from '@/utils/errorToast'
 import { iptvService, type ChannelSort, type IptvChannel, type IptvSettings, type IptvSummary, type MyChannel, type MyImport } from '@/services/iptvService'
 import { CHANNEL_GRID, ChannelLogo, ChannelTile, useInfiniteTrigger, useOpenChannel } from './ChannelTile'
@@ -491,8 +491,7 @@ function FacetView({ kind }: { kind: 'country' | 'category' | 'language' }) {
       : kind === 'category'
         ? data.categories.map((c) => ({ key: c.id, title: categoryName(c.id, c.name), lead: undefined, count: c.count }))
         : data.languages.map((l) => ({ key: l.code, title: languageName(l.code, l.name), lead: undefined, count: l.count }))
-    const t = text.trim().toLowerCase()
-    return t ? list.filter((x) => x.title.toLowerCase().includes(t)) : list
+    return list.filter((x) => textMatches(x.title, text))
   }, [data, kind, text])
   const param = kind === 'country' ? 'country' : kind === 'category' ? 'category' : 'language'
   if (isLoading) return <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="h-14 rounded-group" />)}</div>

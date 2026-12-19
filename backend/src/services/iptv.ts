@@ -8,6 +8,7 @@ import { collect, scriptsDir, type ScriptEvent } from './downloadScripts'
 import { signedImage } from './images'
 import { setVpnEnabled } from './iptvVpn'
 import { refreshMine } from './iptvMyChannels'
+import { searchSqlAt } from '../utils/search'
 
 /*
  * IPTV: the iptv-org catalogue (https://github.com/iptv-org/iptv) and the Free-TV playlist
@@ -333,10 +334,10 @@ export async function listChannels(userId: string, f: ChannelFilters) {
   const params: unknown[] = [userId]
   const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('$?', `$${params.length}`)) }
   if (f.q?.trim()) {
-    // LIKE wildcards typed by the user are taken literally
-    params.push(`%${f.q.trim().slice(0, 100).replace(/[\\%_]/g, (m) => `\\${m}`)}%`)
-    const n = params.length
-    where.push(`(c.name ILIKE $${n} OR c.network ILIKE $${n} OR EXISTS (SELECT 1 FROM unnest(c.alt_names) a WHERE a ILIKE $${n}))`)
+    // Accents, case and punctuation aside (« tele quebec » finds « Télé-Québec »)
+    params.push(f.q.trim().slice(0, 100))
+    const n = `$${params.length}`
+    where.push(`(${searchSqlAt(['c.name', 'c.network'], n).where} OR EXISTS (SELECT 1 FROM unnest(c.alt_names) a WHERE ${searchSqlAt(['a'], n).where}))`)
   }
   if (f.country) add('c.country = $?', f.country.toUpperCase().slice(0, 2))
   if (f.category) add('$? = ANY(c.categories)', f.category.slice(0, 40))
