@@ -31,6 +31,7 @@ import { startImdbSync } from './services/imdb'
 import { startComicsInfoSync } from './services/comicsInfo'
 import { startYtDlpUpdater } from './services/ytdlp'
 import { startKeyframeIndexer } from './services/keyframeIndexer'
+import { startLibraryWatch } from './services/libraryWatch'
 import { startJarvisNotifier } from './services/jarvis'
 import terminalRoutes from './routes/terminal'
 import imagesRoutes   from './routes/images'
@@ -217,6 +218,7 @@ if (require.main === module) {
     startComicsInfoSync()
     startYtDlpUpdater()
     startKeyframeIndexer()
+    void startLibraryWatch()
     startJarvisNotifier()
     startTransfersWorker()
     // Films downloaded twice (VF here, VOSTFR there) before versions existed: one title each

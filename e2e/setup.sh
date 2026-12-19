@@ -230,6 +230,8 @@ TMDB_API_KEY=e2e-test-key
 YTDLP_AUTO_UPDATE=off
 # The E2E MKV fixtures must stay MKV (conversion tested in backend/tests/integration/mp4Convert.test.ts)
 MP4_CONVERT=off
+# Folders watched: tested in backend/tests/integration/library-watch.test.ts (here its scans would race the tests' own)
+LIBRARY_WATCH=off
 TMDB_BASE_URL=http://localhost:$MOCK_PORT/3
 TMDB_IMAGE_BASE_URL=http://localhost:$MOCK_PORT/img
 IMDB_RATINGS_URL=http://localhost:$MOCK_PORT/imdb/title.ratings.tsv.gz
