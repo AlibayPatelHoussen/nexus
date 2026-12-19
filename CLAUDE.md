@@ -75,6 +75,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   anonymous — one every 125 s —, `GCD_API_TOKEN` optional): the French album by its barcode (= ISBN-13; the GCD keeps the ISBN as
   printed, hyphens anyhow), then its ISBN hyphenated / ISBN-10 (`isbnLookups`), else the original series' first issue (`vo`); never
   in tests (`enrichComicsSoon`), `COMICS_INFO=off`.
+  Library folders are watched (`services/libraryWatch.ts`: inotify, 3 folder levels, new folders followed; hidden / `.part` files
+  ignored): a change by hand, once the folder is quiet 60 s (10 min at most), gets the quick scan a library page opening does
+  (`libraryScan.ts` `quickScan`: prune + scan, known titles not looked up again); never on an empty or missing library folder
+  (a disk not mounted); `LIBRARY_WATCH=off`.
   In Scans a cover always fills the book's front (`Artwork cover`). Background enrichment (`services/imdb.ts`,
   `services/artwork.ts`, after scans and daily): IMDb ids + ratings from the official dataset, Apple
   TV-style artwork (textless key art, title logo) from TMDB `/images`. Remote artwork is never sent to

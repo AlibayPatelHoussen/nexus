@@ -1,4 +1,4 @@
-import { syncImdb } from './imdb'
+import { enrichNewTitles, syncImdb } from './imdb'
 import { indexLibrarySoon } from './keyframeIndexer'
 import { MediaScanner } from './scanner'
 import { logger } from '../utils/logger'
@@ -39,4 +39,21 @@ export async function scanLibrary(type: LibraryType): Promise<number> {
   // MKV films / episodes get their keyframe index (start at once, whole film) in the background
   if (video) indexLibrarySoon()
   return count
+}
+
+/**
+ * Quick scan of one library (a library page opened, files changed in its folder): forgets titles
+ * whose files are gone, then only new titles are looked up online, known ones just get their new
+ * episodes / chapters. Throws ConflictError while another scan runs.
+ */
+export async function quickScan(type: LibraryType): Promise<number> {
+  const scanned = await MediaScanner.quickly(type, async () => {
+    await MediaScanner.pruneDeleted(LIBRARY_TYPES[type])
+    return SCANS[type]()
+  })
+  if (type === 'films' || type === 'series' || type === 'animes') {
+    indexLibrarySoon()
+    void enrichNewTitles().catch((err: Error) => logger.warn(`Enrichment after scan failed: ${err.message}`))
+  }
+  return scanned
 }

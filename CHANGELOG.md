@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Libraries kept up to date by themselves
+- Files copied, moved or deleted by hand in a media folder (Fichiers, SFTP, another disk…) show in Films / Séries / Animes / Scans / YouTube by themselves, without « Analyser » nor opening the page: Nexus watches the folders and scans the library a minute after the last change (a copy still going on is waited for)
+- A library folder found empty all at once (a disk not mounted) is left alone: its titles are not forgotten
+
 ### Changed — Search: accents, case and typos aside
 - « pokemon » finds « Pokémon », « spiderman » « Spider-Man », « oeuvre » « Œuvre », « ete » « L'Été… »: accents, capitals, hyphens, apostrophes and spaces no longer count, in Films / Séries / Animes / Scans, in the IPTV channels, in Fichiers, in the command palette and for Jarvis
 - A typo still finds the title (« interstelar », « pokemn », « harry poter »), after the titles that contain the search as typed; a number or a short word has to be there as typed (« Saison 2 » does not find « Saison 3 », « Fast 7 » not « Fast 8 »), and every word typed has to be in the title
