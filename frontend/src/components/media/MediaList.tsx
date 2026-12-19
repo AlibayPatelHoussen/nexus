@@ -24,7 +24,7 @@ function PhoneList({ items }: { items: MediaItem[] }) {
         <ListRow
           key={i.id}
           to={`/media/${i.id}`}
-          icon={<Artwork src={i.posterPath} alt="" type={i.type} cover={i.type === 'manga' || i.type === 'webtoon'} className="w-10 rounded-[4px]" />}
+          icon={<Artwork src={i.posterPath} alt="" type={i.type} cover={i.type === 'manga' || i.type === 'webtoon'} className="w-10 rounded-tiny" />}
           title={i.title}
           subtitle={[i.year, i.genres?.[0], rating(i.rating) && `${rating(i.rating)} / 10`].filter(Boolean).join(' · ')}
           accessory="chevron"
@@ -63,7 +63,7 @@ function Table({ items }: { items: MediaItem[] }) {
       <th scope="col" className={cn('font-normal text-left', cls)} aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
         <button
           type="button"
-          className="flex items-center gap-1 w-full px-2 h-7 text-caption text-label2 hoverable rounded-[4px]"
+          className="flex items-center gap-1 w-full px-2 h-7 text-caption text-label2 hoverable rounded-tiny"
           onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : 1 }))}
         >
           {label}

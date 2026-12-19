@@ -464,7 +464,7 @@ function FavoritesView() {
       {editing ? (
         <Group header="Ordre des favoris">
           {data.map((c, i) => (
-            <ListRow key={c.id} title={c.name} icon={<ChannelLogo channel={c} className="w-12 h-8 rounded-[8px]" />}>
+            <ListRow key={c.id} title={c.name} icon={<ChannelLogo channel={c} className="w-12 h-8 rounded-control" />}>
               <div className="flex gap-1 ml-auto">
                 <button type="button" className="w-11 h-11 grid place-items-center rounded-full hoverable disabled:opacity-30" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Monter ${c.name}`}><ChevronUp size={18} /></button>
                 <button type="button" className="w-11 h-11 grid place-items-center rounded-full hoverable disabled:opacity-30" disabled={i === data.length - 1} onClick={() => move(i, 1)} aria-label={`Descendre ${c.name}`}><ChevronDown size={18} /></button>

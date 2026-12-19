@@ -5,7 +5,7 @@ export default function Skeleton({ className, style }: { className?: string; sty
   return (
     <span
       aria-hidden="true"
-      className={cn('block rounded-[6px] bg-fill', className)}
+      className={cn('block rounded-small bg-fill', className)}
       style={{ animation: 'nx-pulse 1.6s ease-in-out infinite', ...style }}
     />
   )
@@ -30,7 +30,7 @@ export function SkeletonRows({ rows = 3 }: { rows?: number }) {
 export function SkeletonPage() {
   return (
     <div className="gutter safe-x pt-6 flex flex-col gap-6" aria-busy="true" aria-label="Chargement">
-      <Skeleton className="h-8 w-48 max-w-[60%] rounded-[8px]" />
+      <Skeleton className="h-8 w-48 max-w-[60%] rounded-control" />
       <SkeletonRows rows={4} />
       <SkeletonRows rows={3} />
     </div>

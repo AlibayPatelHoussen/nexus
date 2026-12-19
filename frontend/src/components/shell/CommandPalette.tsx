@@ -56,7 +56,7 @@ export default function CommandPalette({ open, onClose, onLogout }: { open: bool
         role="dialog"
         aria-modal="true"
         aria-label="Recherche"
-        className="absolute left-1/2 top-[18vh] -translate-x-1/2 w-[min(640px,calc(100vw-32px))] rounded-[14px] material-bar overflow-hidden"
+        className="absolute left-1/2 top-[18vh] -translate-x-1/2 w-[min(640px,calc(100vw-32px))] rounded-card material-bar overflow-hidden"
         style={{ boxShadow: 'var(--shadow-sheet)', animation: closing ? 'nx-pop 120ms var(--ease-out) reverse both' : 'nx-pop 180ms var(--ease-out) both' }}
       >
         <div className="flex items-center gap-2.5 px-4 h-[52px]">

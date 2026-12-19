@@ -92,7 +92,7 @@ export default function PullDownMenu<T extends string | number>({ value, options
               onKeyDown={onKey}
               className={cn(
                 'fixed z-120 glass-strong outline-hidden overflow-y-auto overscroll-contain',
-                phone ? 'w-[250px] p-2 rounded-[26px] max-h-[60vh]' : 'min-w-[200px] max-w-[260px] p-[6px] rounded-[16px] max-h-[60vh]',
+                phone ? 'w-[250px] p-2 rounded-menu max-h-[60vh]' : 'min-w-[200px] max-w-[260px] p-[6px] rounded-[16px] max-h-[60vh]',
               )}
               style={{ left: pos.left, top: pos.top, bottom: pos.bottom, transformOrigin: pos.up ? 'bottom left' : 'top left' }}
               initial={{ opacity: 0, scale: 0.6, filter: 'blur(6px)' }}
@@ -110,7 +110,7 @@ export default function PullDownMenu<T extends string | number>({ value, options
                   onClick={() => choose(o.value)}
                   className={cn(
                     'w-full flex items-center gap-2 text-left text-label',
-                    phone ? 'min-h-[44px] px-4 rounded-[18px] text-[17px] active:bg-(--glass-hover)' : 'px-2.5 py-[5px] rounded-[10px] text-body',
+                    phone ? 'min-h-[44px] px-4 rounded-menu-item text-[17px] active:bg-(--glass-hover)' : 'px-2.5 py-[5px] rounded-[10px] text-body',
                     !phone && active === i && 'bg-accent text-white',
                     phone && active === i && 'bg-(--glass-hover)',
                   )}

@@ -53,7 +53,7 @@ export default function ActionSheet({ open, onClose, title, message, actions, ca
             animation: closing ? 'nx-sheet-up 220ms var(--ease-sheet) reverse both' : 'nx-sheet-up 300ms var(--ease-sheet) both',
           }}
         >
-          <div className="glass-strong rounded-[26px] overflow-hidden text-center">
+          <div className="glass-strong rounded-menu overflow-hidden text-center">
             {(title || message) && (
               <div className="px-4 py-3.5 hairline-b">
                 {title && <p id={titleId} className="text-[13px] font-semibold text-label2">{title}</p>}

@@ -661,7 +661,7 @@ export default function IptvPlayerPage() {
             {next && <p className="text-[12px] text-white/60 truncate">Ensuite, {fmtTime(next.start)} : {next.title}</p>}
           </div>
         )}
-        <div className="w-full sm:w-[min(680px,calc(100%-32px))] glass-media rounded-[26px] px-2 py-1.5 sm:px-3">
+        <div className="w-full sm:w-[min(680px,calc(100%-32px))] glass-media rounded-menu px-2 py-1.5 sm:px-3">
           {dvr && (
             <div className="flex items-center gap-2 px-2 pt-1 text-[11px] text-white/80 tabular">
               <input type="range" className="flex-1" min={dvr.start} max={dvr.end} step={1} value={dvr.now} style={{ accentColor: 'white' }}

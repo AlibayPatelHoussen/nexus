@@ -192,7 +192,7 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2.5 text-[15px] text-white/70 tabular">
               {meta.length > 0 && <span>{meta.join(' · ')}</span>}
               {badges.map((b) => (
-                <span key={b} className="inline-flex items-center gap-0.5 h-[18px] px-1 rounded-[4px] border-[1.5px] border-white/60 text-[11px] font-bold leading-none text-white/80">{b}</span>
+                <span key={b} className="inline-flex items-center gap-0.5 h-[18px] px-1 rounded-tiny border-[1.5px] border-white/60 text-[11px] font-bold leading-none text-white/80">{b}</span>
               ))}
             </p>
           )}

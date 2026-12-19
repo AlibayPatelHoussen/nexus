@@ -298,7 +298,7 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
           {filtered ? `${filtered.total} résultat${filtered.total > 1 ? 's' : ''}` : 'Recherche…'}
         </p>
         {loadFiltered ? (
-          <div className={MEDIA_GRID}>{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-2/3 rounded-[8px]" />)}</div>
+          <div className={MEDIA_GRID}>{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-2/3 rounded-control" />)}</div>
         ) : filtered && filtered.items.length > 0 ? (
           <>
             {view === 'list' ? <MediaList items={filtered.items} /> : (

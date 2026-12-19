@@ -28,7 +28,7 @@ export default function TransferToasts() {
             <span className="block font-semibold text-label">{title}</span>
             <span className="block text-label2 mt-0.5 wrap-break-word">{body}</span>
           </button>
-          <button className="p-1 -m-0.5 rounded-[6px] text-label2 hoverable" onClick={() => toast.dismiss(t.id)} aria-label="Fermer">
+          <button className="p-1 -m-0.5 rounded-small text-label2 hoverable" onClick={() => toast.dismiss(t.id)} aria-label="Fermer">
             <X size={14} strokeWidth={1.75} />
           </button>
         </div>

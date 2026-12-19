@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Rounded corners from the design tokens
+- 61 corners written by hand now use the design's tokens where the value is the same (menus 26 px and their selected item 18 px, controls 8 px, small thumbnails and buttons 6 px, badges 4 px, cards 14 px): nothing changes on screen, one place to change them all
+
 ### Changed — The logs no longer fill the disk
 - The server's logs (`/opt/nexus/logs`: the backend's output and errors, the automatic deploys) start a new file every day (sooner past 50 MB), keep 7 days, compressed (logrotate, set by the deploy; without sudo, the deploy says the one command to run)
 - The backend's output in those files is plain text (no more colour codes)

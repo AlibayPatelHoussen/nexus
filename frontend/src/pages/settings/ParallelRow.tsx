@@ -32,7 +32,7 @@ export default function ParallelRow() {
       {data && (
         // iOS 26 pop-up button: the value, a menu with a checkmark
         <PullDownMenu label="Téléchargements simultanés" value={data.parallel} options={options} onChange={change}
-          className={cn('flex items-center gap-1 -mr-1.5 px-1.5 min-h-[44px] rounded-[8px] text-label2 tabular hoverable', !phone && 'min-h-[28px]')}>
+          className={cn('flex items-center gap-1 -mr-1.5 px-1.5 min-h-[44px] rounded-control text-label2 tabular hoverable', !phone && 'min-h-[28px]')}>
           {data.parallel}
           <ChevronsUpDown size={phone ? 16 : 13} strokeWidth={2} aria-hidden="true" />
         </PullDownMenu>

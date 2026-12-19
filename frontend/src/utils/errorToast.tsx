@@ -37,7 +37,7 @@ export function showError(title: string, message: string) {
           </>
         )}
       </div>
-      <button className="p-1 -m-0.5 rounded-[6px] text-label2 hoverable" onClick={() => toast.dismiss(t.id)} aria-label="Fermer">
+      <button className="p-1 -m-0.5 rounded-small text-label2 hoverable" onClick={() => toast.dismiss(t.id)} aria-label="Fermer">
         <X size={14} strokeWidth={1.75} />
       </button>
     </div>

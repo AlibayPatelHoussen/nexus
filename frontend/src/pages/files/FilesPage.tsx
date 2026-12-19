@@ -288,15 +288,15 @@ export default function FilesPage() {
               key={entry.path}
               type="button"
               role="listitem"
-              className="flex flex-col items-center gap-1.5 p-2 rounded-[8px] text-center outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+              className="flex flex-col items-center gap-1.5 p-2 rounded-control text-center outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
               onClick={(e) => select(entry, e)}
               onDoubleClick={() => open(entry)}
               {...menu.bind(itemsFor(entry), entry.name)}
               aria-pressed={on}
               aria-label={entry.name}
             >
-              <span className={cn('p-2 rounded-[8px]', on && 'bg-fill')}><FileIcon entry={entry} size={44} /></span>
-              <span className={cn('text-subhead w-full px-1 rounded-[4px] line-clamp-2 break-all', on ? 'bg-accent text-white' : 'text-label')}>{entry.name}</span>
+              <span className={cn('p-2 rounded-control', on && 'bg-fill')}><FileIcon entry={entry} size={44} /></span>
+              <span className={cn('text-subhead w-full px-1 rounded-tiny line-clamp-2 break-all', on ? 'bg-accent text-white' : 'text-label')}>{entry.name}</span>
             </button>
           )
         })}
@@ -385,7 +385,7 @@ export default function FilesPage() {
               {breadcrumbs.map((c, i) => (
                 <span key={c.path} className="flex items-center gap-0.5 shrink-0">
                   {i > 0 && <ChevronRight size={11} strokeWidth={2} aria-hidden="true" />}
-                  <Link to={`/files?path=${encodeURIComponent(c.path)}`} className={cn('flex items-center gap-1 px-1 rounded-[4px] hover:bg-fill', i === breadcrumbs.length - 1 && 'text-label')}>
+                  <Link to={`/files?path=${encodeURIComponent(c.path)}`} className={cn('flex items-center gap-1 px-1 rounded-tiny hover:bg-fill', i === breadcrumbs.length - 1 && 'text-label')}>
                     <Folder size={11} strokeWidth={1.75} className="text-accent" aria-hidden="true" />
                     {c.label === '/' ? 'Racine' : c.label}
                   </Link>
@@ -520,7 +520,7 @@ function Editor({ entry, onClose }: { entry: FileEntry; onClose: () => void }) {
     >
       {loading ? <SkeletonLines /> : (
         <textarea
-          className="w-full h-full min-h-[50vh] p-3 rounded-[8px] resize-none outline-hidden font-mono text-[13px] leading-relaxed text-label bg-surface2"
+          className="w-full h-full min-h-[50vh] p-3 rounded-control resize-none outline-hidden font-mono text-[13px] leading-relaxed text-label bg-surface2"
           style={{ boxShadow: 'inset 0 0 0 .5px var(--separator)' }}
           value={content}
           onChange={(e) => setContent(e.target.value)}
@@ -536,7 +536,7 @@ function Editor({ entry, onClose }: { entry: FileEntry; onClose: () => void }) {
 /** The file's text while it loads: lines of different lengths, like code. */
 function SkeletonLines() {
   return (
-    <div className="flex flex-col gap-2.5 p-3 rounded-[8px] bg-surface2 min-h-[50vh]" aria-busy="true" aria-label="Chargement du fichier">
+    <div className="flex flex-col gap-2.5 p-3 rounded-control bg-surface2 min-h-[50vh]" aria-busy="true" aria-label="Chargement du fichier">
       {Array.from({ length: 14 }, (_, i) => <Skeleton key={i} className="h-3" style={{ width: `${25 + ((i * 37) % 65)}%` }} />)}
     </div>
   )

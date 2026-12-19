@@ -340,7 +340,7 @@ export default function TerminalPage() {
             <button
               key={k.label}
               type="button"
-              className="px-3 min-w-[44px] h-[38px] rounded-[6px] text-[15px] font-mono text-label shrink-0 active:opacity-60"
+              className="px-3 min-w-[44px] h-[38px] rounded-small text-[15px] font-mono text-label shrink-0 active:opacity-60"
               style={{ background: 'var(--seg-on)', boxShadow: '0 1px 0 rgba(0,0,0,.25)' }}
               // Never opens the soft keyboard (owner's request); if it is already open, it stays
               // open (the button does not take the focus from the terminal)
