@@ -4,7 +4,9 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '.
 import { collect, isTorrent, parseSourceId, SOURCES, langLabel, type Source } from './downloadScripts'
 import { actOn, createDownload, getDetails, listDownloads } from './downloads'
 import { addFavorite, assertChannelId, getChannel, listChannels, removeFavorite } from './iptv'
+import { findTitle, libraryOnSite } from './jarvisFind'
 import { deleteMediaEverywhere } from './libraryDelete'
+import { libraryEpisodes } from './libraryDownload'
 import { isLibraryType, LIBRARY_TYPES, scanLibrary, type LibraryType } from './libraryScan'
 import { MediaScanner } from './scanner'
 import { searchSql } from '../utils/search'
@@ -34,7 +36,9 @@ interface ToolDef {
 
 // ─── Small helpers ────────────────────────────────────────────────────────
 
-const text = (v: unknown, max = 200): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+/** A text argument (a number given by the model counts as its text: « episodes: 2 »). */
+const text = (v: unknown, max = 200): string =>
+  (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '').trim().slice(0, max)
 const LIBRARY_NAMES: Record<LibraryType, string> = {
   films: 'Films', series: 'Séries', animes: 'Animes', manga: 'Manga', youtube: 'YouTube',
 }
@@ -77,6 +81,32 @@ export function parseNumbers(spec: unknown, available: number[]): number[] {
   return [...out].sort((a, b) => a - b)
 }
 
+/** [1,2,3,5,7,8] → « 1-3, 5, 7-8 » */
+export function ranges(ns: number[]): string {
+  if (!ns.length) return 'aucun'
+  const parts: string[] = []
+  let start = ns[0], prev = ns[0]
+  for (const n of [...ns.slice(1), NaN]) {
+    if (n === prev + 1) { prev = n; continue }
+    parts.push(start === prev ? `${start}` : `${start}-${prev}`)
+    start = prev = n
+  }
+  return parts.join(', ')
+}
+
+/** The library's season number of a site's season: movix gives numbers, anime-sama « saison2 » (films, OAV…: none). */
+function seasonNumberOf(id: string | number): number | null {
+  if (typeof id === 'number') return Number.isInteger(id) ? id : null
+  const m = /^(?:saison)?(\d+)$/i.exec(id)
+  return m ? Number(m[1]) : null
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const ALL = /^(tout|tous|toutes|all|\*)$/i
+const isSourceId = (id: string) => {
+  try { parseSourceId(id); return true } catch { return false }
+}
+
 // ─── Download search cache (title / poster / versions of an id) ──────────
 
 interface SearchHit {
@@ -108,6 +138,126 @@ function bestVersion(versions: NonNullable<SearchHit['versions']>, language?: st
   const score = (v: (typeof list)[number]) => ({ 3: 30, 4: 20, 2: 15, 1: 5, 0: 3 }[resRank(v.resolution)] ?? 0)
     + Math.log10(v.seeders + 1) * 10 - (v.size_bytes && v.size_bytes > 15 * 1024 ** 3 ? 15 : 0)
   return list.length ? list.reduce((a, b) => (score(b) > score(a) ? b : a)) : null
+}
+
+// ─── Queueing a download (an id of a site) ───────────────────────────────
+
+/** Puts the episodes / chapters asked of a site's title in the queue; a sentence for the model. */
+async function queueDownload(id: string, args: Args, user: NexusUser, media?: string): Promise<string> {
+  const { source, kind } = parseSourceId(id)
+  const hit = recall(id)
+  const force = args.forcer === true || args.forcer === 'true'
+  const langWanted = text(args.langue, 12).toUpperCase()
+
+  if (isTorrent(source)) {
+    if (!hit?.versions?.length) return 'Torrent : refais d’abord la recherche (nexus_chercher_telechargement).'
+    if (hit.kind !== 'film') return 'Pour une série en torrent, utilise plutôt anime-sama ou movix (épisodes au choix).'
+    const version = hit.versions.find((v) => v.id === id) ?? bestVersion(hit.versions, langWanted || undefined)
+    if (!version) return 'Aucune version partagée en ce moment pour ce torrent.'
+    const job = await createDownload({ id: version.id, title: hit.title, poster_url: hit.poster_url ?? null, item: hit.id,
+      version: { resolution: version.resolution, language: version.language }, force }, user.id)
+    return `« ${job.title} » ajouté à la file (${[version.resolution, version.language, version.size].filter(Boolean).join(' · ')}).`
+  }
+
+  const base = { id, title: hit?.title ?? '', poster_url: hit?.poster_url ?? null, force, ...(media ? { media } : {}) }
+  if (kind === 'film' || kind === 'youtube') {
+    const title = base.title || String((await getDetails(id).catch(() => ({} as Record<string, unknown>))).title ?? '')
+    const job = await createDownload({ ...base, title: title || id, ...(kind === 'film' && source !== 'films' && langWanted ? { lang: langWanted } : {}) }, user.id)
+    return `« ${job.title} » ajouté à la file des téléchargements.`
+  }
+
+  const d = await getDetails(id) as { title?: string; poster_url?: string | null; seasons?: { id: string | number; lang?: string; langs?: string[]; label: string; episodes: { n: number; available?: boolean }[] }[]; langs?: ({ lang: string; label?: string; chapters?: { n: number }[] } | string)[] }
+  const title = base.title || d.title || id
+  if (kind === 'manga') {
+    const editions = (d.langs ?? []).filter((l): l is { lang: string; label?: string; chapters?: { n: number }[] } => typeof l !== 'string')
+    if (!editions.length) return 'Aucun chapitre disponible pour ce manga.'
+    const pool = langWanted ? editions.filter((l) => l.lang === langWanted) : editions
+    if (!pool.length) return `Pas d’édition ${langWanted}. Éditions : ${editions.map((l) => l.lang).join(', ')}`
+    const spec = text(args.chapitres, 300)
+    if (!spec) {
+      return `« ${title} » : ${pool.map((l) => `${l.label || langLabel(l.lang)} (langue ${l.lang}) chapitres ${ranges((l.chapters ?? []).map((c) => c.n))}`).join(' ; ')}. `
+        + 'Demande à l’utilisateur quels chapitres, puis rappelle nexus_telecharger avec le même titre et chapitres (« tout » pour tous).'
+    }
+    // The edition that has the most of the requested chapters; plain VF first on a tie
+    const rank = (l: (typeof pool)[number]) => [
+      parseNumbers(spec, (l.chapters ?? []).map((c) => c.n))
+        .filter((n) => (l.chapters ?? []).some((c) => c.n === n)).length,
+      l.lang === 'VF' ? 2 : l.lang.startsWith('VF') ? 1 : 0,
+    ]
+    const edition = pool.reduce((a, b) => {
+      const [ra, rb] = [rank(a), rank(b)]
+      return rb[0] > ra[0] || (rb[0] === ra[0] && rb[1] > ra[1]) ? b : a
+    })
+    const chapters = parseNumbers(spec, (edition.chapters ?? []).map((c) => c.n))
+      .filter((n) => ALL.test(spec) || (edition.chapters ?? []).some((c) => c.n === n))
+    if (!chapters.length) return `Aucun chapitre correspondant (disponibles en ${edition.lang} : ${ranges((edition.chapters ?? []).map((c) => c.n))}).`
+    const job = await createDownload({ ...base, title, lang: edition.lang, chapters, force }, user.id)
+    return `« ${job.title} » : ${chapters.length} chapitre(s) ajouté(s) à la file (${edition.lang}).`
+  }
+
+  // anime / serie
+  const seasons = d.seasons ?? []
+  if (!seasons.length) return 'Aucune saison disponible.'
+  const wanted = text(args.saison, 40).toLowerCase()
+  const spec = text(args.episodes, 300)
+  const available = (s: (typeof seasons)[number]) => s.episodes.filter((e) => e.available !== false).map((e) => e.n)
+  const seasonIds = [...new Set(seasons.map((s) => String(s.id)))]
+  const describe = (sid: string) => {
+    const same = seasons.filter((s) => String(s.id) === sid)
+    return `${same[0].label} (épisodes ${ranges([...new Set(same.flatMap(available))].sort((a, b) => a - b))})`
+  }
+  if (!wanted && !spec) {
+    return `« ${title} » : ${seasonIds.slice(0, 12).map(describe).join(', ')}${seasonIds.length > 12 ? '…' : ''}. `
+      + 'Demande à l’utilisateur quelle saison ou quels épisodes, puis rappelle nexus_telecharger avec le même titre, saison et episodes (« tout » pour toute la saison).'
+  }
+  const digits = wanted.match(/\d+/)?.[0]
+  const sameSeason = (s: (typeof seasons)[number]) => !wanted
+    || String(s.id).toLowerCase() === wanted || s.label.toLowerCase() === wanted
+    || (!!digits && (String(s.id).match(/\d+/)?.[0] === digits || s.label.match(/\d+/)?.[0] === digits))
+  let candidates = seasons.filter(sameSeason)
+  if (!candidates.length) return `Saison « ${wanted} » introuvable. Saisons : ${seasons.map((s) => `${s.label} (${s.id})`).join(', ')}`
+  // No season named: the one holding the episodes asked, numbered seasons before films / OAV
+  if (!wanted && spec && !ALL.test(spec)) {
+    const asked = parseNumbers(spec, [])
+    const holds = (s: (typeof seasons)[number]) => asked.filter((n) => available(s).includes(n)).length
+    const most = Math.max(...candidates.map(holds))
+    if (most > 0) candidates = candidates.filter((s) => holds(s) === most)
+  }
+  const seasonId = String((candidates.find((s) => seasonNumberOf(s.id) != null) ?? candidates[0]).id)
+  const variants = seasons.filter((s) => String(s.id) === seasonId)
+  let season = variants[0]
+  let lang = langWanted
+  if (kind === 'anime') {
+    season = variants.find((s) => s.lang === langWanted) ?? variants.find((s) => s.lang === 'VOSTFR') ?? variants[0]
+    lang = season.lang ?? langWanted
+  } else if (!lang || !(season.langs ?? []).includes(lang)) {
+    lang = season.langs?.[0] ?? lang
+  }
+  const inSeason = available(season)
+  let episodes = parseNumbers(spec || 'tout', inSeason)
+  if (inSeason.length) episodes = episodes.filter((n) => inSeason.includes(n))
+  if (!episodes.length) return `Aucun épisode correspondant dans ${season.label}${lang ? ` (${lang})` : ''} : épisodes ${ranges(inSeason)}.`
+
+  // Already in the library (any site, or put there by hand), in that language
+  let had: number[] = []
+  const number = seasonNumberOf(season.id)
+  if (media && !force && number != null) {
+    const { rows } = await query<{ file_path: string }>('SELECT file_path FROM media_items WHERE id = $1', [media])
+    if (rows[0]) {
+      const library = await libraryEpisodes({ id: media, file_path: rows[0].file_path })
+      had = episodes.filter((n) => library.some((e) => e.season === number && e.episode === n
+        && (!lang || !e.langs.length || e.langs.includes(lang))))
+      episodes = episodes.filter((n) => !had.includes(n))
+      if (!episodes.length) {
+        return `« ${title} » — ${season.label}${lang ? ` (${lang})` : ''} : déjà dans la bibliothèque (épisode(s) ${ranges(had)}). forcer=true pour les retélécharger.`
+      }
+    }
+  }
+  const job = await createDownload({ ...base, title, season: String(season.id), episodes, ...(lang ? { lang } : {}), force }, user.id)
+  const others = !wanted && ALL.test(spec) ? seasonIds.filter((sid) => sid !== seasonId) : []
+  return `« ${job.title} » — ${season.label}${lang ? ` (${lang})` : ''} : ${episodes.length} épisode(s) ajouté(s) à la file.`
+    + (had.length ? ` Déjà dans la bibliothèque : ${ranges(had)}.` : '')
+    + (others.length ? ` Autres saisons : ${others.slice(0, 12).map(describe).join(', ')} — rappelle avec saison pour les avoir aussi.` : '')
 }
 
 // ─── The tools ─────────────────────────────────────────────────────────────
@@ -166,7 +316,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'nexus_chercher_media',
-    description: 'Cherche un titre déjà présent dans la bibliothèque Nexus (film, série, anime, manga, vidéo YouTube) : type, année, épisodes / chapitres présents, identifiant et dossier.',
+    description: 'Cherche un titre DÉJÀ présent dans la bibliothèque Nexus (film, série, anime, manga, vidéo YouTube) : type, année, épisodes / chapitres présents, identifiant et dossier. Pas pour télécharger : pour ça, nexus_telecharger avec le titre.',
     parameters: { type: 'object', properties: {
       recherche: { type: 'string', description: 'Titre (ou partie du titre)' },
       type: { type: 'string', description: 'Limiter à une bibliothèque', enum: TYPE_ENUM },
@@ -242,7 +392,7 @@ const TOOLS: ToolDef[] = [
   // ── Downloads ──
   {
     name: 'nexus_chercher_telechargement',
-    description: 'Cherche un film, une série, un anime, un manga, un comic ou une vidéo YouTube à télécharger, sur toutes les sources de Nexus (anime-sama, comics-tracker, movix, tiprov, OxTorrent, Torrent911, YouTube). Renvoie des identifiants à passer à nexus_details_telechargement puis nexus_telecharger.',
+    description: 'Liste ce que les sites de téléchargement de Nexus proposent pour un titre (anime-sama, comics-tracker, movix, tiprov, OxTorrent, Torrent911, YouTube), sans rien télécharger. Seulement si l’utilisateur veut voir les résultats : pour télécharger, appelle directement nexus_telecharger avec le titre.',
     parameters: { type: 'object', properties: {
       recherche: { type: 'string', description: 'Titre à chercher, ex. « One Piece », « Dune »' },
       type: { type: 'string', description: 'Garder seulement ce type', enum: ['film', 'serie', 'anime', 'manga', 'youtube'] },
@@ -271,7 +421,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'nexus_details_telechargement',
-    description: 'Saisons, épisodes (anime / série) ou chapitres (manga) disponibles pour un résultat de nexus_chercher_telechargement, avec les langues et ce qui est déjà téléchargé.',
+    description: 'Saisons, épisodes (anime / série) ou chapitres (manga) disponibles pour un résultat de nexus_chercher_telechargement, avec les langues et ce qui est déjà téléchargé. Sans rien télécharger.',
     parameters: { type: 'object', properties: {
       id: { type: 'string', description: 'Identifiant renvoyé par nexus_chercher_telechargement' },
     }, required: ['id'] },
@@ -287,17 +437,7 @@ const TOOLS: ToolDef[] = [
       }
       if (kind === 'film' || kind === 'youtube') return 'Film / vidéo : se télécharge en entier, appelle directement nexus_telecharger.'
       const d = await getDetails(id) as { title?: string; seasons?: { id: string | number; lang?: string; langs?: string[]; label: string; episodes: { n: number; downloaded: boolean | string[]; available?: boolean }[] }[]; langs?: ({ lang: string; label?: string; chapters?: { n: number; downloaded: boolean }[] } | string)[] }
-      const range = (ns: number[]) => {
-        if (!ns.length) return 'aucun'
-        const parts: string[] = []
-        let start = ns[0], prev = ns[0]
-        for (const n of [...ns.slice(1), NaN]) {
-          if (n === prev + 1) { prev = n; continue }
-          parts.push(start === prev ? `${start}` : `${start}-${prev}`)
-          start = prev = n
-        }
-        return parts.join(', ')
-      }
+      const range = ranges
       const lines = [`${d.title ?? id} :`]
       if (kind === 'manga') {
         for (const l of d.langs ?? []) {
@@ -319,87 +459,44 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'nexus_telecharger',
-    description: 'Met un téléchargement dans la file de Nexus. Film / vidéo : juste l’id. Anime / série : saison + épisodes. Manga : chapitres. Les fichiers arrivent dans la bibliothèque, qui est analysée à la fin.',
+    description: 'Télécharge un film, des épisodes d’une série ou d’un anime, ou des chapitres d’un manga / comic. Donne le titre comme l’utilisateur le dit (titre), et saison / episodes / chapitres s’il les donne : Nexus trouve lui-même le titre (bibliothèque, puis sites), le site et la langue. Ex. « télécharge l’épisode 2 de One Piece » → titre « One Piece », episodes « 2 ». Les fichiers arrivent dans la bibliothèque.',
     parameters: { type: 'object', properties: {
-      id: { type: 'string', description: 'Identifiant (nexus_chercher_telechargement ou version torrent de nexus_details_telechargement)' },
-      saison: { type: 'string', description: 'Anime / série : saison (id de nexus_details_telechargement, ex. « 1 » ou « saison1 »)' },
+      titre: { type: 'string', description: 'Titre à télécharger, ex. « One Piece », « Dune »' },
+      saison: { type: 'string', description: 'Série / anime : numéro de saison, ex. « 2 »' },
+      episodes: { type: 'string', description: 'Série / anime : « 3 », « 1-12 », « 1-5,8 » ou « tout »' },
+      chapitres: { type: 'string', description: 'Manga / comic : « 1050 », « 1000-1010 » ou « tout »' },
       langue: { type: 'string', description: 'VOSTFR, VF… (défaut : VOSTFR pour les animes, sinon la première disponible)' },
-      episodes: { type: 'string', description: 'Anime / série : « 3 », « 1-12 », « 1-5,8 » ou « tout »' },
-      chapitres: { type: 'string', description: 'Manga : « 1050 », « 1000-1010 » ou « tout »' },
+      type: { type: 'string', description: 'Seulement si l’utilisateur le précise, ou pour départager deux titres du même nom', enum: ['film', 'serie', 'anime', 'manga', 'youtube'] },
+      annee: { type: 'string', description: 'Année du titre, seulement pour départager deux titres du même nom' },
+      id: { type: 'string', description: 'Facultatif : identifiant exact renvoyé par un outil Nexus, jamais inventé' },
       forcer: { type: 'boolean', description: 'true pour retélécharger ce qui l’est déjà' },
-    }, required: ['id'] },
+    }, required: [] },
     adminOnly: true,
     run: async (args, user) => {
-      const id = text(args.id, 2000)
-      const { source, kind } = parseSourceId(id)
-      const hit = recall(id)
-      const force = args.forcer === true
-      const langWanted = text(args.langue, 12).toUpperCase()
-
-      if (isTorrent(source)) {
-        if (!hit?.versions?.length) return 'Torrent : refais d’abord la recherche (nexus_chercher_telechargement).'
-        if (hit.kind !== 'film') return 'Pour une série en torrent, utilise plutôt anime-sama ou movix (épisodes au choix).'
-        const version = hit.versions.find((v) => v.id === id) ?? bestVersion(hit.versions, langWanted || undefined)
-        if (!version) return 'Aucune version partagée en ce moment pour ce torrent.'
-        const job = await createDownload({ id: version.id, title: hit.title, poster_url: hit.poster_url ?? null, item: hit.id,
-          version: { resolution: version.resolution, language: version.language }, force }, user.id)
-        return `« ${job.title} » ajouté à la file (${[version.resolution, version.language, version.size].filter(Boolean).join(' · ')}).`
-      }
-
-      const base = { id, title: hit?.title ?? '', poster_url: hit?.poster_url ?? null, force }
-      if (kind === 'film' || kind === 'youtube') {
-        const title = base.title || String((await getDetails(id).catch(() => ({} as Record<string, unknown>))).title ?? '')
-        const job = await createDownload({ ...base, title: title || id, ...(kind === 'film' && source !== 'films' && langWanted ? { lang: langWanted } : {}) }, user.id)
-        return `« ${job.title} » ajouté à la file des téléchargements.`
-      }
-
-      const d = await getDetails(id) as { title?: string; poster_url?: string | null; seasons?: { id: string | number; lang?: string; langs?: string[]; label: string; episodes: { n: number; available?: boolean }[] }[]; langs?: ({ lang: string; chapters?: { n: number }[] } | string)[] }
-      const title = base.title || d.title || id
-      if (kind === 'manga') {
-        const editions = (d.langs ?? []).filter((l): l is { lang: string; chapters?: { n: number }[] } => typeof l !== 'string')
-        if (!editions.length) return 'Aucun chapitre disponible pour ce manga.'
-        const pool = langWanted ? editions.filter((l) => l.lang === langWanted) : editions
-        if (!pool.length) return `Pas d’édition ${langWanted}. Éditions : ${editions.map((l) => l.lang).join(', ')}`
-        // The edition that has the most of the requested chapters; plain VF first on a tie
-        const rank = (l: (typeof pool)[number]) => [
-          parseNumbers(args.chapitres, (l.chapters ?? []).map((c) => c.n))
-            .filter((n) => (l.chapters ?? []).some((c) => c.n === n)).length,
-          l.lang === 'VF' ? 2 : l.lang.startsWith('VF') ? 1 : 0,
-        ]
-        const edition = pool.reduce((a, b) => {
-          const [ra, rb] = [rank(a), rank(b)]
-          return rb[0] > ra[0] || (rb[0] === ra[0] && rb[1] > ra[1]) ? b : a
+      const titre = text(args.titre, 200)
+      let id = text(args.id, 2000)
+      let media: string | undefined
+      let note = ''
+      if (UUID.test(id)) {
+        // A library title (nexus_chercher_media): the site its files came from
+        const found = await libraryOnSite(id)
+        if (!found) return 'Ce titre de la bibliothèque est introuvable sur les sites de téléchargement en ce moment.'
+        ;({ id, media, note } = found)
+        remember(found.hit as unknown as SearchHit)
+      } else if (!id || (!isSourceId(id) && (titre || !id.includes(':')))) {
+        // The title in words (an id made up by the model, or a title given as id, too)
+        const words = titre || id
+        if (words.length < 2 || /[\0\r\n]/.test(words)) throw new ValidationError('Donne le titre à télécharger (titre)')
+        const found = await findTitle(words, {
+          type: args.type, annee: args.annee, timeoutMs: SEARCH_MS(),
+          episodes: !!(text(args.episodes) || text(args.saison)), chapters: !!text(args.chapitres),
         })
-        const chapters = parseNumbers(args.chapitres, (edition.chapters ?? []).map((c) => c.n))
-          .filter((n) => !args.chapitres || /tout|all|\*/i.test(String(args.chapitres))
-            || (edition.chapters ?? []).some((c) => c.n === n))
-        if (!chapters.length) return `Aucun chapitre correspondant (disponibles en ${edition.lang}).`
-        const job = await createDownload({ ...base, title, lang: edition.lang, chapters, force }, user.id)
-        return `« ${job.title} » : ${chapters.length} chapitre(s) ajouté(s) à la file (${edition.lang}).`
+        if (typeof found === 'string') return found
+        ;({ id, media, note } = found)
+        remember(found.hit as unknown as SearchHit)
       }
-
-      // anime / serie
-      const seasons = d.seasons ?? []
-      if (!seasons.length) return 'Aucune saison disponible.'
-      const wanted = text(args.saison, 40).toLowerCase()
-      const digits = wanted.match(/\d+/)?.[0]
-      const sameSeason = (s: (typeof seasons)[number]) => !wanted
-        || String(s.id).toLowerCase() === wanted || s.label.toLowerCase() === wanted
-        || (!!digits && (String(s.id).match(/\d+/)?.[0] === digits || s.label.match(/\d+/)?.[0] === digits))
-      const candidates = seasons.filter(sameSeason)
-      if (!candidates.length) return `Saison « ${wanted} » introuvable. Saisons : ${seasons.map((s) => `${s.label} (${s.id})`).join(', ')}`
-      let season = candidates[0]
-      let lang = langWanted
-      if (kind === 'anime') {
-        season = candidates.find((s) => s.lang === langWanted) ?? candidates.find((s) => s.lang === 'VOSTFR') ?? candidates[0]
-        lang = season.lang ?? langWanted
-      } else if (!lang || !(season.langs ?? []).includes(lang)) {
-        lang = season.langs?.[0] ?? lang
-      }
-      const episodes = parseNumbers(args.episodes, season.episodes.filter((e) => e.available !== false).map((e) => e.n))
-      if (!episodes.length) return 'Aucun épisode correspondant dans cette saison.'
-      const job = await createDownload({ ...base, title, season: String(season.id), episodes, ...(lang ? { lang } : {}), force }, user.id)
-      return `« ${job.title} » — ${season.label}${lang ? ` (${lang})` : ''} : ${episodes.length} épisode(s) ajouté(s) à la file.`
+      const out = await queueDownload(id, args, user, media)
+      return note ? `${out}\n${note}` : out
     },
   },
   {
@@ -494,6 +591,12 @@ export function manifest() {
   return {
     name: 'Nexus',
     description: 'Serveur multimédia : bibliothèque (films, séries, animes, mangas, YouTube), téléchargements, chaînes IPTV.',
+    /** Rules Jarvis adds to its model's prompt for these tools */
+    guide: [
+      'Pour télécharger, appelle directement nexus_telecharger avec le titre tel que l’utilisateur le dit, et saison / episodes / chapitres s’il les donne : Nexus trouve lui-même le titre, le site et la langue. N’invente jamais d’id.',
+      'Si nexus_telecharger pose une question (quels épisodes, quel titre), transmets-la à l’utilisateur.',
+      'Après un renommage ou une suppression de fichiers de médias, relance l’analyse de la bibliothèque concernée.',
+    ],
     tools: TOOLS.map((t) => ({
       name: t.name, description: t.description, parameters: t.parameters,
       confirm: !!t.confirm, roles: t.adminOnly ? ['admin'] : ['admin', 'user'],
