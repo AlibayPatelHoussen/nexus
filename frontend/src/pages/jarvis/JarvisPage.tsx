@@ -7,6 +7,7 @@ import toast from 'react-hot-toast'
 import Page from '@/components/shell/Page'
 import { useShell } from '@/components/shell/shellContext'
 import Button from '@/components/ui/Button'
+import { useConfirm } from '@/components/ui/useConfirm'
 import EmptyState from '@/components/ui/EmptyState'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import { spring } from '@/design/motion'
@@ -114,11 +115,13 @@ export default function JarvisPage() {
     refetchInterval: 60_000,
   })
   const ready = !!status?.configured && status.online
-  const { data: history, isLoading: historyLoading } = useQuery({
+  // Kept by Jarvis until « Nouvelle conversation »: read again each time the page opens
+  const { data: history, isLoading: historyLoading, isFetchedAfterMount } = useQuery({
     queryKey: ['jarvis', 'history'],
     queryFn:  jarvisService.history,
     enabled:  ready,
-    staleTime: Infinity,
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
   const { data: approvals = [] } = useQuery({
     queryKey: ['jarvis', 'approvals'],
@@ -136,20 +139,24 @@ export default function JarvisPage() {
   const scroller = useRef<HTMLDivElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const recognition = useRef<Recognition | null>(null)
-  const loaded = useRef(false)
+  // Something happened on this page: the history from Jarvis no longer replaces it
+  const touched = useRef(false)
+  const confirm = useConfirm()
 
   const push = useCallback((item: NewItem) => {
+    touched.current = true
     const id = nextId.current++
     setItems((all) => [...all, { ...item, id } as Item])
     return id
   }, [])
 
-  // Conversation kept by Jarvis (survives a reload)
+  // Conversation kept by Jarvis (survives leaving the page, a reload, a restart):
+  // the cached copy at once, then the one read again on opening
   useEffect(() => {
-    if (!history || loaded.current) return
-    loaded.current = true
+    if (!history || touched.current) return
     setItems(history.map((m) => ({ kind: m.role, id: nextId.current++, text: m.content })))
-  }, [history])
+    if (isFetchedAfterMount) touched.current = true
+  }, [history, isFetchedAfterMount])
 
   // Stay at the bottom while the answer arrives
   useEffect(() => {
@@ -202,6 +209,8 @@ export default function JarvisPage() {
       if (final && (viaVoice || readSpeakPref())) speak(final)
       if (!viaVoice && !phone) textarea.current?.focus()
       qc.invalidateQueries({ queryKey: ['jarvis', 'approvals'] })
+      // The cached copy shown at once next time stays up to date
+      qc.invalidateQueries({ queryKey: ['jarvis', 'history'] })
     }
   }, [busy, phone, push, qc])
 
@@ -226,6 +235,15 @@ export default function JarvisPage() {
 
   const clear = async () => {
     if (busy) return
+    if (items.length) {
+      const ok = await confirm({
+        title:   'Nouvelle conversation ?',
+        message: 'La discussion avec Jarvis est effacée. Ce qu’il a mémorisé sur toi (souvenirs, notes, tâches) reste.',
+        confirmLabel: 'Effacer',
+        danger: true,
+      })
+      if (!ok) return
+    }
     stopSpeaking()
     try {
       await jarvisService.clear()
