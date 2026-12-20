@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Jarvis downloads from a title
+- « Télécharge l'épisode 2 de One Piece »: Jarvis gives Nexus the title and the episodes as said (`nexus_telecharger` with `titre`), and Nexus does the rest — no more search / details / download steps a small model mixed up, no more made-up ids
+- The title: the library first (a series, an anime or a manga there by that name → the site its files came from, the job goes next to its files, the episodes already there are left out), else the download sites of what was asked (episodes → animes / series, chapters → mangas, else films first): the same name, anime-sama before movix for an anime, the latest year; the other works by that name are told with the answer (« ONE PIECE (série, 2023, movix) »), to ask again with `type` / `annee`
+- The season holding the episode asked (« épisode 63 » → the season that has it), VOSTFR by default for an anime; no episodes / chapters said: Jarvis asks which instead of taking everything; « tout » without a season: the first one, and the others are named
+- Jarvis' prompt takes Nexus' own rules for its tools (`guide` in the manifest)
+
 ### Fixed — Aperçu: the network as it is
 - iPhone: « Réseau » showed only what the server receives, under a name that read like all its traffic; it shows both now, ↓ received and ↑ sent (a film watched from Nexus, a backup going to Drive: that is ↑)
 - The rate counts the bytes between two readings of the server, timed by the server: a sample arriving late (the network, a tab waking up) no longer makes a peak or a hollow

@@ -192,7 +192,10 @@ JARVIS_TOOLS_SECRET=…  # lets Jarvis download, scan the library, open IPTV cha
 With `JARVIS_TOOLS_SECRET` set (and the same value as `JARVIS_HOST_SECRET` plus
 `JARVIS_HOST_TOOLS_URL=http://127.0.0.1:3001/api/jarvis/tools` in Jarvis' `.env`),
 Jarvis can act in Nexus: downloads, library report and scans, IPTV channels —
-with the rights of the Nexus account it talks for.
+with the rights of the Nexus account it talks for. « Télécharge l'épisode 2 de One Piece »
+is one call (`nexus_telecharger` with the title): Nexus finds the title itself — the
+library first (the site its files came from, the episodes it already has), else the
+download sites — and the season, the language, the site.
 
 ## Production Deployment
 
