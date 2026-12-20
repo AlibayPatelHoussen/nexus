@@ -53,6 +53,8 @@ export interface SystemStats {
     interface: string
     rx:        number
     tx:        number
+    /** When the server read the counters (ms) */
+    at?:       number
   }
   os: {
     platform: string

@@ -176,7 +176,12 @@ function PhoneOverview({ stats, history, services, servicesError }: OverviewProp
         <PhoneMeter label="Stockage" value={stats ? formatPercent(stats.disk.usedPercent) : null}>
           {stats && <CapacityBar percent={stats.disk.usedPercent} label="Espace disque utilisé" />}
         </PhoneMeter>
-        <PhoneMeter label="Réseau" value={stats ? formatRate(last(history.down)) : null}>
+        <PhoneMeter label="Réseau" value={stats ? (
+          <span className="flex flex-col text-caption leading-tight">
+            <span aria-label={`Reçu ${formatRate(last(history.down))}`}>↓ {formatRate(last(history.down))}</span>
+            <span aria-label={`Envoyé ${formatRate(last(history.up))}`}>↑ {formatRate(last(history.up))}</span>
+          </span>
+        ) : null}>
           <StatSparkline values={history.down} secondary={history.up} height={26} capacity={30} label="Débit réseau" />
         </PhoneMeter>
       </Group>
@@ -197,12 +202,12 @@ function PhoneOverview({ stats, history, services, servicesError }: OverviewProp
   )
 }
 
-function PhoneMeter({ label, value, children }: { label: string; value: string | null; children: React.ReactNode }) {
+function PhoneMeter({ label, value, children }: { label: string; value: React.ReactNode; children: React.ReactNode }) {
   return (
     <div role="listitem" className="nx-row relative flex items-center gap-3 px-4 min-h-row">
       <span className="w-[92px] shrink-0 text-label">{label}</span>
       <span className="flex-1 min-w-0 flex items-center *:w-full">{children}</span>
-      <span className="w-[86px] shrink-0 text-right text-label2 tabular">{value ?? '—'}</span>
+      <span className="min-w-[92px] shrink-0 text-right text-label2 tabular whitespace-nowrap">{value ?? '—'}</span>
     </div>
   )
 }

@@ -36,6 +36,8 @@ export interface SystemStats {
     interface: string
     rx: number
     tx: number
+    /** When the counters were read (ms): the rate is counted between two readings, not two arrivals */
+    at: number
   }
   os: {
     platform: string
@@ -87,6 +89,19 @@ async function refreshMediaStorage(): Promise<void> {
 }
 
 
+type Iface = Pick<si.Systeminformation.NetworkInterfacesData, 'iface' | 'ip4' | 'internal' | 'virtual' | 'operstate' | 'default'>
+
+/**
+ * The interfaces whose counters give the server's traffic: its network cards (wired, Wi-Fi), the same
+ * bytes whatever goes through them (a VPN, a bridge, Docker); without any (a container, a VM's own
+ * virtual card), the interface of the default route.
+ */
+export function measuredInterfaces(list: Iface[]): { measured: string[]; main: Iface | undefined } {
+  const main = list.find((n) => n.default && !n.internal) ?? list.find((n) => !n.internal && n.ip4 !== '')
+  const cards = list.filter((n) => !n.internal && !n.virtual && n.operstate !== 'down')
+  return { measured: cards.length ? cards.map((n) => n.iface) : main ? [main.iface] : [], main }
+}
+
 export class SystemService {
   static async getStats(): Promise<SystemStats> {
     // Trigger background refresh of media sizes if cache is older than 5 min
@@ -94,7 +109,7 @@ export class SystemService {
       refreshMediaStorage().catch(() => {})
     }
 
-    const [cpu, cpuInfo, mem, fsSize, temp, networkInterfaces, osInfo, time, netStats] =
+    const [cpu, cpuInfo, mem, fsSize, temp, networkInterfaces, osInfo, time] =
       await Promise.all([
         si.currentLoad(),
         si.cpu(),
@@ -104,18 +119,16 @@ export class SystemService {
         si.networkInterfaces(),
         si.osInfo(),
         si.time(),
-        si.networkStats(),
       ])
 
     // Main disk (filter loop devices)
     const mainDisk = fsSize.find(d => d.mount === '/' || d.mount === 'C:') || fsSize[0]
 
-    // Network interface
-    const activeIface = Array.isArray(networkInterfaces)
-      ? networkInterfaces.find(n => !n.internal && n.ip4 !== '')
-      : null
-
-    const netStat = netStats[0]
+    // Network: the cards' counters, read now (the rate is the difference between two readings)
+    const { measured, main } = measuredInterfaces(Array.isArray(networkInterfaces) ? networkInterfaces : [networkInterfaces])
+    const netStats = measured.length ? await si.networkStats(measured.join(',')) : []
+    const netAt = Date.now()
+    const sum = (k: 'rx_bytes' | 'tx_bytes') => netStats.reduce((n, s) => n + (Number(s[k]) || 0), 0)
     // Memory really used by programs: Linux fills free RAM with the disk cache,
     // which is given back at once when needed (what Activity Monitor / htop show)
     const memUsed = mem.available > 0 ? mem.total - mem.available : mem.active || mem.used
@@ -145,11 +158,12 @@ export class SystemService {
       temperature: temp.main ?? null,
       uptime:      time.uptime,
       network: {
-        status:    activeIface ? 'online' : 'offline',
-        ip:        activeIface?.ip4 || '',
-        interface: activeIface?.iface || '',
-        rx:        netStat?.rx_bytes || 0,
-        tx:        netStat?.tx_bytes || 0,
+        status:    main ? 'online' : 'offline',
+        ip:        main?.ip4 || '',
+        interface: measured.join(' + '),
+        rx:        sum('rx_bytes'),
+        tx:        sum('tx_bytes'),
+        at:        netAt,
       },
       os: {
         platform: osInfo.platform,

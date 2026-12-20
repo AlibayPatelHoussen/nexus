@@ -13,7 +13,8 @@ const EMPTY: StatsHistory = { cpu: [], mem: [], down: [], up: [] }
 /**
  * Keeps the last `size` samples of the live stats (the server sends one
  * every 3 s, so 60 samples = 3 minutes). Network throughput is derived from
- * the byte counters between two samples.
+ * the byte counters between two readings, timed by the server (a sample that
+ * arrives late through the network or a sleeping tab does not change the rate).
  */
 export function useStatsHistory(stats: SystemStats | null, size = 60): StatsHistory {
   const [history, setHistory] = useState<StatsHistory>(EMPTY)
@@ -21,7 +22,7 @@ export function useStatsHistory(stats: SystemStats | null, size = 60): StatsHist
 
   useEffect(() => {
     if (!stats) return
-    const now = Date.now()
+    const now = stats.network.at ?? Date.now()
     const p = prev.current
     let down = 0, up = 0
     if (p && now > p.t && stats.network.rx >= p.rx && stats.network.tx >= p.tx) {
