@@ -6,6 +6,7 @@ import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { _test, libraryKind } from '../../src/services/downloads'
 import type { DownloadRow } from '../../src/services/downloads'
+import { destFor } from '../../src/services/downloadScripts'
 import { makeToken } from '../helpers'
 
 /**
@@ -209,5 +210,32 @@ describe('Library « Télécharger »: every site', () => {
     } finally {
       await query('UPDATE media_items SET file_path = $2 WHERE id = $1', [frieren, path.join(animes, 'Frieren')])
     }
+  })
+
+  it('asked from Téléchargements or a follow, on any site: the show already in the library gets the episodes', async () => {
+    const folderOf = async (body: Record<string, unknown>) => {
+      const res = await request(app).post('/api/downloads').set(admin).send({ force: true, ...body })
+      expect(res.status).toBe(201)
+      const job = (await query<DownloadRow>('SELECT * FROM downloads WHERE id = $1', [res.body.data.id])).rows[0]
+      const args = _test.argsFor(job)
+      return { dest: job.dest_path, folder: args.find((a) => a.startsWith('--folder='))?.slice(9) ?? null }
+    }
+    // (renamed for Jellyfin by a test above)
+    const arcaneFolder = path.basename((await query<{ file_path: string }>('SELECT file_path FROM media_items WHERE id = $1', [arcane])).rows[0].file_path)
+    // movix: its id is the TMDB series, whatever movix calls it
+    expect(await folderOf({ id: 'movix:tv:94605', title: 'Arcane : League of Legends', lang: 'VF', season: '2', episodes: [1] }))
+      .toEqual({ dest: series, folder: arcaneFolder })
+    // A torrent: the TMDB id of its card
+    expect(await folderOf({ id: 'torrent911:serie:51-arcane-s02-multi-1080p', title: 'Arcane : League of Legends', tmdb_id: 94605 }))
+      .toEqual({ dest: series, folder: arcaneFolder })
+    // anime-sama (no TMDB id): the same name, in whichever library the show is
+    expect(await folderOf({ id: 'anisama:anime:frieren', title: 'Frieren', lang: 'VOSTFR', season: 'saison1', episodes: [5] }))
+      .toEqual({ dest: animes, folder: 'Frieren' })
+    expect(await folderOf({ id: 'movix:tv:209867', title: 'Frieren', lang: 'VOSTFR', season: '1', episodes: [5] }))
+      .toEqual({ dest: animes, folder: 'Frieren' })                          // an anime found on movix: with the animes
+    // Another show of that name (another TMDB series), a show the library does not have, a film: their own folder
+    expect(await folderOf({ id: 'movix:tv:1', title: 'Arcane', lang: 'VF', season: '1', episodes: [1] })).toEqual({ dest: series, folder: null })
+    expect(await folderOf({ id: 'oxtorrent:serie:77-the-bear-s01', title: 'The Bear' })).toEqual({ dest: series, folder: null })
+    expect(await folderOf({ id: 'movix:movie:94605', title: 'Arcane', lang: 'VF' })).toEqual({ dest: destFor('film'), folder: null })
   })
 })

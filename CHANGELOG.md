@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — One show, one folder, whatever the site
+- A series or an anime the library already has gets its new episodes in its own folder, from every site (movix, OxTorrent, Torrent911, anime-sama) and from everywhere (Téléchargements, a library title's « Télécharger », an automatic download, Jarvis): each site named its folders its own way, so the same show from two sites could make a second folder, a second title — an anime found on movix or among a torrent site's « Séries » even went to the series library
+- Nexus finds the show before the download starts: the same TMDB series (movix's id, a torrent card's TMDB id), else the only show of that name (a show of that name known as another TMDB series is another one), in the series or the animes library; the script is told its folder. A show the library does not have yet: its folder is made, as before
+- The scripts still find a folder already there on their own when Nexus did not name one (the same TMDB id in its `.nexus.json`, the same name in any spelling)
+
 ### Fixed — anime-sama: a downloaded episode joins its anime (no second « One Piece »)
 - anime-sama's episodes went to a folder named after the site's title, whatever the library already had: an anime already there under another name (renamed for Jellyfin « One Piece (1999) [tmdbid-37854] », a torrent's name) got a second folder, so the library showed it twice (episode 4 alone in a second « One Piece »)
 - anisama.py now saves into the anime's folder already there: from a library title's « Télécharger », its very folder (`--folder`); else the folder anime-sama's downloads of this work went to (kept in its `.nexus.json`), else the one named after it (any spelling, Jellyfin's or a torrent's name; several: the renamed / fullest one), else the only one named like another of its names. It never moves another folder's files (the title there would lose its progress)

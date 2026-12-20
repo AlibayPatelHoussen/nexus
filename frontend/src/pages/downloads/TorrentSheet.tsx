@@ -135,7 +135,7 @@ export default function TorrentSheet({ result, onClose, library }: { result: Tor
     const send = (j: Job, extra: Partial<NewDownload> = {}) => downloadsService.create({
       id: j.version.id, title: r.title, poster_url: originalImage(r.poster_url), part: j.part, item: j.item,
       version: { resolution: j.version.resolution, language: j.version.language },
-      ...(library ? { media: library.mediaId } : {}), ...extra,
+      ...(library ? { media: library.mediaId } : typeof r.tmdb_id === 'number' ? { tmdb_id: r.tmdb_id } : {}), ...extra,
     })
     try {
       for (const j of jobs) {

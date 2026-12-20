@@ -140,6 +140,18 @@ class SeriesFolder(unittest.TestCase):
         self.assertEqual(self.folder(), self.root / self.OX)
         self.assertTrue(part.exists())
 
+    def test_library_show_given_by_nexus(self):
+        # Nexus found the show in the library (same TMDB series): that folder, as it is, nothing merged
+        self.put("Mes séries Georgie", "S01E01.mkv")
+        self.put(self.OX, "S01E02.mkv", hint=258854)
+        self.assertEqual(nexus_cli.series_folder(self.root, self.OX, self.MOVIX, 258854, folder="Mes séries Georgie"),
+                         self.root / "Mes séries Georgie")
+        self.assertTrue((self.root / self.OX / "S01E02.mkv").exists())
+        # Only a folder of dest, by its plain name: else found as before
+        for bad in ("../x", "..", ".hidden", "-x", "Absent", "", None):
+            self.assertIsNone(nexus_cli.library_folder(self.root, bad), bad)
+            self.assertEqual(nexus_cli.series_folder(self.root, self.OX, self.MOVIX, 258854, folder=bad), self.root / self.OX)
+
     def test_torrent_release_folder(self):
         # The owner's server: a torrent folder at the root of /media/series, no .nexus.json
         rel = "Georgie.and.Mandys.First.Marriage.S02.MULTI.1080p.WEB.x264"

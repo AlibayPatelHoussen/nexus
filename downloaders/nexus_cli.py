@@ -122,7 +122,7 @@ def parser(description: str) -> argparse.ArgumentParser:
     p.add_argument("--lang", type=lambda s: s.upper())
     p.add_argument("--dest", metavar="DOSSIER")
     p.add_argument("--title", metavar="TITRE", help="films: the title chosen in Nexus (item and file name)")
-    p.add_argument("--folder", metavar="NOM", help="anisama: the library title's own folder in --dest (its « Télécharger »)")
+    p.add_argument("--folder", metavar="NOM", help="series / animes: the library show's own folder in --dest (Nexus found it)")
     p.add_argument("--limit", type=int, default=0)
     return p
 
@@ -824,7 +824,16 @@ def _files(folder: Path):
             and not p.name.startswith(".part-") and not any(s.startswith(".part-") for s in p.relative_to(folder).parts[:-1])]
 
 
-def series_folder(dest, title: str, default_name: str, tmdb_id=None, merge=True) -> Path:
+def library_folder(dest, folder):
+    """The library show's own folder in `dest` (--folder: Nexus found the show there, whatever the site
+    calls it), or None: only the plain name of a folder that is there (never a path, never hidden)."""
+    if not isinstance(folder, str) or not folder or folder != Path(folder).name or folder.startswith((".", "-")):
+        return None
+    p = Path(dest) / folder
+    return p if p.is_dir() else None
+
+
+def series_folder(dest, title: str, default_name: str, tmdb_id=None, merge=True, folder=None) -> Path:
     """The folder of this series in `dest`, whatever downloaded it first.
 
     Each script names folders its own way (movix « Titre_avec_underscores »,
@@ -833,7 +842,11 @@ def series_folder(dest, title: str, default_name: str, tmdb_id=None, merge=True)
     showed the series twice. The folder already there for this series — same TMDB
     id in its .nexus.json, or same name once spaces / punctuation are ignored (and
     no other TMDB id) — is used; when there are several, the others are merged
-    into the one with the most files (unless merge=False: only looked at)."""
+    into the one with the most files (unless merge=False: only looked at). The library show's folder
+    (`folder`, given by Nexus) comes first, as it is."""
+    found = library_folder(dest, folder)
+    if found:
+        return found
     dest = Path(dest)
     default = dest / default_name
     names = {norm_title(title), norm_title(default_name)} - {""}

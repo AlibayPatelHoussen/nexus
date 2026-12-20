@@ -806,8 +806,9 @@ def safe_name(text):
     return re.sub(r"\s+", " ", text)[:150] or "Torrent"
 
 
-def place(work_dir, kind, title, year, dest, tmdb_id=None):
-    """Moves the finished torrent where the library looks. Returns (folder, video files)."""
+def place(work_dir, kind, title, year, dest, tmdb_id=None, folder=None):
+    """Moves the finished torrent where the library looks (a series / anime: the library show's
+    folder when Nexus gives it). Returns (folder, video files)."""
     work = Path(work_dir)
     if kind == "film":
         target = Path(dest) / safe_name(f"{title} ({year})" if year else title)
@@ -824,7 +825,7 @@ def place(work_dir, kind, title, year, dest, tmdb_id=None):
         return target, [p for p in moved if p.suffix.lower() in VIDEO_EXTS]
     # A series / anime already downloaded by movix (« Titre_avec_underscores »), anime-sama or
     # under another title: same folder, so the library shows it once
-    target = nexus_cli.series_folder(dest, title, safe_name(title), tmdb_id)
+    target = nexus_cli.series_folder(dest, title, safe_name(title), tmdb_id, folder=folder)
     target.mkdir(parents=True, exist_ok=True)
     for entry in work.iterdir():
         if entry.name.startswith(".") or entry.suffix == ".aria2":
@@ -968,7 +969,7 @@ def json_download(args):
         return 2
     tmdb = tmdb_match(rel["title"], rel["year"], kind) if kind != "anime" else None
     title = (tmdb or {}).get("title") or rel["title"]
-    folder, paths = place(work, kind, title, rel["year"], dest, (tmdb or {}).get("id"))
+    folder, paths = place(work, kind, title, rel["year"], dest, (tmdb or {}).get("id"), getattr(args, "folder", None))
     shutil.rmtree(work, ignore_errors=True)
     if not paths:
         nexus_cli.emit("error", message="Aucune vidéo dans ce torrent", item=item, fatal=False)
