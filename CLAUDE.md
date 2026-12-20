@@ -75,6 +75,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   anonymous — one every 125 s —, `GCD_API_TOKEN` optional): the French album by its barcode (= ISBN-13; the GCD keeps the ISBN as
   printed, hyphens anyhow), then its ISBN hyphenated / ISBN-10 (`isbnLookups`), else the original series' first issue (`vo`); never
   in tests (`enrichComicsSoon`), `COMICS_INFO=off`.
+  Episodes' titles / stills / synopsis come from the show's TMDB series (`fillEpisodesFromTmdb`, per season; animes too — their
+  `tmdb_id` unless `tmdb_kind = 'movie'`, `absolute`: one-folder numbering past TMDB's season 1 goes on in its next seasons —, again
+  when `linkAnimesToTmdb` finds the series; quick scans only for seasons still missing a title or a still: `onlyMissing`).
   Library folders are watched (`services/libraryWatch.ts`: inotify, 3 folder levels, new folders followed; hidden / `.part` files
   ignored): a change by hand, once the folder is quiet 60 s (10 min at most), gets the quick scan a library page opening does
   (`libraryScan.ts` `quickScan`: prune + scan, known titles not looked up again); never on an empty or missing library folder

@@ -4,6 +4,16 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — anime-sama moved to anime-sama.tv
+- anime-sama left anime-sama.to for anime-sama.tv on 13 December 2026: .to sends every page to a « transfert » page that answers but holds nothing, so anisama.py took .to for working and every search / download ended « introuvable sur anime-sama »
+- anisama.py now takes a domain only when its catalogue is really there (not sent to another site or to its transfer page), finds the new address where the old one sends (its links, and the address its page's script names), and asks every page on the address found (no more anime-sama.to written in the code: seasons, episodes, the catalogue, the home page's latest episodes)
+
+### Added — Animes: their episodes' pictures, titles and synopsis
+- An anime's episodes get their picture, title, synopsis, air date and length from its TMDB series, like a series' (they only had a placeholder): at each scan, and at once when the background enrichment finds its TMDB series; an anime film has none
+- Episodes numbered from the very first one in a single folder (« One Piece - 75 », an anime-sama « Saison 1 » holding two TMDB seasons): past TMDB's first season, the next seasons follow on
+- Quick scans (a library page opened, files changed) only ask TMDB for the seasons still missing a title or a picture, series included: fewer calls, a full scan (« Analyser ») takes everything again
+- « Reprendre » for animes (the detail page's button « Reprendre · S1 É2 », the Animes page's shelf, the player opening on the episode in progress) checked by a test
+
 ### Changed — Jarvis downloads from a title
 - « Télécharge l'épisode 2 de One Piece »: Jarvis gives Nexus the title and the episodes as said (`nexus_telecharger` with `titre`), and Nexus does the rest — no more search / details / download steps a small model mixed up, no more made-up ids
 - The title: the library first (a series, an anime or a manga there by that name → the site its files came from, the job goes next to its files, the episodes already there are left out), else the download sites of what was asked (episodes → animes / series, chapters → mangas, else films first): the same name, anime-sama before movix for an anime, the latest year; the other works by that name are told with the answer (« ONE PIECE (série, 2023, movix) »), to ask again with `type` / `annee`

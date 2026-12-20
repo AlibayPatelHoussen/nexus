@@ -225,6 +225,10 @@ export async function findAnimeOnTMDB(names: (string | null | undefined)[], year
   return null
 }
 
+/** The TMDB series of an anime (its episodes' titles and pictures); none for an anime film. */
+const animeSeries = (row: { tmdb_id?: number | null; tmdb_kind?: string | null }): number | null =>
+  row.tmdb_id && row.tmdb_kind !== 'movie' ? row.tmdb_id : null
+
 /**
  * Animes not linked to their TMDB series yet (scanned before the TMDB look-up existed,
  * or when it could not find them): looked up again by the background enrichment, so a
@@ -253,6 +257,8 @@ export async function linkAnimesToTmdb(limit = 100): Promise<number> {
         tmdb.backdrop_path ? `${TMDB_IMG}/w1280${tmdb.backdrop_path}` : null, tmdb.overview?.trim() || null])
     linked++
     logger.info(`Anime « ${r.title} » linked to TMDB ${tmdb.id}`)
+    // Its episodes get their titles and pictures at once
+    if (r.tmdb_kind !== 'movie') await fillEpisodesFromTmdb(r.id, tmdb.id, { absolute: true })
   }
   return linked
 }
@@ -349,13 +355,75 @@ async function getTMDBSeason(tvId: number, season: number): Promise<TmdbEpisode[
   } catch { return [] }
 }
 
+/** TMDB's episodes of one season onto the rows of `season`: by their number, or `from` + their place in it. */
+async function applyTmdbEpisodes(mediaItemId: string, season: number, eps: TmdbEpisode[], from?: number): Promise<void> {
+  const sorted = [...eps].sort((a, b) => a.episode_number - b.episode_number)
+  for (const [i, ep] of sorted.entries()) {
+    await query(
+      `UPDATE episodes SET
+         title          = COALESCE(NULLIF($4, ''), title),
+         overview       = COALESCE(NULLIF($5, ''), overview),
+         thumbnail_path = COALESCE($6, thumbnail_path),
+         air_date       = COALESCE($7::date, air_date),
+         duration       = COALESCE(duration, $8)
+       WHERE media_item_id = $1 AND season = $2 AND episode_number = $3`,
+      [
+        mediaItemId, season, from == null ? ep.episode_number : from + i + 1,
+        ep.name ?? null, ep.overview ?? null,
+        ep.still_path ? `${TMDB_IMG}/w300${ep.still_path}` : null,
+        ep.air_date || null,
+        ep.runtime ? ep.runtime * 60 : null,
+      ],
+    )
+  }
+}
+
+export interface TmdbFillOptions {
+  /** Only the seasons with an episode still lacking its title or picture (quick scans: fewer TMDB calls) */
+  onlyMissing?: boolean
+  /**
+   * Animes: episodes numbered from the very first one in a single season (« One Piece - 75 »,
+   * anime-sama's « Saison 1 » holding two TMDB seasons) go on in TMDB's next seasons
+   */
+  absolute?: boolean
+}
+
+/**
+ * Titles, synopsis, pictures (stills), air dates and runtimes of a show's episodes from its
+ * TMDB series, season by season (series and animes alike).
+ */
+export async function fillEpisodesFromTmdb(mediaItemId: string, tmdbId: number, opts: TmdbFillOptions = {}): Promise<void> {
+  if (!hasTmdbKey()) return
+  const { rows } = await query<{ season: number; last: number; missing: boolean }>(
+    `SELECT COALESCE(season, 1) AS season, MAX(episode_number) AS last,
+            bool_or(thumbnail_path IS NULL OR title IS NULL) AS missing
+       FROM episodes WHERE media_item_id = $1 GROUP BY 1 ORDER BY 1`, [mediaItemId])
+  const onlyFirst = rows.every((r) => r.season <= 1)
+  for (const r of rows) {
+    if (opts.onlyMissing && !r.missing) continue
+    const eps = await getTMDBSeason(tmdbId, r.season)
+    await applyTmdbEpisodes(mediaItemId, r.season, eps)
+    if (!opts.absolute || r.season !== 1 || !onlyFirst) continue
+    // More episodes than TMDB's first season: the next seasons follow on, by their place
+    let reached = eps.reduce((n, ep) => Math.max(n, ep.episode_number), 0)
+    for (let s = 2; reached > 0 && reached < r.last && s <= 60; s++) {
+      const next = await getTMDBSeason(tmdbId, s)
+      if (!next.length) break
+      await applyTmdbEpisodes(mediaItemId, 1, next, reached)
+      reached += next.length
+    }
+  }
+}
+
 /**
  * Index every episode file of a show (series or anime). Existing episodes keep
  * their id (upsert on file_path) so watch progress survives rescans; episodes
  * whose file disappeared are removed. With a TMDB id, titles, synopsis,
  * thumbnails, air dates and runtimes are filled in per season.
  */
-export async function scanShowEpisodes(showPath: string, mediaItemId: string, tmdbId?: number | null): Promise<number> {
+export async function scanShowEpisodes(
+  showPath: string, mediaItemId: string, tmdbId?: number | null, opts: TmdbFillOptions = {},
+): Promise<number> {
   const files = (await listVideoFiles(showPath)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
 
   const parsed = files.map((file) => {
@@ -406,28 +474,7 @@ export async function scanShowEpisodes(showPath: string, mediaItemId: string, tm
     await groupEpisodeVersions(mediaItemId, client)
   })
 
-  if (tmdbId) {
-    for (const season of [...new Set(parsed.map((p) => p.season))]) {
-      for (const ep of await getTMDBSeason(tmdbId, season)) {
-        await query(
-          `UPDATE episodes SET
-             title          = COALESCE(NULLIF($4, ''), title),
-             overview       = COALESCE(NULLIF($5, ''), overview),
-             thumbnail_path = COALESCE($6, thumbnail_path),
-             air_date       = COALESCE($7::date, air_date),
-             duration       = COALESCE(duration, $8)
-           WHERE media_item_id = $1 AND season = $2 AND episode_number = $3`,
-          [
-            mediaItemId, season, ep.episode_number,
-            ep.name ?? null, ep.overview ?? null,
-            ep.still_path ? `${TMDB_IMG}/w300${ep.still_path}` : null,
-            ep.air_date || null,
-            ep.runtime ? ep.runtime * 60 : null,
-          ],
-        )
-      }
-    }
-  }
+  if (tmdbId) await fillEpisodesFromTmdb(mediaItemId, tmdbId, opts)
 
   logger.info(`Episodes: ${parsed.length} file(s) for ${showPath}`)
   return parsed.length
@@ -989,7 +1036,7 @@ export class MediaScanner {
             }
           }
           await query('UPDATE media_items SET last_scanned = NOW() WHERE id = $1', [row.id])
-          await scanShowEpisodes(seriePath, row.id, tmdbId)
+          await scanShowEpisodes(seriePath, row.id, tmdbId, { onlyMissing: MediaScanner.quick })
           continue
         }
 
@@ -1041,10 +1088,12 @@ export class MediaScanner {
         const { title } = parseFilename(entry.name)
 
         if (MediaScanner.quick) {
-          const known = await query<{ id: string; meta_checked_at: Date | null }>('SELECT id, meta_checked_at FROM media_items WHERE file_path = $1', [animePath])
+          const known = await query<{ id: string; meta_checked_at: Date | null; tmdb_id: number | null; tmdb_kind: string | null }>(
+            'SELECT id, meta_checked_at, tmdb_id, tmdb_kind FROM media_items WHERE file_path = $1', [animePath])
           // A title not matched by the current AniList / TMDB look-up yet (migration 016) is looked up again, once
           if (known.rows[0]?.meta_checked_at) {
-            await scanShowEpisodes(animePath, known.rows[0].id)
+            const row = known.rows[0]
+            await scanShowEpisodes(animePath, row.id, animeSeries(row), { onlyMissing: true, absolute: true })
             count++
             continue
           }
@@ -1097,7 +1146,7 @@ export class MediaScanner {
              rating        = CASE WHEN media_items.meta_checked_at IS NULL AND EXCLUDED.anilist_id IS NOT NULL THEN EXCLUDED.rating ELSE COALESCE(media_items.rating, EXCLUDED.rating) END,
              status        = CASE WHEN media_items.meta_checked_at IS NULL AND EXCLUDED.anilist_id IS NOT NULL THEN EXCLUDED.status ELSE COALESCE(media_items.status, EXCLUDED.status) END,
              last_scanned  = NOW()
-           RETURNING id`,
+           RETURNING id, tmdb_id, tmdb_kind`,
           [
             'anime',
             anilist?.title?.french || anilist?.title?.english || anilist?.title?.romaji || title,
@@ -1119,7 +1168,8 @@ export class MediaScanner {
         )
 
         const mediaId = rows[0]?.id as string | undefined
-        if (mediaId) await scanShowEpisodes(animePath, mediaId)
+        // Its TMDB series gives the episodes their titles and pictures, like a series'
+        if (mediaId) await scanShowEpisodes(animePath, mediaId, animeSeries(rows[0]), { absolute: true })
         count++
       }
     } catch (err) {
