@@ -112,6 +112,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   anisama.py: anime-sama.tv (found from anime-sama.to's « transfert » page, `resolve_base_url`); a season's players are in its
   page (`var eps1 = ["lien:<id>", …]`, `epsMeta` hosts, `epsJeton`: `_episodes_in_page`), each address asked only when downloading
   (`resolve_lien`: `/api/lien.php?j=<token>&l=<id>`, the page again for a token past its day); `episodes.js` as a fallback.
+  Its episodes go to the anime's folder already there (`_anime_root`: the library title's `--folder` — `options.folder`, set by
+  `createDownload` from `media`, ignored by `findDuplicates` —, else `.nexus.json` `anime_sama.slug`, else `series_folder(…, merge=False)`,
+  else another of its names), never merging folders (the renamer does, progress kept: `titlesOfFiles` adds the titles of the same TMDB series).
   Comics: `comicstracker.py` (comics-tracker.net, source `comics`, ids `comics:manga:<series>~t|~n|~s` or `comics:manga:<edition>`,
   `.cbz` per album / issue, `.nexus.json` « comics » next to them); Scans' sites are anime-sama + comics-tracker, a comic's first.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.

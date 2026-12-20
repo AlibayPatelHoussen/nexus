@@ -242,6 +242,35 @@ describe('Undo, new downloads, the API', () => {
     expect(has(b)).toBe(true)                                              // not this download's
   })
 
+  it('after a download: the other title of the same show (its own folder) joins, its progress and its hint with it', async () => {
+    // The owner's server: episode 4 from anime-sama made a second « One Piece » beside the first one
+    const kept = path.join(ANIMES, 'One Piece (1999) [tmdbid-37854]')
+    const ep4 = path.join(kept, 'Season 01', 'One Piece S01E04.mp4')
+    write(ep4)
+    const a = await item('anime', kept, 'One Piece', 1999, 37854, 'tv')
+    await episode(a, ep4, 1, 4)
+    const old = path.join(ANIMES, 'One Piece')
+    write(path.join(old, 'Saison 1', 'ep3.mp4'))
+    write(path.join(old, '.nexus.json'), JSON.stringify({ anime_sama: { slug: 'one-piece', names: ['One Piece'] } }))
+    const b = await item('anime', old, 'One Piece', 1999, 37854, 'tv')
+    const e3 = await episode(b, path.join(old, 'Saison 1', 'ep3.mp4'), 1, 3)
+    await query('INSERT INTO watch_history (user_id, media_item_id, episode_id, progress) VALUES ($1, $2, $3, 600)', [FIXTURES.admin.id, b, e3])
+    const other = path.join(ANIMES, 'Naruto')
+    write(path.join(other, 'ep1.mp4'))
+    await item('anime', other, 'Naruto', 2002, 46260, 'tv')
+
+    await renameAfterDownload([ep4])
+    expect(await pathOf('episodes', e3)).toBe(path.join(kept, 'Season 01', 'One Piece S01E03.mp4'))
+    expect((await query('SELECT media_item_id FROM episodes WHERE id = $1', [e3])).rows[0].media_item_id).toBe(a)
+    expect((await query('SELECT media_item_id, progress FROM watch_history WHERE episode_id = $1', [e3])).rows[0])
+      .toEqual({ media_item_id: a, progress: 600 })
+    expect((await query('SELECT 1 FROM media_items WHERE id = $1', [b])).rows).toHaveLength(0)
+    expect(has(old)).toBe(false)                                           // not left as an empty title
+    expect(JSON.parse(fs.readFileSync(path.join(kept, '.nexus.json'), 'utf8')))
+      .toMatchObject({ tmdb_id: 37854, anime_sama: { slug: 'one-piece' } })
+    expect(has(path.join(other, 'ep1.mp4'))).toBe(true)                    // another show
+  })
+
   it('admins only; a preview, a rename, the history, the setting', async () => {
     write(path.join(FILMS, 'Api.Film.2003.mkv'))
     await item('film', path.join(FILMS, 'Api.Film.2003.mkv'), 'Api Film', 2003, 3)

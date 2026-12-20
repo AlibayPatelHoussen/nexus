@@ -4,7 +4,8 @@ import path from 'path'
 import request from 'supertest'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
-import { libraryKind } from '../../src/services/downloads'
+import { _test, libraryKind } from '../../src/services/downloads'
+import type { DownloadRow } from '../../src/services/downloads'
 import { makeToken } from '../helpers'
 
 /**
@@ -180,5 +181,33 @@ describe('Library « Télécharger »: every site', () => {
     expect(libraryKind({ kind: 'serie', dest_path: series })).toBe('serie')
     expect((await request(app).post('/api/downloads').set(admin)
       .send({ id: 'movix:tv:209867', title: 'Frieren', lang: 'VOSTFR', season: '1', episodes: [2], media: '../x' })).status).toBe(422)
+  })
+
+  it('anime-sama is told the title’s folder: its episodes join the others, not a « Frieren » of its own', async () => {
+    // The owner's server: episode 4 of One Piece made a second One Piece beside the first one
+    fs.mkdirSync(path.join(animes, 'Sousou no Frieren (2023) [tmdbid-209867]'), { recursive: true })
+    await query('UPDATE media_items SET file_path = $2 WHERE id = $1', [frieren, path.join(animes, 'Sousou no Frieren (2023) [tmdbid-209867]')])
+    try {
+      const res = await request(app).post('/api/downloads').set(admin)
+        .send({ id: 'anisama:anime:frieren', title: 'Frieren', lang: 'VOSTFR', season: 'saison1', episodes: [3], media: frieren })
+      expect(res.status).toBe(201)
+      const row = (await query<{ dest_path: string; options: Record<string, string> }>('SELECT dest_path, options FROM downloads WHERE id = $1', [res.body.data.id])).rows[0]
+      expect(row.dest_path).toBe(animes)
+      expect(row.options.folder).toBe('Sousou no Frieren (2023) [tmdbid-209867]')
+      const job = (await query<DownloadRow>('SELECT * FROM downloads WHERE id = $1', [res.body.data.id])).rows[0]
+      expect(_test.argsFor(job)).toEqual(expect.arrayContaining(['--dest', animes, '--folder=Sousou no Frieren (2023) [tmdbid-209867]']))
+      // Only a plain folder name of the library (never a path, never an option)
+      for (const folder of ['../x', '..', '-x', 'a/b']) {
+        expect(_test.argsFor({ ...job, options: { ...job.options, folder } }).some((a) => a.startsWith('--folder'))).toBe(false)
+      }
+      // The same episode asked from the Downloads page (no folder): already asked
+      await query(`UPDATE downloads SET status = 'done' WHERE id = $1`, [res.body.data.id])
+      const again = await request(app).post('/api/downloads').set(admin)
+        .send({ id: 'anisama:anime:frieren', title: 'Frieren', lang: 'VOSTFR', season: 'saison1', episodes: [3] })
+      expect(again.status).toBe(409)
+      expect(again.body.details).toEqual(expect.objectContaining({ duplicate: true, items: [3] }))
+    } finally {
+      await query('UPDATE media_items SET file_path = $2 WHERE id = $1', [frieren, path.join(animes, 'Frieren')])
+    }
   })
 })

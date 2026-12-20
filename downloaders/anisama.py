@@ -1299,7 +1299,8 @@ def _page_names(soup):
 def _save_names(folder, slug, names):
     """Nexus: the names anime-sama gives a manga, kept next to its chapters (.nexus.json): the library
     finds the right MangaDex entry with them (« Boruto » is « Boruto: Naruto Next Generations », not a
-    fan-coloured one-shot also called « Boruto »)."""
+    fan-coloured one-shot also called « Boruto »). An anime's folder keeps them too: its next downloads
+    find it by the slug (_anime_root)."""
     try:
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=True)
@@ -1685,9 +1686,44 @@ def _title_of(slug):
     return (entry or {}).get("title") or slug.replace("-", " ").title()
 
 
-def _anime_folder(title, seg, lang):
-    # Same folder names as the menu: "Saison1 — VOSTFR"
-    return ANIME_DL_DIR / slugify(title) / slugify(f"{seg.capitalize()} — {lang.upper()}")
+def _hint_slug(folder):
+    try:
+        data = json.loads((Path(folder) / ".nexus.json").read_text(encoding="utf-8"))
+        return (data.get("anime_sama") or {}).get("slug") if isinstance(data, dict) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def _anime_root(title, slug=None, names=(), folder=None):
+    """Nexus: the anime's folder in ANIME_DL_DIR, where its episodes already are — a folder of its own per
+    download made the library show the anime twice (« One_Piece » beside « One Piece (1999) [tmdbid-37854] »).
+    The library title's own folder (--folder: its « Télécharger » in Nexus), else the one anime-sama's downloads
+    of this work went to (.nexus.json, with episodes still in it), else the one named after it (any spelling, a
+    torrent's or Jellyfin's name; several: the Jellyfin-named / fullest one), else the only one named like
+    another of its names, else one named after the site's title. Never merged here: moving a title's files away would drop its
+    progress in Nexus, whose renames for Jellyfin join the two titles with it."""
+    root = Path(ANIME_DL_DIR)
+    if folder and folder == Path(folder).name and folder not in (".", "..") and (root / folder).is_dir():
+        return root / folder
+    try:
+        dirs = [d for d in sorted(root.iterdir()) if d.is_dir() and not d.name.startswith(".")]
+    except OSError:
+        dirs = []
+    if slug:
+        for d in dirs:
+            if _hint_slug(d) == slug and nexus_cli._files(d):
+                return d
+    found = nexus_cli.series_folder(root, title, slugify(title), merge=False)
+    if found.is_dir():
+        return found
+    others = {nexus_cli.norm_title(n) for n in names if n} - {""}
+    alike = [d for d in dirs if others & {nexus_cli.norm_title(d.name), nexus_cli.norm_title(nexus_cli.release_title(d.name))}]
+    return alike[0] if len(alike) == 1 else found
+
+
+def _anime_folder(title, seg, lang, root=None):
+    # Same folder names as the menu: "Saison1 — VOSTFR", in the anime's folder
+    return (root or ANIME_DL_DIR / slugify(title)) / slugify(f"{seg.capitalize()} — {lang.upper()}")
 
 
 def _scan_pdf(title, folder, num):
@@ -1729,9 +1765,11 @@ def json_details(id_):
     title = _title_of(slug)
     seasons, scans, info = _structure(slug)
     if kind == "anime":
+        root = _anime_root(title, slug, info.get("names", []))
+
         def season_eps(season, lang):
             eps = get_episodes(f"{base}/{season['id']}/{lang.lower()}/")
-            folder = _anime_folder(title, season["id"], lang)
+            folder = _anime_folder(title, season["id"], lang, root)
             return {"id": season["id"], "lang": lang, "label": f"{season['label']} — {lang}",
                     "episodes": [{"n": i, "label": e["label"], "downloaded": any(folder.glob(f"ep{i:03d}.*"))}
                                  for i, e in enumerate(eps, 1)]}
@@ -1742,10 +1780,10 @@ def json_details(id_):
                        description=info.get("description"), seasons=[s for s in out if s["episodes"]])
 
 
-def _download_episode_json(ep, n, total, title, seg, lang):
+def _download_episode_json(ep, n, total, title, seg, lang, root=None):
     """Like download_video(), with progress and a temporary name."""
     item = f"{_season_label(seg)} · Épisode {n}"
-    folder = _anime_folder(title, seg, lang)
+    folder = _anime_folder(title, seg, lang, root)
     folder.mkdir(parents=True, exist_ok=True)
     existing = [p for p in folder.glob(f"ep{n:03d}.*")]
     if existing:
@@ -1873,8 +1911,12 @@ def json_download(args):
         if not eps:
             nexus_cli.fail("Aucun épisode trouvé pour cette saison")
         wanted = nexus_cli.parse_selection(args.episodes, list(range(1, len(eps) + 1)))
+        # Next to the episodes already in the library; the folder remembers the work for the next time
+        names = _page_info(slug).get("names", [])        # the title page only (not every season probed)
+        root = _anime_root(title, slug, names, getattr(args, "folder", None))
+        _save_names(root, slug, [title, *names])
         for i, n in enumerate(wanted, 1):
-            stats[_download_episode_json(eps[n - 1], n, len(wanted), title, seg, lang)] += 1
+            stats[_download_episode_json(eps[n - 1], n, len(wanted), title, seg, lang, root)] += 1
     else:
         if args.dest:
             DOWNLOAD_DIR = Path(args.dest)
