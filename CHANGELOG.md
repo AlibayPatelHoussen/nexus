@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — Aperçu: the network as it is
+- iPhone: « Réseau » showed only what the server receives, under a name that read like all its traffic; it shows both now, ↓ received and ↑ sent (a film watched from Nexus, a backup going to Drive: that is ↑)
+- The rate counts the bytes between two readings of the server, timed by the server: a sample arriving late (the network, a tab waking up) no longer makes a peak or a hollow
+- The bytes counted are the server's network cards' (wired + Wi-Fi), whatever they go through (a VPN, a bridge, Docker); without a card of its own, the interface of the default route as before. Checked: 28,13 Mo counted for a 27,88 Mo download (TLS on top)
+
 ### Changed — Housekeeping
 - Stopping Nexus (a restart, a deploy) waits for the download scripts to stop (5 s at most) before closing: no job left marked as running
 - An unused component (ActionSheet) is gone; a context menu's title has its proper size on iPhone; no more lint warnings in the backend, fewer in the interface
