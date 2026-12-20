@@ -92,6 +92,60 @@ class Page(unittest.TestCase):
         self.assertEqual(vt("Naruto", {"name": "Scans", "seg": "scan_one_shot"}), "Naruto — one shot")
 
 
+class DomainTest(unittest.TestCase):
+    """anime-sama.to moved to anime-sama.tv (13/12/2026): .to sends every page to its « transfert » page."""
+
+    # anime-sama.to/transfert/ (December 2026), trimmed: the new address only in its script
+    TRANSFER = ("<html><head><title>Anime-Sama : transfert vers anime-sama.tv</title></head><body>"
+                "<main><h1>Anime-Sama déménage sur anime-sama.tv</h1><p>Transfert de tes listes…</p></main>"
+                "<script>/* Transfert .to → .tv (13/12/2026). Sur anime-sama.to : on l'envoie à "
+                "anime-sama.tv/transfert/ */ (function () { var TV = 'https://anime-sama.tv'; "
+                "if (location.host === 'www.anime-sama.to') location.href = 'https://anime-sama.to/'; })()</script>"
+                "</body></html>")
+
+    def setUp(self):
+        try:
+            from bs4 import BeautifulSoup
+        except ImportError:
+            self.skipTest("bs4 missing")
+        self.ns = {"re": re, "BeautifulSoup": BeautifulSoup}
+        for name in ("_host", "_domain_works", "_announced_domains"):
+            i = SRC.index(f"def {name}")
+            exec(SRC[i:SRC.index("\ndef ", i + 5)], self.ns)
+
+    def test_the_transfer_page_names_the_new_address(self):
+        found = self.ns["_announced_domains"]("https://anime-sama.to/transfert/", self.TRANSFER)
+        self.assertEqual(found, ["https://anime-sama.to", "https://anime-sama.tv"])
+        # A pivot page listing its addresses as links, as before
+        links = '<a href="https://anime-sama.si/">Accéder</a><a href="https://anime-sama.si/catalogue/">x</a>'
+        self.assertEqual(self.ns["_announced_domains"]("https://anime-sama.fr/", links),
+                         ["https://anime-sama.fr", "https://anime-sama.si"])
+
+    def test_a_domain_sending_to_its_transfer_page_does_not_work(self):
+        class R:
+            def __init__(self, url, status=200):
+                self.url, self.status_code = url, status
+        answers = {
+            "https://anime-sama.to/catalogue/": R("https://anime-sama.to/transfert/"),
+            "https://anime-sama.tv/catalogue/": R("https://anime-sama.tv/catalogue/"),
+            "https://anime-sama.si/catalogue/": R("https://anime-sama.si/catalogue/", 404),
+            "https://anime-sama.fr/catalogue/": R("https://autre-site.com/"),
+        }
+        self.ns["SESSION"] = type("S", (), {"get": staticmethod(lambda url, **kw: answers[url])})
+        works = self.ns["_domain_works"]
+        self.assertFalse(works("https://anime-sama.to"))
+        self.assertTrue(works("https://anime-sama.tv"))
+        self.assertFalse(works("https://anime-sama.si"))
+        self.assertFalse(works("https://anime-sama.fr"))
+
+    def test_no_address_written_in_the_code(self):
+        # Every page is asked on the address found at start (BASE_URL), never on anime-sama.to itself
+        body = SRC[SRC.index("BASE_URL   = resolve_base_url()"):]
+        self.assertNotIn('"https://anime-sama.to/', body)
+        self.assertNotIn('f"https://anime-sama.to', body)
+        self.assertNotIn('= "https://anime-sama.to"', body)
+
+
 class EditionsTest(unittest.TestCase):
     """One Piece: colour and black & white scans are versions of ONE manga, like VF / VOSTFR."""
 

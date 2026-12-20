@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-anisama.py — CLI tout-en-un pour anime-sama.to
+anisama.py — CLI tout-en-un pour anime-sama (anime-sama.tv depuis le 13/12/2026)
   • Streaming anime  (VF / VOSTFR) via mpv
   • Téléchargement scans / manhwa / webtoon
 
@@ -79,25 +79,46 @@ SESSION = requests.Session()
 SESSION.headers.update(HEADERS)
 
 
+def _host(url: str) -> str:
+    m = re.match(r"https?://(?:www\.)?([^/:?#]+)", url or "")
+    return m.group(1).lower() if m else ""
+
+
 def _domain_works(base: str) -> bool:
-    """Nexus copy: the domain announced by the pivot page can be dead (404)."""
+    """Nexus copy: the domain announced by the pivot page can be dead (404), or moved: its
+    catalogue then sends to another site or to its « transfert » page (anime-sama.to → .tv,
+    13/12/2026), which answers 200 but holds no catalogue."""
     try:
         r = SESSION.get(f"{base}/catalogue/", timeout=10, headers={"Referer": base + "/"})
-        return r.status_code < 400
+        return r.status_code < 400 and _host(r.url) == _host(base) and "/transfert" not in r.url
     except Exception:
         return False
+
+
+def _announced_domains(page_url: str, html: str) -> list:
+    """The anime-sama addresses a pivot / transfer page points to: where it sent us, its links,
+    then the ones its scripts name (« var TV = 'https://anime-sama.tv' »)."""
+    found = []
+    def add(url):
+        base = "https://" + _host(url)
+        if _host(url).startswith("anime-sama.") and base not in found:
+            found.append(base)
+    if page_url:
+        add(page_url)
+    soup = BeautifulSoup(html or "", "html.parser")
+    for a in soup.find_all("a", href=True):
+        if re.match(r"https://(?:www\.)?anime-sama\.\w+/?$", a["href"]):
+            add(a["href"])
+    for m in re.finditer(r"https://(?:www\.)?anime-sama\.[a-z]{2,10}\b", html or ""):
+        add(m.group(0))
+    return found
 
 
 def resolve_base_url() -> str:
     try:
         r = SESSION.get(PIVOT_URL, timeout=10)
-        soup = BeautifulSoup(r.text, "html.parser")
-        for a in soup.find_all("a", href=True):
-            href = a["href"]
-            if re.match(r"https://anime-sama\.\w+/?$", href):
-                base = href.rstrip("/")
-                if not _domain_works(base):
-                    continue
+        for base in _announced_domains(r.url, r.text):
+            if base != PIVOT_URL and _domain_works(base):
                 print(c(f"  Domaine : {base}", DIM))
                 return base
         if _domain_works(PIVOT_URL):
@@ -244,7 +265,7 @@ def build_catalogue(force=False):
             print(c(f"  Catalogue : {len(data)} titres", DIM))
             return data
 
-    CAT_BASE = "https://anime-sama.to"
+    CAT_BASE = BASE_URL
     CAT_URL  = f"{CAT_BASE}/catalogue"
 
     r0 = get(CAT_URL)
@@ -398,7 +419,7 @@ def get_seasons(soup, anime_url: str) -> list:
     if not slug_match:
         return []
     slug = slug_match.group(1)
-    season_domain = "https://anime-sama.to"
+    season_domain = BASE_URL
     base = f"{season_domain}/catalogue/{slug}"
 
     segments = (
@@ -511,8 +532,8 @@ def get_episodes(season_url: str) -> list:
     rel_path = path_match.group(0) if path_match else ""
 
     seen_d, domains = set(), []
-    for d in ["https://anime-sama.to", BASE_URL, "https://anime-sama.si",
-              "https://anime-sama.fr", "https://anime-sama.tv"]:
+    for d in [BASE_URL, "https://anime-sama.tv", "https://anime-sama.to", "https://anime-sama.si",
+              "https://anime-sama.fr"]:
         if d not in seen_d:
             seen_d.add(d)
             domains.append(d)
@@ -753,7 +774,7 @@ def get_scan_langs(anime_url: str) -> list:
     if not slug_match:
         return []
     slug = slug_match.group(1)
-    season_domain = "https://anime-sama.to"
+    season_domain = BASE_URL
     base = f"{season_domain}/catalogue/{slug}"
 
     candidates = [
@@ -1136,7 +1157,7 @@ def _save_catalogue_fields(slug, **fields):
 
 def _page_info(slug):
     """Poster, description and the season / scan links written in the title page."""
-    url = f"https://anime-sama.to/catalogue/{slug}/"
+    url = f"{BASE_URL}/catalogue/{slug}/"
     r = get(url, silent_404=True)
     if not r:
         return {}
@@ -1269,7 +1290,7 @@ def _season_sort(seg):
 def _structure(slug, full_probe=False):
     """Anime seasons {seg: [langs]} and scan langs [..] of a title."""
     info = _page_info(slug)
-    base = f"https://anime-sama.to/catalogue/{slug}"
+    base = f"{BASE_URL}/catalogue/{slug}"
     seasons, scans, variants = {}, set(), {}
     for name, seg, lang in info.get("links", []):
         seg, lang = seg.lower(), lang.lower()
@@ -1391,7 +1412,7 @@ def _add_to_catalogue(hits):
         slug = _slug_of(h.get("url", ""))
         if slug and slug not in known:
             known.add(slug)
-            added.append({"title": h["title"], "url": f"https://anime-sama.to/catalogue/{slug}", "slug": slug})
+            added.append({"title": h["title"], "url": f"{BASE_URL}/catalogue/{slug}", "slug": slug})
     if added:
         cat.extend(added)
         cat.sort(key=lambda x: x["title"].lower())
@@ -1602,7 +1623,7 @@ def _manga_target(slug, scan_seg):
 
 def json_details(id_):
     kind, slug, scan_seg = _parse_id(id_)
-    base = f"https://anime-sama.to/catalogue/{slug}"
+    base = f"{BASE_URL}/catalogue/{slug}"
     if kind == "manga":
         title, options, info = _manga_target(slug, scan_seg)
 
@@ -1745,7 +1766,7 @@ def json_download(args):
     global ANIME_DL_DIR, DOWNLOAD_DIR
     kind, slug, scan_seg = _parse_id(args.download)
     title = _title_of(slug)
-    base = f"https://anime-sama.to/catalogue/{slug}"
+    base = f"{BASE_URL}/catalogue/{slug}"
     lang = (args.lang or ("VOSTFR" if kind == "anime" else "VF")).upper()
     if not re.fullmatch(r"[A-Z0-9]{2,8}", lang):
         nexus_cli.fail("Langue invalide")

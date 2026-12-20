@@ -125,8 +125,9 @@ test('series episodes: seasons, numbers, TMDB titles & thumbnails', async () => 
   eq(g, '2x12:Titre S2E12:true,2x13:Titre S2E13:true,2x14:Titre S2E14:true', 'Georgie episodes')
   const bb = sql(`SELECT string_agg(season||'x'||episode_number, ',' ORDER BY season, episode_number) FROM episodes e JOIN media_items m ON m.id=e.media_item_id WHERE m.file_path LIKE '%Breaking Bad%'`)
   eq(bb, '1x1,1x2,2x1', 'Breaking Bad episodes')
-  const op = sql(`SELECT string_agg(season||'x'||episode_number, ',' ORDER BY season, episode_number) FROM episodes e JOIN media_items m ON m.id=e.media_item_id WHERE m.type='anime'`)
-  eq(op, '1x1,1x2', 'One Piece episodes')
+  // Animes too get their episodes' titles and pictures from their TMDB series
+  const op = sql(`SELECT string_agg(season||'x'||episode_number||':'||coalesce(e.title,'-')||':'||coalesce(e.thumbnail_path,'-'), ',' ORDER BY season, episode_number) FROM episodes e JOIN media_items m ON m.id=e.media_item_id WHERE m.type='anime'`)
+  assert(/^1x1:Titre S1E1:\S*\/w300\/still_1_1\.jpg,1x2:Titre S1E2:\S*\/w300\/still_1_2\.jpg$/.test(op), `One Piece episodes: ${op}`)
 })
 
 test('manga chapters (images and PDF)', async () => {
@@ -214,11 +215,15 @@ test('an anime scanned before its TMDB series could be found is linked by the ba
   // As on the owner's server: no TMDB series, the AniList cover, no logo / key art
   sql(`UPDATE media_items SET tmdb_id = NULL, imdb_id = NULL, poster_path = 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx16498.jpg',
        logo_path = NULL, key_art_path = NULL, artwork_checked_at = NULL WHERE id='${id}'`)
+  sql(`UPDATE episodes SET title = NULL, overview = NULL, thumbnail_path = NULL WHERE media_item_id='${id}'`)
   eq((await api('/api/media/imdb/refresh', { method: 'POST', token: admin.accessToken })).status, 200, 'enrichment')
   const after = sql(`SELECT coalesce(tmdb_id::text, '-') || '|' || poster_path || '|' || coalesce(logo_path, '-') FROM media_items WHERE id='${id}'`).split('|')
   eq(after[0], before[0], 'TMDB series found again')
   eq(after[1], before[1], 'TMDB poster (with the title) instead of the AniList cover')
   assert(/\/logo_en_\d+\.svg$/.test(after[2]), `title logo in the same run: ${after.join('|')}`)
+  // Its episodes get their titles and pictures in the same run
+  eq(sql(`SELECT string_agg(coalesce(title, '-') || ':' || (thumbnail_path IS NOT NULL), ',' ORDER BY episode_number) FROM episodes WHERE media_item_id='${id}'`),
+    'Titre S1E1:true,Titre S1E2:true', 'episodes filled once linked')
 })
 
 test('UI: tab bar, the selection pill is already under the chosen tab when the lens lets go', async () => {
@@ -401,6 +406,33 @@ test('UI: "Reprendre" points to the episode in progress', async () => {
   await page.goto(`${B}/media/${id}`, { waitUntil: 'networkidle' })
   await page.waitForSelector('text=Reprendre')
   assert(/S1 É2/.test(await page.textContent('body')), 'resume S1 É2')
+  await page.context().close()
+})
+
+test('UI: an anime\'s episodes have their pictures, « Reprendre » goes to the episode in progress (detail page and Animes shelf)', async () => {
+  const id = sql(`SELECT id FROM media_items WHERE type='anime' LIMIT 1`)
+  const ep2 = sql(`SELECT id FROM episodes WHERE media_item_id='${id}' AND episode_number = 2`)
+  sql(`DELETE FROM watch_history WHERE media_item_id='${id}'`)
+  const page = await newPage(admin)
+  await page.goto(`${B}/media/${id}`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('button:has-text("Lire le premier épisode")')
+  // The cards show TMDB's stills (through the image proxy), not the placeholder
+  await page.waitForFunction(() => ['épisode 1 : Titre S1E1', 'épisode 2 : Titre S1E2'].every((name) =>
+    [...document.querySelectorAll(`button[aria-label*="${name}"] img`)].some((i) => i.naturalWidth > 0 && i.src.includes('/api/images/episode/'))),
+  null, { timeout: 15000 })
+  await page.screenshot({ path: `${SHOTS}/anime-episodes.png`, fullPage: true })
+  eq((await api(`/api/media/${id}/progress`, { method: 'POST', token: admin.accessToken, body: { progress: 120, duration: 1320, episodeId: ep2 } })).status, 200, 'progress')
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForSelector('button:has-text("Reprendre")')
+  assert(/Reprendre · S1 É2/.test(await page.textContent('body')), 'resume S1 É2')
+  await page.click('button:has-text("Reprendre")')
+  await page.waitForURL(new RegExp(`/player/${id}\\?ep=${ep2}`))
+  // The Animes page's « Reprendre » shelf holds it
+  await page.goto(`${B}/animes`, { waitUntil: 'networkidle' })
+  const shelf = page.locator('section[aria-label="Reprendre"]')
+  await shelf.waitFor({ timeout: 10000 })
+  assert(/One Piece/i.test(await shelf.textContent()), `Reprendre shelf: ${await shelf.textContent()}`)
+  sql(`DELETE FROM watch_history WHERE media_item_id='${id}'`)
   await page.context().close()
 })
 
