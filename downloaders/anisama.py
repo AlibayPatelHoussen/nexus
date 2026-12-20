@@ -473,8 +473,28 @@ def _is_embed_url(url: str) -> bool:
     return False
 
 
-def _parse_episodes_js(js_text: str) -> list:
+# Since 12/11/2026 the season page holds « lien:<id> » instead of the players' addresses
+# (var eps1 = ["lien:109343", …]); the address is asked when the episode is watched (resolve_lien)
+LIEN_RE = re.compile(r"^lien:\d+$")
+
+
+def _page_links(html: str):
+    """The season page's token (epsJeton) and players' hosts per link id (epsMeta: {"109343": ["ansembed.net"]})."""
+    m = re.search(r'var\s+epsJeton\s*=\s*["\']([^"\']+)["\']', html or "")
+    jeton = m.group(1) if m else ""
+    meta = {}
+    m = re.search(r"var\s+epsMeta\s*=\s*(\{.*?\})\s*;", html or "", re.DOTALL)
+    if m:
+        try:
+            meta = json.loads(m.group(1))
+        except Exception:
+            meta = {}
+    return jeton, meta
+
+
+def _parse_episodes_js(js_text: str, meta: dict = None) -> list:
     import ast as _ast
+    meta = meta or {}
     candidates = []
     for m in re.finditer(r'var\s+(\w+)\s*=\s*(\[.*?\])\s*;', js_text, re.DOTALL):
         var_name = m.group(1).lower()
@@ -497,7 +517,8 @@ def _parse_episodes_js(js_text: str) -> list:
             # which hides those links from the regex above — keep the longer list.
             loose = re.findall(r"https?://[^'\"\s\],]+", raw)
             urls = loose if len(loose) > len(quoted) else quoted
-        valid = [u.strip() for u in urls if isinstance(u, str) and _is_embed_url(u.strip())]
+        valid = [u.strip() for u in urls
+                 if isinstance(u, str) and (_is_embed_url(u.strip()) or LIEN_RE.match(u.strip()))]
         if valid:
             candidates.append((var_name, valid))
 
@@ -509,6 +530,9 @@ def _parse_episodes_js(js_text: str) -> list:
         if not urls:
             return -1
         sample = urls[0].lower()
+        if LIEN_RE.match(sample):
+            hosts = meta.get(sample[5:]) if isinstance(meta, dict) else None
+            sample = " ".join(h for h in (hosts if isinstance(hosts, list) else []) if isinstance(h, str)).lower()
         for i, domain in enumerate(PREF_ORDER):
             if domain in sample:
                 return 1000 - i
@@ -526,10 +550,33 @@ def _parse_episodes_js(js_text: str) -> list:
     return [{"label": f"Episode {i+1}", "url": u} for i, u in enumerate(urls)]
 
 
+def _episodes_in_page(html: str, season_url: str) -> list:
+    """The players' lists written in the season page (anime-sama since 12/11/2026), with what
+    resolve_lien needs to turn « lien:<id> » into an address: the page's token and address."""
+    jeton, meta = _page_links(html)
+    soup = BeautifulSoup(html or "", "html.parser")
+    for script in soup.find_all("script"):
+        text = script.string or ""
+        if not re.search(r"var\s+eps\w*\s*=\s*\[", text):
+            continue
+        eps = _parse_episodes_js(text, meta)
+        if eps:
+            for ep in eps:
+                ep["jeton"], ep["page"] = jeton, season_url
+            return eps
+    return []
+
+
 def get_episodes(season_url: str) -> list:
     season_url = season_url.rstrip("/") + "/"
     path_match = re.search(r"/catalogue/.+", season_url)
     rel_path = path_match.group(0) if path_match else ""
+
+    page = get(season_url)
+    if page is not None:
+        episodes = _episodes_in_page(page.text, season_url)
+        if episodes:
+            return episodes
 
     seen_d, domains = set(), []
     for d in [BASE_URL, "https://anime-sama.tv", "https://anime-sama.to", "https://anime-sama.si",
@@ -550,7 +597,7 @@ def get_episodes(season_url: str) -> list:
             if episodes:
                 return episodes
 
-    r = get(season_url)
+    r = page or get(season_url)
     if not r:
         return []
     soup = BeautifulSoup(r.text, "html.parser")
@@ -657,6 +704,44 @@ def _resolve_with_playwright(embed_url: str) -> str:
     return found_url
 
 
+_LIENS = {}
+
+
+def _fresh_jeton(page_url: str) -> str:
+    r = get(page_url)
+    return _page_links(r.text)[0] if r else ""
+
+
+def resolve_lien(entry: str, ep: dict = None) -> str:
+    """A player's address from the season page's « lien:<id> », asked like the site's own player does
+    (/api/lien.php with the page's token, js/contenu/videos.js); a token past its day: the page again, once.
+    Anything else is already an address. "" when the site gives none."""
+    if not isinstance(entry, str) or not LIEN_RE.match(entry):
+        return entry
+    if entry in _LIENS:
+        return _LIENS[entry]
+    ep = ep if ep is not None else {}
+    page = ep.get("page") or BASE_URL + "/"
+    for attempt in range(2):
+        try:
+            r = SESSION.get(f"{BASE_URL}/api/lien.php", params={"j": ep.get("jeton") or "", "l": entry[5:]},
+                            headers={"Referer": page, "Accept": "application/json"}, timeout=20)
+            data = r.json()
+        except Exception:
+            data = {}
+        url = data.get("u") if isinstance(data, dict) else None
+        if isinstance(url, str) and url.startswith("http"):
+            _LIENS[entry] = url
+            return url
+        if attempt == 0 and isinstance(data, dict) and data.get("erreur") == "expire" and ep.get("page"):
+            jeton = _fresh_jeton(ep["page"])
+            if jeton:
+                ep["jeton"] = jeton
+                continue
+        break
+    return ""
+
+
 def resolve_direct_url(embed_url: str) -> str:
     url_lower = embed_url.lower()
     if "sibnet" in url_lower:
@@ -734,6 +819,7 @@ def download_video(embed_url: str, anime_title: str, season_label: str, ep_label
         skip(f"{ep_label} — déjà téléchargé")
         return True
 
+    embed_url = resolve_lien(embed_url, ep) or embed_url
     host = "inconnu"
     for d in ["sibnet", "sendvid", "vidmoly", "ok.ru", "vk.com", "dailymotion", "streamtape"]:
         if d in embed_url.lower():
@@ -745,6 +831,9 @@ def download_video(embed_url: str, anime_title: str, season_label: str, ep_label
     urls_to_try = [embed_url] + (ep.get("alt_urls", []) if ep else [])
 
     for i, url in enumerate(urls_to_try):
+        url = resolve_lien(url, ep)
+        if not url or LIEN_RE.match(url):
+            continue
         direct = resolve_direct_url(url)
         if direct and direct != url:
             success = download_direct(direct, dest, ep_label)
@@ -1666,6 +1755,9 @@ def _download_episode_json(ep, n, total, title, seg, lang):
     final = folder / f"ep{n:03d}.mp4"
     part = nexus_cli.part_path(final)
     for url in [ep["url"]] + ep.get("alt_urls", []):
+        url = resolve_lien(url, ep)
+        if not url:
+            continue
         direct = resolve_direct_url(url)
         if direct and direct != url:
             if ".m3u8" in direct.lower():
