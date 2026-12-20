@@ -127,6 +127,8 @@ export interface DownloadRow {
      *  (without the site: the same film on both sites is one), jobs it replaces */
     version?: { label: string; resolution?: string | null; language?: string | null }
     part?: string; item?: string; replaces?: string[]
+    /** From a library title's « Télécharger »: its own folder in dest_path (anime-sama saves the episodes there) */
+    folder?: string
   }
   selection: { episodes?: number[]; chapters?: number[] }
   status: Status
@@ -211,11 +213,14 @@ function cleanInput(input: CreateInput) {
 }
 
 /** Same title + same episodes / chapters already queued, running or done. */
-async function findDuplicates(sourceId: string, options: object, selection: { episodes?: number[]; chapters?: number[] }) {
+async function findDuplicates(sourceId: string, options: DownloadRow['options'], selection: { episodes?: number[]; chapters?: number[] }) {
+  // Where it is saved (a library title's folder) does not make it another download
+  const same = { ...options }
+  delete same.folder
   const { rows } = await query<DownloadRow>(
-    `SELECT * FROM downloads WHERE source_id = $1 AND options = $2::jsonb
+    `SELECT * FROM downloads WHERE source_id = $1 AND (options - 'folder') = $2::jsonb
        AND status IN ('queued', 'running', 'paused', 'done') ORDER BY created_at DESC`,
-    [sourceId, JSON.stringify(options)],
+    [sourceId, JSON.stringify(same)],
   )
   const wanted = selection.episodes ?? selection.chapters
   const overlap: number[] = []
@@ -247,20 +252,23 @@ async function otherVersions(item: string) {
  * episodes join it — an anime found on movix or in a torrent site's « Séries » goes with the anime,
  * not to the series library (the script finds the title's own folder there, whatever its name).
  */
-async function libraryDest(media: unknown, kind: Kind): Promise<string | null> {
+async function libraryDest(media: unknown, kind: Kind): Promise<{ dest: string; folder: string } | null> {
   if (media == null) return null
   if (typeof media !== 'string' || !/^[0-9a-f-]{36}$/i.test(media)) throw new ValidationError('Titre de la bibliothèque invalide')
   if (kind !== 'serie' && kind !== 'anime') return null
   const { rows } = await query<{ type: string; file_path: string }>('SELECT type, file_path FROM media_items WHERE id = $1', [media])
   const m = rows[0]
   if (!m || (m.type !== 'serie' && m.type !== 'anime') || !path.isAbsolute(m.file_path)) return null
-  return path.dirname(m.file_path)
+  return { dest: path.dirname(m.file_path), folder: path.basename(m.file_path) }
 }
 
 /** userId: the account that asked (null: an automatic download whose owner was deleted). */
 export async function createDownload(input: CreateInput, userId: string | null) {
   const c = cleanInput(input)
-  const dest = (await libraryDest(input.media, c.kind)) ?? destFor(c.kind)
+  const library = await libraryDest(input.media, c.kind)
+  const dest = library?.dest ?? destFor(c.kind)
+  // anime-sama names its folders after the site's title: from a library title, its own folder instead
+  if (library && c.source === 'anisama' && c.kind === 'anime') c.options.folder = library.folder
   if (isTorrent(c.source) && c.options.item) {
     const others = await otherVersions(c.options.item)
     const same = others.filter((r) => r.source_id === String(input.id))
@@ -360,6 +368,10 @@ function argsFor(row: DownloadRow): string[] {
   // eslint-disable-next-line no-control-regex
   const title = row.title.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200)
   if (row.source_script === 'films' && title) args.push(`--title=${title}`)
+  // A plain folder name inside --dest (never a path)
+  const folder = row.options.folder
+  if (row.source_script === 'anisama' && row.kind === 'anime' && typeof folder === 'string' && folder
+    && folder === path.basename(folder) && folder !== '.' && folder !== '..' && !folder.startsWith('-')) args.push(`--folder=${folder}`)
   return args
 }
 
@@ -740,4 +752,4 @@ export function tellOwner(row: Pick<DownloadRow, 'created_by'>, event: string, p
   emit(event, payload, row.created_by ? `user:${row.created_by}` : 'admins')
 }
 
-export const _test = { applyEvent, findDuplicates, running, maxParallel: () => MAX_PARALLEL() }
+export const _test = { applyEvent, argsFor, findDuplicates, running, maxParallel: () => MAX_PARALLEL() }

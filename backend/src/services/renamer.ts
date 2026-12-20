@@ -359,6 +359,22 @@ async function cleanFolders(dir: string, root: string, depth = 0): Promise<void>
   if (depth > 0) await removeEmpty(dir, root)
 }
 
+async function readJson(file: string): Promise<Record<string, unknown>> {
+  try {
+    const v = JSON.parse(await fs.promises.readFile(file, 'utf8')) as unknown
+    return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+  } catch { return {} }
+}
+
+/** A show folder's .nexus.json gets what it lacks (what it says already stays: a site's TMDB id, anime-sama's work) */
+async function addToHint(folder: string, extra: Record<string, unknown>) {
+  const file = hintFor.serie(folder)
+  const data = await readJson(file)
+  const missing = Object.entries(extra).filter(([k, v]) => v != null && !(k in data))
+  if (!missing.length) return
+  await fs.promises.writeFile(file, JSON.stringify({ ...data, ...Object.fromEntries(missing) }) + '\n').catch(() => {})
+}
+
 /** The title's rows follow its files (one transaction) */
 async function updateRows(c: PoolClient, p: TitlePlan) {
   if (p.type === 'film') {
@@ -422,13 +438,20 @@ export async function applyRenames(opts: { mediaIds?: string[]; type?: 'film' | 
       if (p.type === 'film') await removeEmpty(path.dirname(p.from), root)
       else {
         await cleanFolders(p.to, root)
-        if (p.mergeInto) { await cleanFolders(p.from, root); await removeEmpty(p.from, root) }
+        if (p.mergeInto) {
+          await cleanFolders(p.from, root)
+          // What its .nexus.json said (anime-sama's work, a site's TMDB id) goes with the episodes, so the
+          // old folder goes too: left with only that file, the scan showed it as an empty title
+          const left = await fs.promises.readdir(p.from).catch(() => null)
+          if (left?.length === 1 && left[0] === '.nexus.json') {
+            await addToHint(p.to, await readJson(hintFor.serie(p.from)))
+            await fs.promises.unlink(hintFor.serie(p.from)).catch(() => {})
+          }
+          await removeEmpty(p.from, root)
+        }
         // The TMDB id next to the episodes: the download scripts find this folder again
         // (nexus_cli.series_folder), and the scan keeps the exact title
-        const hint = hintFor.serie(p.to)
-        if (p.tmdbId && !(await exists(hint))) {
-          await fs.promises.writeFile(hint, JSON.stringify({ source: 'nexus', tmdb_id: p.tmdbId, title: p.title }) + '\n').catch(() => {})
-        }
+        if (p.tmdbId) await addToHint(p.to, { source: 'nexus', tmdb_id: p.tmdbId, title: p.title })
       }
       result.renamed.push({ mediaId: p.mergeInto ?? p.mediaId, title: p.title, from: p.from, to: p.to, files: done.length })
     }
@@ -495,10 +518,17 @@ export async function setRenameSettings(auto: unknown): Promise<{ auto: boolean 
 /** The titles a finished download's files belong to (renamed once the library has them). */
 export async function titlesOfFiles(files: string[]): Promise<string[]> {
   if (!files.length) return []
+  // With the other titles of the same show (same TMDB series, another folder: a site that made its own):
+  // renamed together, they join under one name, progress and favourites kept
   const { rows } = await query<{ id: string }>(
-    `SELECT DISTINCT m.id FROM media_items m
-       LEFT JOIN episodes e ON e.media_item_id = m.id
-      WHERE m.type IN ('film', 'serie', 'anime') AND (m.file_path = ANY($1::text[]) OR e.file_path = ANY($1::text[]))`, [files])
+    `WITH hit AS (
+       SELECT DISTINCT m.id, m.type, m.tmdb_id, m.tmdb_kind FROM media_items m
+         LEFT JOIN episodes e ON e.media_item_id = m.id
+        WHERE m.type IN ('film', 'serie', 'anime') AND (m.file_path = ANY($1::text[]) OR e.file_path = ANY($1::text[])))
+     SELECT id FROM hit
+     UNION
+     SELECT m.id FROM media_items m JOIN hit h ON h.type IN ('serie', 'anime') AND m.type = h.type
+        AND m.tmdb_id = h.tmdb_id AND COALESCE(m.tmdb_kind, 'tv') = 'tv' AND COALESCE(h.tmdb_kind, 'tv') = 'tv'`, [files])
   return rows.map((r) => r.id)
 }
 

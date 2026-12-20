@@ -122,6 +122,7 @@ def parser(description: str) -> argparse.ArgumentParser:
     p.add_argument("--lang", type=lambda s: s.upper())
     p.add_argument("--dest", metavar="DOSSIER")
     p.add_argument("--title", metavar="TITRE", help="films: the title chosen in Nexus (item and file name)")
+    p.add_argument("--folder", metavar="NOM", help="anisama: the library title's own folder in --dest (its « Télécharger »)")
     p.add_argument("--limit", type=int, default=0)
     return p
 
@@ -823,7 +824,7 @@ def _files(folder: Path):
             and not p.name.startswith(".part-") and not any(s.startswith(".part-") for s in p.relative_to(folder).parts[:-1])]
 
 
-def series_folder(dest, title: str, default_name: str, tmdb_id=None) -> Path:
+def series_folder(dest, title: str, default_name: str, tmdb_id=None, merge=True) -> Path:
     """The folder of this series in `dest`, whatever downloaded it first.
 
     Each script names folders its own way (movix « Titre_avec_underscores »,
@@ -832,7 +833,7 @@ def series_folder(dest, title: str, default_name: str, tmdb_id=None) -> Path:
     showed the series twice. The folder already there for this series — same TMDB
     id in its .nexus.json, or same name once spaces / punctuation are ignored (and
     no other TMDB id) — is used; when there are several, the others are merged
-    into the one with the most files."""
+    into the one with the most files (unless merge=False: only looked at)."""
     dest = Path(dest)
     default = dest / default_name
     names = {norm_title(title), norm_title(default_name)} - {""}
@@ -854,7 +855,7 @@ def series_folder(dest, title: str, default_name: str, tmdb_id=None) -> Path:
     # after the series (not a torrent's release name), then the fullest one
     target = max(matches, key=lambda d: (bool(_JELLYFIN_NAME.search(d.name)), release_title(d.name) == d.name.replace("_", " ").strip(),
                                          len(_files(d)), d == default))
-    for other in matches:
+    for other in (matches if merge else []):
         if other == target:
             continue
         for f in _files(other):

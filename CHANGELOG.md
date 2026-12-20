@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — anime-sama: a downloaded episode joins its anime (no second « One Piece »)
+- anime-sama's episodes went to a folder named after the site's title, whatever the library already had: an anime already there under another name (renamed for Jellyfin « One Piece (1999) [tmdbid-37854] », a torrent's name) got a second folder, so the library showed it twice (episode 4 alone in a second « One Piece »)
+- anisama.py now saves into the anime's folder already there: from a library title's « Télécharger », its very folder (`--folder`); else the folder anime-sama's downloads of this work went to (kept in its `.nexus.json`), else the one named after it (any spelling, Jellyfin's or a torrent's name; several: the renamed / fullest one), else the only one named like another of its names. It never moves another folder's files (the title there would lose its progress)
+- After a download, the renames for Jellyfin take along the other titles of the same show (same TMDB series, another folder): they join under one name with their episodes, progress, « vu » and favourites; the old folder goes, what its `.nexus.json` said goes with the episodes (left alone, the scan showed it as an empty title). A duplicate already there joins at the next download of the show, or at once with Réglages › Bibliothèque › Noms pour Jellyfin › « Renommer »
+- The same episode asked from the library or from Téléchargements is one download (« Déjà téléchargé ou en file »), whatever folder it goes to
+
 ### Fixed — anime-sama: episodes download again
 - anime-sama no longer gives a season's episodes in an `episodes.js` file: they are in the season's page, each one as « lien:<id> », with a token for the page; its own player asks the video's address when the episode is watched. anisama.py looked for the file that is gone: every season came out empty (« introuvable sur anime-sama », nothing to download)
 - anisama.py reads the lists in the season page (one request per season instead of up to five), picks the player by its host as before, and asks each episode's address only when downloading it, like the site's player (`/api/lien.php` with the page's token; a token more than a day old: the page again); the old `episodes.js` stays as a fallback
