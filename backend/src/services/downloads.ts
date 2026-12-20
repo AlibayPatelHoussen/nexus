@@ -127,7 +127,7 @@ export interface DownloadRow {
      *  (without the site: the same film on both sites is one), jobs it replaces */
     version?: { label: string; resolution?: string | null; language?: string | null }
     part?: string; item?: string; replaces?: string[]
-    /** From a library title's « Télécharger »: its own folder in dest_path (anime-sama saves the episodes there) */
+    /** The library show's own folder in dest_path: every site saves its episodes there */
     folder?: string
   }
   selection: { episodes?: number[]; chapters?: number[] }
@@ -162,6 +162,8 @@ export interface CreateInput {
   replace?: unknown
   /** From a library title's « Télécharger »: its id (saved next to it) */
   media?: unknown
+  /** The show's TMDB id when the site gives one (a torrent card): finds it in the library */
+  tmdb_id?: unknown
 }
 
 const shortText = (v: unknown, max: number, re = /^[\p{L}\p{N} .,:'’&()·+\-–/]+$/u) => {
@@ -262,13 +264,42 @@ async function libraryDest(media: unknown, kind: Kind): Promise<{ dest: string; 
   return { dest: path.dirname(m.file_path), folder: path.basename(m.file_path) }
 }
 
+/**
+ * The library show a series / anime download belongs to when it was not asked from it (Téléchargements,
+ * a follow): the same TMDB series, else the only show of that name (one with another TMDB id is another
+ * show). Every site then saves into that show's folder, whatever it calls the show and in whichever
+ * library it is (an anime found on movix or among a torrent site's « Séries » goes with the anime).
+ */
+async function libraryShowFor(c: { source: Source; kind: Kind; title: string }, sourceId: string, tmdbInput: unknown): Promise<string | null> {
+  if (c.kind !== 'serie' && c.kind !== 'anime') return null
+  const fromId = c.source === 'movix' ? Number(sourceId.split(':')[2]) : Number(tmdbInput)
+  const tmdb = Number.isInteger(fromId) && fromId > 0 && fromId < 2 ** 31 ? fromId : null
+  const { rows } = await query<{ id: string; type: string; tmdb_id: number | null; by_id: boolean }>(
+    `SELECT m.id, m.type, m.tmdb_id, (m.tmdb_id = $1::int) IS TRUE AS by_id FROM media_items m
+      WHERE m.type IN ('serie', 'anime') AND COALESCE(m.tmdb_kind, 'tv') <> 'movie'
+        AND ((m.tmdb_id = $1::int) IS TRUE OR (replace(nexus_fold($2), ' ', '') <> '' AND replace(nexus_fold($2), ' ', '') IN (
+          replace(nexus_fold(m.title), ' ', ''), replace(nexus_fold(COALESCE(m.original_title, '')), ' ', ''))))
+      ORDER BY (SELECT count(*) FROM episodes e WHERE e.media_item_id = m.id) DESC, m.created_at`,
+    [tmdb, c.title])
+  const sameKindFirst = <T extends { type: string }>(list: T[]) => {
+    const same = list.filter((r) => r.type === c.kind)
+    return same.length ? same : list
+  }
+  // The same series: the fullest one when the library has it twice
+  const byId = sameKindFirst(rows.filter((r) => r.by_id))
+  if (byId.length) return byId[0].id
+  // The same name: only one show, not one known as another series
+  const byName = sameKindFirst(rows.filter((r) => !(tmdb && r.tmdb_id && r.tmdb_id !== tmdb)))
+  return byName.length === 1 ? byName[0].id : null
+}
+
 /** userId: the account that asked (null: an automatic download whose owner was deleted). */
 export async function createDownload(input: CreateInput, userId: string | null) {
   const c = cleanInput(input)
-  const library = await libraryDest(input.media, c.kind)
+  const library = await libraryDest(input.media ?? await libraryShowFor(c, String(input.id), input.tmdb_id), c.kind)
   const dest = library?.dest ?? destFor(c.kind)
-  // anime-sama names its folders after the site's title: from a library title, its own folder instead
-  if (library && c.source === 'anisama' && c.kind === 'anime') c.options.folder = library.folder
+  // Each site names its folders its own way: it is told the show's (its episodes join the others)
+  if (library) c.options.folder = library.folder
   if (isTorrent(c.source) && c.options.item) {
     const others = await otherVersions(c.options.item)
     const same = others.filter((r) => r.source_id === String(input.id))
@@ -356,6 +387,9 @@ const running = new Map<string, Running>()
 let started = false
 let ticking = false
 
+/** The scripts that save series / animes (and take --folder) */
+const SHOW_SOURCES: Source[] = ['anisama', 'movix', 'oxtorrent', 'torrent911']
+
 function argsFor(row: DownloadRow): string[] {
   const args = ['--download', row.source_id, '--dest', row.dest_path || destFor(row.kind)]
   if (row.options.lang) args.push('--lang', row.options.lang)
@@ -368,10 +402,10 @@ function argsFor(row: DownloadRow): string[] {
   // eslint-disable-next-line no-control-regex
   const title = row.title.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200)
   if (row.source_script === 'films' && title) args.push(`--title=${title}`)
-  // A plain folder name inside --dest (never a path)
+  // The library show's folder: a plain folder name inside --dest (never a path)
   const folder = row.options.folder
-  if (row.source_script === 'anisama' && row.kind === 'anime' && typeof folder === 'string' && folder
-    && folder === path.basename(folder) && folder !== '.' && folder !== '..' && !folder.startsWith('-')) args.push(`--folder=${folder}`)
+  if (SHOW_SOURCES.includes(row.source_script) && (row.kind === 'anime' || row.kind === 'serie') && typeof folder === 'string' && folder
+    && folder === path.basename(folder) && !folder.startsWith('.') && !folder.startsWith('-')) args.push(`--folder=${folder}`)
   return args
 }
 

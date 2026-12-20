@@ -112,9 +112,13 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   anisama.py: anime-sama.tv (found from anime-sama.to's « transfert » page, `resolve_base_url`); a season's players are in its
   page (`var eps1 = ["lien:<id>", …]`, `epsMeta` hosts, `epsJeton`: `_episodes_in_page`), each address asked only when downloading
   (`resolve_lien`: `/api/lien.php?j=<token>&l=<id>`, the page again for a token past its day); `episodes.js` as a fallback.
-  Its episodes go to the anime's folder already there (`_anime_root`: the library title's `--folder` — `options.folder`, set by
-  `createDownload` from `media`, ignored by `findDuplicates` —, else `.nexus.json` `anime_sama.slug`, else `series_folder(…, merge=False)`,
-  else another of its names), never merging folders (the renamer does, progress kept: `titlesOfFiles` adds the titles of the same TMDB series).
+  Its episodes go to the anime's folder already there (`_anime_root`: `--folder`, else `.nexus.json` `anime_sama.slug`, else
+  `series_folder(…, merge=False)`, else another of its names), never merging folders (the renamer does, progress kept: `titlesOfFiles`
+  adds the titles of the same TMDB series).
+  One show = one folder, whatever the site: a series / anime download goes to the library show's folder — the title it was asked from
+  (`media`), else `libraryShowFor` (same TMDB series: movix's id, a torrent card's `tmdb_id`; else the only show of that name, either
+  library) —, given to every show script (`SHOW_SOURCES`) as `--folder` (`options.folder`, ignored by `findDuplicates`;
+  `nexus_cli.library_folder`, `series_folder(folder=)`: a plain folder name of `--dest`, else found as before).
   Comics: `comicstracker.py` (comics-tracker.net, source `comics`, ids `comics:manga:<series>~t|~n|~s` or `comics:manga:<edition>`,
   `.cbz` per album / issue, `.nexus.json` « comics » next to them); Scans' sites are anime-sama + comics-tracker, a comic's first.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.

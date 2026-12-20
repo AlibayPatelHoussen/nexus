@@ -1031,10 +1031,11 @@ def _movie_file(title, year, lang):
     return os.path.join(FILMS_DIR, lang, f"{slugify(title)}_{year or ''}.mp4")
 
 
-def _series_dir(title, tmdb_id):
-    """This series' folder: the one already there if another download made it (OxTorrent,
-    an earlier French title…), so new episodes never start a second copy of the series."""
-    return str(nexus_cli.series_folder(SERIES_DIR, title, slugify(title), tmdb_id))
+def _series_dir(title, tmdb_id, folder=None):
+    """This series' folder: the library show's (--folder: Nexus found it), else the one already there
+    if another download made it (OxTorrent, an earlier French title…), so new episodes never start a
+    second copy of the series."""
+    return str(nexus_cli.series_folder(SERIES_DIR, title, slugify(title), tmdb_id, folder=folder))
 
 
 def _episode_file(series_dir, lang, season_num, ep):
@@ -1935,7 +1936,7 @@ async def json_download(args):
         episodes = get_episodes(tmdb_id, season_num)
         if not episodes:
             nexus_cli.fail("Aucun épisode trouvé pour cette saison")
-        series_dir = _series_dir(m["title"], tmdb_id)
+        series_dir = _series_dir(m["title"], tmdb_id, getattr(args, "folder", None))
         by_num = {e["num"]: e for e in episodes}
         wanted = nexus_cli.parse_selection(args.episodes, list(by_num))
         for i, n in enumerate(wanted, 1):

@@ -16,6 +16,8 @@ export interface SearchResult {
   poster_url?:   string | null
   thumbnail_url?: string | null
   year?:         number | null
+  /** The show's / film's TMDB id when the site gives one (torrent cards) */
+  tmdb_id?:      number | null
   description?:  string | null
   duration?:     number | null
   channel?:      string | null
@@ -96,6 +98,8 @@ export interface NewDownload {
   version?: { resolution: string | null; language: string | null }; part?: string; item?: string; replace?: boolean
   /** From a library title's « Télécharger »: saved next to it (an anime found on movix goes with the anime) */
   media?: string
+  /** The show's TMDB id (torrent cards): Nexus finds it in the library, its episodes go in its folder */
+  tmdb_id?: number
 }
 
 /** An episode a library title already has: its languages (none known = every language). */

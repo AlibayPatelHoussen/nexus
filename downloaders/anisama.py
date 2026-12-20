@@ -1697,13 +1697,13 @@ def _hint_slug(folder):
 def _anime_root(title, slug=None, names=(), folder=None):
     """Nexus: the anime's folder in ANIME_DL_DIR, where its episodes already are — a folder of its own per
     download made the library show the anime twice (« One_Piece » beside « One Piece (1999) [tmdbid-37854] »).
-    The library title's own folder (--folder: its « Télécharger » in Nexus), else the one anime-sama's downloads
+    The library show's own folder (--folder: Nexus found it, whatever the site calls it), else the one anime-sama's downloads
     of this work went to (.nexus.json, with episodes still in it), else the one named after it (any spelling, a
     torrent's or Jellyfin's name; several: the Jellyfin-named / fullest one), else the only one named like
     another of its names, else one named after the site's title. Never merged here: moving a title's files away would drop its
     progress in Nexus, whose renames for Jellyfin join the two titles with it."""
     root = Path(ANIME_DL_DIR)
-    if folder and folder == Path(folder).name and folder not in (".", "..") and (root / folder).is_dir():
+    if nexus_cli.library_folder(root, folder):
         return root / folder
     try:
         dirs = [d for d in sorted(root.iterdir()) if d.is_dir() and not d.name.startswith(".")]

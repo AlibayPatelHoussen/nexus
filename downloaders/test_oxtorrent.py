@@ -101,6 +101,21 @@ class OxTorrent(unittest.TestCase):
             self.assertTrue((folder / "One.Piece.S01E02.VOSTFR" / "one.piece.s01e02.mkv").exists())
             self.assertEqual(sorted(p.name for p in Path(d).iterdir()), [".part-oxtorrent-2", "One_Piece"])
 
+    def test_the_library_show_given_by_nexus(self):
+        """Nexus found the show (same TMDB series) under a name the torrent does not tell: its folder."""
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            show = Path(d) / "Frieren (2023) [tmdbid-209867]"
+            (show / "Season 01").mkdir(parents=True)
+            work = Path(d) / ".part-oxtorrent-3"
+            (work / "Sousou.no.Frieren.S01E05").mkdir(parents=True)
+            (work / "Sousou.no.Frieren.S01E05" / "e05.mkv").write_bytes(b"x")
+            folder, _ = ox.place(work, "anime", "Sousou no Frieren", None, d, None, show.name)
+            self.assertEqual(folder, show)
+            self.assertTrue((show / "Sousou.no.Frieren.S01E05" / "e05.mkv").exists())
+            self.assertFalse((Path(d) / "Sousou no Frieren").exists())
+
 
     def test_grouping_real_releases(self):
         import json
