@@ -109,6 +109,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `follows.ts` auto-downloads new episodes (every title every 6 h; anime-sama's home « derniers ajouts » read every 10 min by
   `anisama.py --latest`, a followed title showing with a new card is checked at once — `checkLatest`; comicstracker.py's `--latest` too:
   a followed scantrad series with a new issue online), `downloadNotifications.ts` + `push.ts` send web push.
+  anisama.py: anime-sama.tv (found from anime-sama.to's « transfert » page, `resolve_base_url`); a season's players are in its
+  page (`var eps1 = ["lien:<id>", …]`, `epsMeta` hosts, `epsJeton`: `_episodes_in_page`), each address asked only when downloading
+  (`resolve_lien`: `/api/lien.php?j=<token>&l=<id>`, the page again for a token past its day); `episodes.js` as a fallback.
   Comics: `comicstracker.py` (comics-tracker.net, source `comics`, ids `comics:manga:<series>~t|~n|~s` or `comics:manga:<edition>`,
   `.cbz` per album / issue, `.nexus.json` « comics » next to them); Scans' sites are anime-sama + comics-tracker, a comic's first.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.

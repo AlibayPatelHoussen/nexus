@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — anime-sama: episodes download again
+- anime-sama no longer gives a season's episodes in an `episodes.js` file: they are in the season's page, each one as « lien:<id> », with a token for the page; its own player asks the video's address when the episode is watched. anisama.py looked for the file that is gone: every season came out empty (« introuvable sur anime-sama », nothing to download)
+- anisama.py reads the lists in the season page (one request per season instead of up to five), picks the player by its host as before, and asks each episode's address only when downloading it, like the site's player (`/api/lien.php` with the page's token; a token more than a day old: the page again); the old `episodes.js` stays as a fallback
+- Checked on the site: One Piece shows its 47 seasons / languages again (Saison 1 VOSTFR: 61 episodes), and a link gives the player's address (ansembed.net), which the download already knew
+
 ### Fixed — anime-sama moved to anime-sama.tv
 - anime-sama left anime-sama.to for anime-sama.tv on 13 December 2026: .to sends every page to a « transfert » page that answers but holds nothing, so anisama.py took .to for working and every search / download ended « introuvable sur anime-sama »
 - anisama.py now takes a domain only when its catalogue is really there (not sent to another site or to its transfer page), finds the new address where the old one sends (its links, and the address its page's script names), and asks every page on the address found (no more anime-sama.to written in the code: seasons, episodes, the catalogue, the home page's latest episodes)

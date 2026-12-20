@@ -92,6 +92,81 @@ class Page(unittest.TestCase):
         self.assertEqual(vt("Naruto", {"name": "Scans", "seg": "scan_one_shot"}), "Naruto — one shot")
 
 
+class LinksTest(unittest.TestCase):
+    """Since 12/11/2026 the season page lists « lien:<id> »; /api/lien.php gives the player's address."""
+
+    # anime-sama.tv/catalogue/one-piece/saison1/vostfr/ (December 2026), trimmed
+    SEASON = ("<div id=\"sousBlocMiddle\"><script data-source=\"bdd\">"
+              "var eps1 = [\"lien:109343\",\"lien:109345\",\"lien:109347\"];\n"
+              "var eps2 = [\"lien:287953\",\"lien:287956\",\"lien:287957\"];\n"
+              "var eps3 = [\"lien:287954\",\"lien:287955\"];\n"
+              "var epsMeta = {\"109343\":[\"ansembed.net\"],\"287953\":[\"voe.sx\"],\"287954\":[\"uqload.vc\"],"
+              "\"109345\":[\"ansembed.net\"],\"287956\":[\"voe.sx\"],\"287955\":[\"uqload.vc\"],"
+              # some hosts come with a number beside them
+              "\"109347\":[\"ansembed.net\",1],\"287957\":[\"voe.sx\",0]};\n"
+              "var epsJeton = \"3086.1797825600.9cd8ef7bff3477442f427d4a\";\nvar epsOrdreFinal = true;\n"
+              "</script><!-- script vidéo --><script defer src=\"/js/contenu/videos.js?v=1\"></script>"
+              "<script>$(document).ready(function(){ if(typeof eps1 === 'undefined'){} });</script></div>")
+    PAGE = "https://anime-sama.tv/catalogue/one-piece/saison1/vostfr/"
+
+    def setUp(self):
+        try:
+            from bs4 import BeautifulSoup
+        except ImportError:
+            self.skipTest("bs4 missing")
+        import json
+        self.ns = {"re": re, "json": json, "BeautifulSoup": BeautifulSoup, "BASE_URL": "https://anime-sama.tv"}
+        i = SRC.index("LIEN_RE = ")
+        exec(SRC[i:SRC.index("\n", i)], self.ns)
+        exec("EMBED_DOMAINS = (" + re.search(r"EMBED_DOMAINS = \((.*?)\)\n", SRC, re.S).group(1) + ")", self.ns)
+        for name in ("_is_embed_url", "_page_links", "_parse_episodes_js", "_episodes_in_page", "_fresh_jeton", "resolve_lien"):
+            i = SRC.index(f"def {name}")
+            exec(SRC[i:SRC.index("\ndef ", i + 5)], self.ns)
+        self.ns["_LIENS"] = {}
+
+    def test_the_page_lists_the_episodes(self):
+        eps = self.ns["_episodes_in_page"](self.SEASON, self.PAGE)
+        self.assertEqual(len(eps), 3)
+        # The players by their host (epsMeta): ansembed first, then the others for the same episode
+        self.assertEqual(eps[0]["url"], "lien:109343")
+        self.assertEqual(sorted(eps[0]["alt_urls"]), ["lien:287953", "lien:287954"])
+        self.assertEqual(eps[2]["alt_urls"], ["lien:287957"])
+        self.assertEqual((eps[0]["jeton"], eps[0]["page"]), ("3086.1797825600.9cd8ef7bff3477442f427d4a", self.PAGE))
+        self.assertEqual(self.ns["_episodes_in_page"]("<script>var x = 1;</script>", self.PAGE), [])
+
+    def test_a_link_gives_the_player_address(self):
+        calls = []
+        answers = [{"erreur": "expire"}, {"u": "https://ansembed.net/embed-i18njeqxljc8.html"}]
+
+        class R:
+            def __init__(self, data):
+                self.data = data
+
+            def json(self):
+                return self.data
+
+        def fake_get(url, params=None, headers=None, timeout=None):
+            calls.append((url, dict(params or {}), (headers or {}).get("Referer")))
+            return R(answers.pop(0))
+        self.ns["SESSION"] = type("S", (), {"get": staticmethod(fake_get)})
+        # A token past its day: the page is read again for a new one
+        self.ns["get"] = lambda url, **kw: type("P", (), {"text": 'var epsJeton = "3087.1797912000.abc";'})()
+        ep = {"url": "lien:109343", "jeton": "3086.1797825600.old", "page": self.PAGE}
+        resolve = self.ns["resolve_lien"]
+        self.assertEqual(resolve("lien:109343", ep), "https://ansembed.net/embed-i18njeqxljc8.html")
+        self.assertEqual(calls, [
+            ("https://anime-sama.tv/api/lien.php", {"j": "3086.1797825600.old", "l": "109343"}, self.PAGE),
+            ("https://anime-sama.tv/api/lien.php", {"j": "3087.1797912000.abc", "l": "109343"}, self.PAGE),
+        ])
+        # Asked once: the address is kept for the run; an address is left as it is
+        self.assertEqual(resolve("lien:109343", ep), "https://ansembed.net/embed-i18njeqxljc8.html")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(resolve("https://video.sibnet.ru/shell.php?videoid=1", ep), "https://video.sibnet.ru/shell.php?videoid=1")
+        # No address from the site: nothing, the next player is tried
+        answers.append({"erreur": "absent"})
+        self.assertEqual(resolve("lien:999", ep), "")
+
+
 class DomainTest(unittest.TestCase):
     """anime-sama.to moved to anime-sama.tv (13/12/2026): .to sends every page to its « transfert » page."""
 
