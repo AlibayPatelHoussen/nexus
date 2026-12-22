@@ -1,7 +1,7 @@
 import { api } from './api'
 
 export type DownloadKind = 'anime' | 'manga' | 'film' | 'serie' | 'youtube'
-export type DownloadSource = 'anisama' | 'scanmanga' | 'comics' | 'movix' | 'films' | 'oxtorrent' | 'torrent911' | 'youtube'
+export type DownloadSource = 'anisama' | 'comics' | 'movix' | 'films' | 'oxtorrent' | 'torrent911' | 'youtube'
 
 /** Torrent sites: one card per film / series with its versions inside (TorrentSheet) */
 export const isTorrent = (source: string | undefined): boolean => source === 'oxtorrent' || source === 'torrent911'
@@ -128,7 +128,6 @@ export function originalImage(url: string | null | undefined): string | null {
 /** Where a result comes from: the site and the script that downloads it */
 export const SOURCE_INFO: Record<DownloadSource, { site: string; script: string }> = {
   anisama: { site: 'anime-sama', script: 'anisama.py' },
-  scanmanga: { site: 'scan-manga', script: 'scanmanga.py' },
   comics:  { site: 'comics-tracker', script: 'comicstracker.py' },
   movix:   { site: 'movix', script: 'movix.py' },
   films:   { site: 'tiprov', script: 'films.py' },
@@ -143,11 +142,11 @@ export interface Follow {
   last_checked_at: string | null; last_error: string | null
 }
 
-/** How fast a followed title's new episodes / chapters are found: anime-sama's and scan-manga's latest
- *  additions and comics-tracker's scantrad issues are read every 10 minutes, the other sites are asked
- *  every 6 hours (server: services/follows.ts) */
+/** How fast a followed title's new episodes / chapters are found: anime-sama's latest additions and
+ *  comics-tracker's scantrad issues are read every 10 minutes, the other sites are asked every 6 hours
+ *  (server: services/follows.ts) */
 export const followCadence = (sourceId: string | undefined) =>
-  /^(anisama:|scanmanga:|comics:manga:.+~s$)/.test(sourceId ?? '') ? 'dès leur sortie (vérifié toutes les 10 min)' : 'vérifié toutes les 6 h'
+  sourceId?.startsWith('anisama:') || /^comics:manga:.+~s$/.test(sourceId ?? '') ? 'dès leur sortie (vérifié toutes les 10 min)' : 'vérifié toutes les 6 h'
 
 export interface CatalogueInfo { count: number; updatedAt: string | null; refreshing: boolean; last: { at: string; added: number; error: string | null } | null }
 

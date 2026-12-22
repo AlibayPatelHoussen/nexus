@@ -32,7 +32,7 @@ export const NAV: NavItem[] = [
   { to: '/youtube',   label: 'YouTube',        icon: SquarePlay,     section: 'media',  need: 'media', keywords: 'vidéos chaînes' },
   { to: '/iptv',      label: 'IPTV',           icon: RadioTower,     section: 'media',  need: 'iptv', keywords: 'télévision tv direct live chaînes m3u iptv-org' },
   { to: '/manga',     label: 'Scans',          icon: BookOpen,       section: 'media',  need: 'media', keywords: 'manga mangas manhwa manhua webtoon comics lecture' },
-  { to: '/downloads', label: 'Téléchargements', icon: Download,      section: 'media',  need: 'media', keywords: 'télécharger anime-sama scan-manga comics-tracker movix youtube file d’attente' },
+  { to: '/downloads', label: 'Téléchargements', icon: Download,      section: 'media',  need: 'media', keywords: 'télécharger anime-sama comics-tracker movix youtube file d’attente' },
   { to: '/settings',  label: 'Réglages',       icon: Settings,       section: 'settings', settings: true, keywords: 'apparence compte mot de passe' },
 ]
 

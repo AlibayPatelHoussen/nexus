@@ -279,7 +279,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS downloads (
   id             UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   kind           VARCHAR(10) NOT NULL CHECK (kind IN ('anime', 'manga', 'film', 'serie', 'youtube')),
-  source_script  VARCHAR(10) NOT NULL CHECK (source_script IN ('anisama', 'comics', 'films', 'movix', 'oxtorrent', 'scanmanga', 'torrent911', 'youtube')),
+  source_script  VARCHAR(10) NOT NULL CHECK (source_script IN ('anisama', 'comics', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube')),
   source_id      TEXT NOT NULL,
   title          TEXT NOT NULL,
   poster_url     TEXT,
@@ -319,7 +319,7 @@ CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
 CREATE TABLE IF NOT EXISTS follows (
   id               UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   source_id        TEXT NOT NULL UNIQUE,
-  source_script    VARCHAR(10) NOT NULL CHECK (source_script IN ('anisama', 'comics', 'movix', 'scanmanga')),
+  source_script    VARCHAR(10) NOT NULL CHECK (source_script IN ('anisama', 'comics', 'movix')),
   kind             VARCHAR(10) NOT NULL CHECK (kind IN ('anime', 'manga', 'serie')),
   title            TEXT NOT NULL,
   poster_url       TEXT,

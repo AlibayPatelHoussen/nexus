@@ -3,11 +3,10 @@ import path from 'path'
 import { query } from '../config/database'
 import { logger } from '../utils/logger'
 import { NotFoundError, ValidationError } from '../utils/errors'
-import { SITE_NAME, collect, type ScriptEvent, type Source } from './downloadScripts'
+import { collect, type ScriptEvent, type Source } from './downloadScripts'
 import { SEARCH_TIMEOUT, getDetails, withImages } from './downloads'
 import { describeEpisodeVersion } from './episodeVersions'
 import { comicsHint } from './comics'
-import { scanMangaHint } from './scanManga'
 
 /**
  * « Télécharger » on a series, an anime or a manga of the library: the same title on
@@ -22,15 +21,19 @@ import { scanMangaHint } from './scanManga'
 
 type LibraryKind = 'serie' | 'anime' | 'manga'
 
-/** The sites that have this kind (anime-sama: animes and scans only; scan-manga: scans; movix: every TMDB series,
- *  animes included; comics-tracker: comics, first for a comic of the library). */
+/** The sites that have this kind (anime-sama: animes and scans only; movix: every TMDB series, animes included;
+ *  comics-tracker: comics, first for a comic of the library). */
 export const SITES_FOR: Record<LibraryKind, Source[]> = {
   serie: ['movix', 'oxtorrent', 'torrent911'],
   anime: ['anisama', 'movix', 'oxtorrent', 'torrent911'],
-  manga: ['anisama', 'scanmanga', 'comics'],
+  manga: ['anisama', 'comics'],
 }
 const sitesFor = (media: { kind: LibraryKind; origin: string | null }): Source[] =>
-  media.kind === 'manga' && media.origin === 'comics' ? ['comics', 'anisama', 'scanmanga'] : SITES_FOR[media.kind]
+  media.kind === 'manga' && media.origin === 'comics' ? ['comics', 'anisama'] : SITES_FOR[media.kind]
+
+const SITE_NAME: Partial<Record<Source, string>> = {
+  anisama: 'anime-sama', comics: 'comics-tracker', movix: 'movix', oxtorrent: 'OxTorrent', torrent911: 'Torrent911',
+}
 
 /** One episode of the library: its languages (« VF », « VOSTFR »); none known = every language. */
 export interface LibraryEpisode { season: number; episode: number; langs: string[] }
@@ -92,11 +95,10 @@ export async function originOf(media: { file_path: string }, sources: Source[]):
      ORDER BY d.created_at DESC LIMIT 1`, [sources, media.file_path])
   if (rows[0]) return rows[0].source_script
   try {
-    const hint = JSON.parse(await fs.readFile(path.join(media.file_path, '.nexus.json'), 'utf8')) as { source?: string; anime_sama?: unknown; scan_manga?: unknown; comics?: unknown }
+    const hint = JSON.parse(await fs.readFile(path.join(media.file_path, '.nexus.json'), 'utf8')) as { source?: string; anime_sama?: unknown; comics?: unknown }
     if (sources.includes(hint.source as Source)) return hint.source as Source
     if (hint.comics && sources.includes('comics')) return 'comics'
     if (hint.anime_sama && sources.includes('anisama')) return 'anisama'
-    if (hint.scan_manga && sources.includes('scanmanga')) return 'scanmanga'
   } catch { /* no hint */ }
   return null
 }
@@ -185,9 +187,9 @@ async function findOn(source: Source, media: MediaRow & { kind: LibraryKind }): 
       logger.info(`Library download ${media.id}: ${id} — ${(err as Error).message}, search by name`)
     }
   }
-  // A title downloaded from comics-tracker / scan-manga says which one it is there (its folder's .nexus.json)
-  if (source === 'comics' || source === 'scanmanga') {
-    const hint = source === 'comics' ? await comicsHint(media.file_path) : await scanMangaHint(media.file_path)
+  // A comic downloaded from comics-tracker says which title it is (its folder's .nexus.json)
+  if (source === 'comics') {
+    const hint = await comicsHint(media.file_path)
     if (hint) {
       try {
         const d = await getDetails(hint.id)
@@ -209,7 +211,7 @@ async function findOn(source: Source, media: MediaRow & { kind: LibraryKind }): 
     const err = events.find((e) => e.type === 'error')
     if (!results.length && (err || code !== 0)) failed = err ? String(err.message) : 'le site n’a pas répondu'
   }
-  const site = SITE_NAME[source]
+  const site = SITE_NAME[source] ?? source
   throw new NotThere(failed ? `${site} : ${failed}` : `« ${media.title} » est introuvable sur ${site}`)
 }
 

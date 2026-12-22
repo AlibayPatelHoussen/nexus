@@ -143,7 +143,7 @@ const statusOf = async (id: string) =>
   (await query<{ status: string }>('SELECT status FROM downloads WHERE id = $1', [id])).rows[0]?.status
 
 beforeAll(async () => {
-  for (const f of ['anisama', 'comicstracker', 'films', 'movix', 'oxtorrent', 'scanmanga', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
+  for (const f of ['anisama', 'comicstracker', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
   process.env.DOWNLOADERS_DIR = DIR
   process.env.MANGA_PATH = path.join(OUT, 'scans')
   process.env.SERIES_PATH = path.join(OUT, 'series')
@@ -235,14 +235,14 @@ describe('Downloads: access', () => {
 })
 
 describe('Downloads: unified search', () => {
-  it('runs the eight scripts in parallel and streams results; a slow or broken script does not block the others', async () => {
+  it('runs the seven scripts in parallel and streams results; a slow or broken script does not block the others', async () => {
     emitted.length = 0
     const res = await request(app).post('/api/downloads/search').set(admin).send({ query: 'one piece' })
     expect(res.status).toBe(202)
     const { searchId } = res.body.data
     const done = await waitFor(async () => {
       const d = emitted.filter((e) => e.event === 'download:search_done' && e.payload.searchId === searchId)
-      return d.length === 8 ? d : null
+      return d.length === 7 ? d : null
     }, 10000)
     const results = emitted.filter((e) => e.event === 'download:search_result' && e.payload.searchId === searchId)
     expect(results.map((r) => (r.payload.result as { kind: string }).kind).sort()).toEqual(['anime', 'film', 'film', 'manga', 'youtube'])
@@ -256,8 +256,7 @@ describe('Downloads: unified search', () => {
     expect(video.thumbnail_url).toMatch(/^\/api\/images\/remote\?u=.+&s=/)
     const by = Object.fromEntries(done.map((d) => [d.payload.source, d.payload]))
     expect(by.anisama.error).toBeNull()
-    expect(by.comics.error).toBeNull()           // comics-tracker, scan-manga: nothing for that search
-    expect(by.scanmanga.error).toBeNull()
+    expect(by.comics.error).toBeNull()           // comics-tracker: nothing for that search
     expect(by.movix.error).toBeTruthy()           // crashed
     expect(by.films.error).toMatch(/Délai/)       // timed out
   })
@@ -558,45 +557,6 @@ describe('Follow a title (automatic downloads, off by default)', () => {
     latest([])
   })
 
-  it('scan-manga: a followed title with a new chapter on the home page is checked at once', async () => {
-    forgetLatest()
-    const id = 'scanmanga:manga:4321'
-    const latest = (cards: object[]) => fs.writeFileSync(path.join(DIR, 'latest.json'), JSON.stringify(cards))
-    const asked = () => fs.readFileSync(ARGS_LOG, 'utf8').split('\n').filter((l) => l.startsWith('["scanmanga"') && l.includes('"--latest"')).length
-    fs.writeFileSync(path.join(DIR, 'count.txt'), '3')
-    latest([])
-    const res = await request(app).put('/api/downloads/follows').set(admin).send({ id, title: 'Solo Leveling', lang: 'VF', enabled: true })
-    expect(res.status).toBe(200)
-    const before = asked()
-    fs.writeFileSync(path.join(DIR, 'count.txt'), '4')
-    latest([{ kind: 'manga', slug: '4321', id, path: '', info: 'Chapitre 4' }, { kind: 'manga', slug: '43', id: 'scanmanga:manga:43', path: '', info: 'Chapitre 9' }])
-    expect(await checkLatest()).toBe(1)
-    expect(asked()).toBe(before + 1)
-    const { rows } = await query<{ source_script: string; selection: { chapters: number[] } }>(
-      'SELECT source_script, selection FROM downloads WHERE source_id = $1 ORDER BY created_at DESC LIMIT 1', [id])
-    expect(rows[0].source_script).toBe('scanmanga')
-    expect(rows[0].selection.chapters).toEqual([4])
-    await request(app).put('/api/downloads/follows').set(admin).send({ id, enabled: false })
-    latest([])
-  })
-
-  it('a manga whose folder says it comes from scan-manga is followed there, without a search', async () => {
-    const lib = path.join(OUT, 'scans', 'Solo Leveling')
-    fs.mkdirSync(lib, { recursive: true })
-    fs.writeFileSync(path.join(lib, '.nexus.json'), JSON.stringify({
-      scan_manga: { id: 'scanmanga:manga:4321', title: 'Solo Leveling', names: ['Solo Leveling', 'Na Honjaman Lebeleob'], poster: 'https://static.scan-manga.com/img/manga/sl.jpg' } }))
-    const m = await query<{ id: string }>(
-      `INSERT INTO media_items (type, title, file_path) VALUES ('manga', 'Solo Leveling', $1)
-       ON CONFLICT (file_path) DO UPDATE SET title = EXCLUDED.title RETURNING id`, [lib])
-    const searches = () => fs.readFileSync(ARGS_LOG, 'utf8').split('\n').filter((l) => l.includes('"--search"')).length
-    const before = searches()
-    const res = await request(app).get(`/api/downloads/follows/media/${m.rows[0].id}`).set(admin)
-    expect(res.status).toBe(200)
-    expect(res.body.data).toEqual(expect.objectContaining({ sourceId: 'scanmanga:manga:4321', lang: 'VF', title: 'Solo Leveling' }))
-    expect(searches()).toBe(before)
-    await query('DELETE FROM media_items WHERE id = $1', [m.rows[0].id])
-  })
-
   it('finds the source of a library title: from its downloads, else by its name', async () => {
     fs.writeFileSync(path.join(DIR, 'count.txt'), '3')
     const lib = path.join(OUT, 'scans', 'One Piece')
@@ -613,7 +573,7 @@ describe('Follow a title (automatic downloads, off by default)', () => {
        ON CONFLICT (file_path) DO UPDATE SET title = EXCLUDED.title RETURNING id`, [path.join(OUT, 'scans', 'Titre Inconnu')])
     res = await request(app).get(`/api/downloads/follows/media/${other.rows[0].id}`).set(admin)
     expect(res.status).toBe(404)
-    expect(res.body.error).toBe('« Titre Inconnu » est introuvable sur anime-sama et scan-manga')
+    expect(res.body.error).toMatch(/introuvable/)
     // Films cannot be followed
     const film = await query<{ id: string }>(
       `INSERT INTO media_items (type, title, file_path) VALUES ('film', 'Un film', $1)

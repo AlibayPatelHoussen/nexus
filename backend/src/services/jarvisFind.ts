@@ -1,6 +1,6 @@
 import { query } from '../config/database'
 import { searchSql } from '../utils/search'
-import { SITE_NAME, collect, isTorrent, type Kind, type Source } from './downloadScripts'
+import { collect, isTorrent, type Kind, type Source } from './downloadScripts'
 import { libraryTarget, sameName } from './libraryDownload'
 
 /**
@@ -36,6 +36,10 @@ export interface FindOptions {
   timeoutMs: number
 }
 
+export const SITE_NAME: Record<Source, string> = {
+  anisama: 'anime-sama', comics: 'comics-tracker', movix: 'movix', films: 'tiprov',
+  oxtorrent: 'OxTorrent', torrent911: 'Torrent911', youtube: 'YouTube',
+}
 const KIND_NAME: Record<Kind, string> = { anime: 'anime', serie: 'série', film: 'film', manga: 'manga', youtube: 'vidéo YouTube' }
 
 /** The sites of each kind, preferred first (movix files animes with its series) */
@@ -43,7 +47,7 @@ const SITES: Record<Kind, Source[]> = {
   anime: ['anisama', 'movix'],
   serie: ['movix'],
   film: ['movix', 'films', 'oxtorrent', 'torrent911'],
-  manga: ['anisama', 'scanmanga', 'comics'],
+  manga: ['anisama', 'comics'],
   youtube: ['youtube'],
 }
 /** The kinds a site's results may stand for (a movix « serie » can be the anime asked) */

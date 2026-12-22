@@ -115,7 +115,7 @@ def parser(description: str) -> argparse.ArgumentParser:
     g.add_argument("--download", metavar="ID")
     g.add_argument("--refresh-catalogue", action="store_true", help="anisama: rebuild catalogue.json")
     g.add_argument("--site", action="store_true", help="films / movix: where the site is now (Nexus checks it now and then)")
-    g.add_argument("--latest", action="store_true", help="anisama, scanmanga, comicstracker: what the site just added")
+    g.add_argument("--latest", action="store_true", help="anisama, comicstracker: what the site just added")
     p.add_argument("--episodes", metavar="1-12")
     p.add_argument("--chapters", metavar="1-50")
     p.add_argument("--season")
@@ -897,7 +897,7 @@ def series_folder(dest, title: str, default_name: str, tmdb_id=None, merge=True,
 # « <Titre>/VF/Chapitre 12.pdf » or « .cbz »: each site saves its chapters its own way, in the same folder
 
 def title_hint(folder) -> dict:
-    """What the scripts left next to a title (.nexus.json: « anime_sama », « scan_manga », « comics »), {} without one."""
+    """What the scripts left next to a title (.nexus.json: « anime_sama », « comics »), {} without one."""
     try:
         data = json.loads((Path(folder) / ".nexus.json").read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}

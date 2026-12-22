@@ -29,10 +29,10 @@ export interface SearchState { query: string; searchId: string | null; results: 
 export const EMPTY_SEARCH: SearchState = { query: '', searchId: null, results: [], sources: {} }
 
 /**
- * Order of the results: anime (anime-sama), manga (anime-sama, then scan-manga), comics (comics-tracker), torrents
- * (OxTorrent, then Torrent911), films (films.py), films (movix), series (movix), YouTube videos.
+ * Order of the results: anime (anime-sama), manga (anime-sama), comics (comics-tracker), torrents (OxTorrent,
+ * then Torrent911), films (films.py), films (movix), series (movix), YouTube videos.
  */
-const ORDER: string[] = ['anisama:anime', 'anisama:manga', 'scanmanga:manga', 'comics:manga', 'oxtorrent:film', 'oxtorrent:serie', 'oxtorrent:anime',
+const ORDER: string[] = ['anisama:anime', 'anisama:manga', 'comics:manga', 'oxtorrent:film', 'oxtorrent:serie', 'oxtorrent:anime',
   'torrent911:film', 'torrent911:serie', 'torrent911:anime', 'films:film', 'movix:film', 'movix:serie', 'youtube:youtube']
 export function rank(r: Pick<SearchResult, 'source' | 'kind'>): number {
   const i = ORDER.indexOf(`${r.source}:${r.kind}`)
@@ -172,7 +172,7 @@ export default function SearchView({ socket, state, setState, input, setInput }:
     body = (
       <div className="flex flex-col items-center gap-2">
         <EmptyState icon={<DownloadIcon strokeWidth={1.25} />} title="Rechercher un titre"
-          message="Une seule recherche interroge tous les sites en même temps : animes, scans, comics, films, séries et YouTube." />
+          message="Une seule recherche interroge anime-sama, movix, le site de films et YouTube en même temps." />
         <CatalogueLine />
       </div>
     )

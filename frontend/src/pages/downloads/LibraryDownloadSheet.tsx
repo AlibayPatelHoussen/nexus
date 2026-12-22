@@ -15,7 +15,7 @@ import type { FromLibrary } from './SheetFrame'
 /**
  * « Télécharger » on a series, an anime or a manga of the library: the same title on a
  * download site — first the one its files came from, the others in « Site » (movix,
- * OxTorrent, Torrent911, anime-sama; a manga: anime-sama, scan-manga, comics-tracker).
+ * OxTorrent, Torrent911, anime-sama; a manga: anime-sama, comics-tracker).
  * The site's own sheet goes inside this one, which stays open from one site to the other;
  * the episodes / chapters the library already has, from any site, show there as downloaded.
  */

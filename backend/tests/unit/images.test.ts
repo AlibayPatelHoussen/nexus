@@ -6,8 +6,6 @@ describe('image proxy', () => {
     ['https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1.jpg', true],
     ['https://img.anilist.co/x.jpg', true],
     ['https://uploads.mangadex.org/covers/abc/file.jpg', true],
-    ['https://static.scan-manga.com/img/manga/x.jpg', true],
-    ['https://scan-manga.com.evil.example/x.jpg', false],
     ['https://evil.example.com/x.jpg', false],
     ['file:///etc/passwd', false],
     ['http://169.254.169.254/latest/meta-data', false],

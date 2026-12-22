@@ -3,7 +3,6 @@ import { query } from '../config/database'
 import { AppError, NotFoundError, ValidationError } from '../utils/errors'
 import { derivedManga, getMangaDex, mangaFields, parseFilename, searchMangaDexAll, type MangaDexResult } from './scanner'
 import { signedImage } from './images'
-import { scanMangaHint } from './scanManga'
 
 /*
  * « Pas le bon titre ? » (admins, a manga's page): the automatic MangaDex match can be wrong (« Boruto »
@@ -71,7 +70,7 @@ export async function setMangaMatch(mediaId: string, mangadexId: unknown) {
   let mdx: MangaDexResult | null
   try { mdx = await getMangaDex(mangadexId) } catch { throw new AppError('MangaDex ne répond pas : réessaie dans un moment', 502) }
   if (!mdx) throw new NotFoundError('MangaDex work')
-  const f = await mangaFields(mdx, folderTitle(row), await scanMangaHint(row.file_path))
+  const f = await mangaFields(mdx, folderTitle(row))
   await query(
     `UPDATE media_items SET title = $2, original_title = $3, overview = COALESCE($4, overview), poster_path = $5,
        genres = $6, status = COALESCE($7, status), mangadex_id = $8, origin = COALESCE($9, origin), webtoon = $10,
