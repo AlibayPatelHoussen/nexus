@@ -1,7 +1,7 @@
 import { api } from './api'
 
 export type DownloadKind = 'anime' | 'manga' | 'film' | 'serie' | 'youtube'
-export type DownloadSource = 'anisama' | 'comics' | 'movix' | 'films' | 'oxtorrent' | 'torrent911' | 'youtube'
+export type DownloadSource = 'anisama' | 'scanmanga' | 'comics' | 'movix' | 'films' | 'oxtorrent' | 'torrent911' | 'youtube'
 
 /** Torrent sites: one card per film / series with its versions inside (TorrentSheet) */
 export const isTorrent = (source: string | undefined): boolean => source === 'oxtorrent' || source === 'torrent911'
@@ -96,7 +96,7 @@ export interface NewDownload {
   lang?: string; season?: string | number; episodes?: number[]; chapters?: number[]; force?: boolean
   /** oxtorrent: version chosen, « S01E03 », what it stands for (duplicates across versions), replace the other versions */
   version?: { resolution: string | null; language: string | null }; part?: string; item?: string; replace?: boolean
-  /** From a library title's « Télécharger »: saved next to it (an anime found on movix goes with the anime) */
+  /** From a library title's « Télécharger »: saved next to it (an anime found on movix goes with the anime, a chapter with its manga) */
   media?: string
   /** The show's TMDB id (torrent cards): Nexus finds it in the library, its episodes go in its folder */
   tmdb_id?: number
@@ -105,6 +105,9 @@ export interface NewDownload {
 /** An episode a library title already has: its languages (none known = every language). */
 export interface LibraryEpisode { season: number; episode: number; langs: string[] }
 
+/** A chapter a library manga already has: the versions (folders) it is in, « VF », « VF Noir et blanc » (none known = any). */
+export interface LibraryChapter { n: number; versions: string[] }
+
 /** A library title on one download site (« Télécharger » on its page): the sites it can come from, the one used, what it is there. */
 export interface LibraryTarget {
   sources: DownloadSource[]
@@ -112,6 +115,7 @@ export interface LibraryTarget {
   result: SearchResult | null
   error?: string
   library: LibraryEpisode[]
+  chapters: LibraryChapter[]
 }
 
 /** The image proxy URL keeps the original address in ?u= (needed to queue a job) */
@@ -124,6 +128,7 @@ export function originalImage(url: string | null | undefined): string | null {
 /** Where a result comes from: the site and the script that downloads it */
 export const SOURCE_INFO: Record<DownloadSource, { site: string; script: string }> = {
   anisama: { site: 'anime-sama', script: 'anisama.py' },
+  scanmanga: { site: 'scan-manga', script: 'scanmanga.py' },
   comics:  { site: 'comics-tracker', script: 'comicstracker.py' },
   movix:   { site: 'movix', script: 'movix.py' },
   films:   { site: 'tiprov', script: 'films.py' },
@@ -138,11 +143,11 @@ export interface Follow {
   last_checked_at: string | null; last_error: string | null
 }
 
-/** How fast a followed title's new episodes / chapters are found: anime-sama's latest additions and
- *  comics-tracker's scantrad issues are read every 10 minutes, the other sites are asked every 6 hours
- *  (server: services/follows.ts) */
+/** How fast a followed title's new episodes / chapters are found: anime-sama's and scan-manga's latest
+ *  additions and comics-tracker's scantrad issues are read every 10 minutes, the other sites are asked
+ *  every 6 hours (server: services/follows.ts) */
 export const followCadence = (sourceId: string | undefined) =>
-  sourceId?.startsWith('anisama:') || /^comics:manga:.+~s$/.test(sourceId ?? '') ? 'dès leur sortie (vérifié toutes les 10 min)' : 'vérifié toutes les 6 h'
+  /^(anisama:|scanmanga:|comics:manga:.+~s$)/.test(sourceId ?? '') ? 'dès leur sortie (vérifié toutes les 10 min)' : 'vérifié toutes les 6 h'
 
 export interface CatalogueInfo { count: number; updatedAt: string | null; refreshing: boolean; last: { at: string; added: number; error: string | null } | null }
 

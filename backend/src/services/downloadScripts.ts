@@ -14,9 +14,15 @@ import { iptvProxyEnv } from './iptvVpn'
  * variables they need, never Nexus' secrets.
  */
 
-export type Source = 'anisama' | 'comics' | 'films' | 'movix' | 'oxtorrent' | 'torrent911' | 'youtube'
+export type Source = 'anisama' | 'scanmanga' | 'comics' | 'films' | 'movix' | 'oxtorrent' | 'torrent911' | 'youtube'
 export type Kind = 'anime' | 'manga' | 'film' | 'serie' | 'youtube'
-export const SOURCES: Source[] = ['anisama', 'comics', 'movix', 'films', 'oxtorrent', 'torrent911', 'youtube']
+export const SOURCES: Source[] = ['anisama', 'scanmanga', 'comics', 'movix', 'films', 'oxtorrent', 'torrent911', 'youtube']
+
+/** The sites, as Nexus calls them */
+export const SITE_NAME: Record<Source, string> = {
+  anisama: 'anime-sama', scanmanga: 'scan-manga', comics: 'comics-tracker', movix: 'movix', films: 'tiprov',
+  oxtorrent: 'OxTorrent', torrent911: 'Torrent911', youtube: 'YouTube',
+}
 
 /** Torrent sites (oxtorrent.py and its engine's other site, torrent911.py): one torrent = one job, versions, « Remplacer » */
 export const TORRENT_SOURCES: readonly Source[] = ['oxtorrent', 'torrent911']
@@ -28,8 +34,8 @@ const python = () => process.env.PYTHON_BIN || 'python3'
 /** The download sources, and the IPTV module (catalogue, stream checks, guide) */
 export type ScriptName = Source | 'iptv'
 const SCRIPT_FILE: Record<ScriptName, string> = {
-  anisama: 'anisama.py', comics: 'comicstracker.py', films: 'films.py', movix: 'movix.py', oxtorrent: 'oxtorrent.py', torrent911: 'torrent911.py',
-  youtube: 'youtube.py',
+  anisama: 'anisama.py', scanmanga: 'scanmanga.py', comics: 'comicstracker.py', films: 'films.py', movix: 'movix.py',
+  oxtorrent: 'oxtorrent.py', torrent911: 'torrent911.py', youtube: 'youtube.py',
   iptv: 'iptv_cli.py',
 }
 
@@ -37,6 +43,8 @@ const SCRIPT_FILE: Record<ScriptName, string> = {
 const ID_RULES: { source: Source; re: RegExp; kind: (m: RegExpMatchArray) => Kind }[] = [
   // manga:slug~scan_one_shot = other scans of the same page (one-shot, spin-off…)
   { source: 'anisama', re: /^anisama:(anime|manga):[a-z0-9][a-z0-9-]{0,150}(~scan[a-z0-9_-]{1,80})?$/, kind: (m) => m[1] as Kind },
+  // scan-manga.com: the number of the title's page (its name can change, the number stays)
+  { source: 'scanmanga', re: /^scanmanga:manga:\d{1,8}$/, kind: () => 'manga' },
   // comics-tracker.net: a series' albums (~t), its numbered issues (~n), a scantrad series (~s), or one album alone
   { source: 'comics', re: /^comics:manga:[a-z0-9][a-z0-9_.-]{0,150}(~[tns])?$/, kind: () => 'manga' },
   { source: 'movix', re: /^movix:(tv|movie):\d{1,10}$/, kind: (m) => (m[1] === 'tv' ? 'serie' : 'film') },
@@ -103,7 +111,7 @@ export function selectionArg(list: unknown): string | null {
 
 /** Variables the scripts may see (no DB password, no JWT secret…). The IPTV's go through its VPN. */
 function scriptEnv(source?: ScriptName): NodeJS.ProcessEnv {
-  const keep = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'USER', 'TMDB_API_KEY', 'PLAYWRIGHT_BROWSERS_PATH', 'OXTORRENT_URL', 'TORRENT911_URL', 'COMICSTRACKER_URL',
+  const keep = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'USER', 'TMDB_API_KEY', 'PLAYWRIGHT_BROWSERS_PATH', 'OXTORRENT_URL', 'TORRENT911_URL', 'COMICSTRACKER_URL', 'SCANMANGA_URL',
     'IPTV_API_BASE', 'IPTV_PLAYLIST_URL', 'IPTV_FREETV_URL', 'IPTV_YTDLP', 'IPTV_DATA_DIR', 'IPTV_ALLOW_PRIVATE',
     'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy']
   const env: NodeJS.ProcessEnv = { PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' }

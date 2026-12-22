@@ -15,9 +15,9 @@ import type { FromLibrary } from './SheetFrame'
 /**
  * « Télécharger » on a series, an anime or a manga of the library: the same title on a
  * download site — first the one its files came from, the others in « Site » (movix,
- * OxTorrent, Torrent911, anime-sama). The site's own sheet goes inside this one, which
- * stays open from one site to the other; the episodes the library already has, from any
- * site, show there as downloaded.
+ * OxTorrent, Torrent911, anime-sama; a manga: anime-sama, scan-manga, comics-tracker).
+ * The site's own sheet goes inside this one, which stays open from one site to the other;
+ * the episodes / chapters the library already has, from any site, show there as downloaded.
  */
 export default function LibraryDownloadSheet({ media, open, onClose }: { media: { id: string; title: string }; open: boolean; onClose: () => void }) {
   const { device } = useShell()
@@ -42,7 +42,7 @@ export default function LibraryDownloadSheet({ media, open, onClose }: { media: 
   const siteName = current ? SOURCE_INFO[current].site : 'le site'
 
   const library: FromLibrary | undefined = useMemo(
-    () => (data ? { mediaId: media.id, episodes: data.library, footer } : undefined), [data, media.id, footer])
+    () => (data ? { mediaId: media.id, episodes: data.library, chapters: data.chapters, footer } : undefined), [data, media.id, footer])
   const result = data?.source === current ? data?.result ?? null : null
   const searching = isLoading || (isFetching && !result)
 
@@ -63,7 +63,7 @@ export default function LibraryDownloadSheet({ media, open, onClose }: { media: 
       )}>
       <div className="flex flex-col gap-5">
         {sources.length > 1 && current && (
-          <SegmentedControl label="Site" value={current} onChange={(s) => setSite(s)} full={phone} className={phone ? undefined : 'self-start'}
+          <SegmentedControl label="Site" value={current} onChange={(s) => setSite(s)} full={phone} dense={phone} className={phone ? undefined : 'self-start'}
             options={sources.map((s) => ({ value: s, label: SOURCE_INFO[s].site }))} />
         )}
         {searching && (

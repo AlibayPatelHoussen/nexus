@@ -21,8 +21,9 @@ const ALLOWED_HOSTS = [
   /^([a-z0-9-]+\.)*anilist\.co$/,
   /^([a-z0-9-]+\.)*mangadex\.org$/,
   /^([a-z0-9-]+\.)*kitsu\.io$/,
-  // comics-tracker.net's covers (comicstracker.py)
+  // comics-tracker.net's covers (comicstracker.py), scan-manga.com's (scanmanga.py: a work MangaDex does not know)
   /^(images\.)?comics-tracker\.net$/,
+  /^([a-z0-9-]+\.)*scan-manga\.com$/,
   ...(process.env.IMAGE_PROXY_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean)
     .map((h) => new RegExp(`^${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('\\*', '.*')}$`)),
 ]

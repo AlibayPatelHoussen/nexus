@@ -102,4 +102,9 @@ describe('MangaDex matching', () => {
     expect(pickManga('Berserk', onePiece)?.id).toBe('ace')
     expect(pickManga('Berserk', [])).toBeNull()
   })
+
+  it('a title from scan-manga has its own cover and synopsis: another work is not taken for it', () => {
+    expect(pickManga('Berserk', onePiece, 0, true)).toBeNull()
+    expect(pickManga(['Boruto', 'Boruto : Naruto Next Generations'], real, 0, true)?.id).toBe('nng')
+  })
 })

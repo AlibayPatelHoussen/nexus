@@ -4,6 +4,7 @@ import { query, withTransaction } from '../config/database'
 import { ConflictError } from '../utils/errors'
 import { chapterVersion, findChapters } from './chapters'
 import { comicsHint, type ComicsHint } from './comics'
+import { scanMangaHint, type ScanMangaHint } from './scanManga'
 import { enrichComicsSoon } from './comicsInfo'
 import { logger } from '../utils/logger'
 import axios from 'axios'
@@ -634,9 +635,11 @@ export function scoreManga(query: string, manga: Pick<MangaDexResult, 'attribute
  * Best entry for a manga folder (`lastLocal`: its highest chapter number, 0 when unknown). Entries
  * within 5 points of each other are a tie: MangaDex's own relevance order wins (« Boruto: Naruto
  * Next Generations » before « Boruto: Two Blue Vortex », whose shorter title only scores a little more).
+ * No entry with that name: MangaDex's first answer, or none when the name must match (`named`: the
+ * folder has its site's own title, cover and synopsis, better than another work's).
  */
-export function pickManga(query: string | string[], results: MangaDexResult[], lastLocal = 0): MangaDexResult | null {
-  // Several names (the folder's, and the ones anime-sama gives the work): the best one counts
+export function pickManga(query: string | string[], results: MangaDexResult[], lastLocal = 0, named = false): MangaDexResult | null {
+  // Several names (the folder's, and the ones its sites give the work): the best one counts
   const names = (Array.isArray(query) ? query : [query]).filter((n) => normTitle(n))
   let best: MangaDexResult | null = null
   let bestScore = -Infinity
@@ -651,16 +654,15 @@ export function pickManga(query: string | string[], results: MangaDexResult[], l
       bestScore = score; best = manga; bestDerived = derived
     }
   }
-  return best ?? results[0] ?? null
+  return best ?? (named ? null : results[0] ?? null)
 }
 
-/** The names anime-sama gives the work (anisama.py keeps them next to the chapters, in .nexus.json) */
-async function sourceNames(mangaPath: string): Promise<string[]> {
-  try {
-    const data = JSON.parse(await fs.readFile(path.join(mangaPath, '.nexus.json'), 'utf8'))
-    const names = data?.anime_sama?.names
-    return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string' && !!n.trim()).slice(0, 8) : []
-  } catch { return [] }
+/** The names anime-sama and scan-manga give the work (their scripts keep them next to the chapters, in .nexus.json) */
+async function sourceNames(mangaPath: string, scan: ScanMangaHint | null): Promise<string[]> {
+  let names: unknown
+  try { names = JSON.parse(await fs.readFile(path.join(mangaPath, '.nexus.json'), 'utf8'))?.anime_sama?.names } catch { /* none */ }
+  return [...(Array.isArray(names) ? names : []), ...(scan?.names ?? [])]
+    .filter((n): n is string => typeof n === 'string' && !!n.trim()).slice(0, 8)
 }
 
 /** The highest chapter number of a manga folder (0: none found) — what the right entry must have */
@@ -704,10 +706,10 @@ export async function getMangaDex(id: string): Promise<MangaDexResult | null> {
 }
 
 /**
- * The work for a manga folder: MangaDex is asked for the folder's name and, when anime-sama gave other
+ * The work for a manga folder: MangaDex is asked for the folder's name and, when its site gave other
  * names for it (« Boruto » → « Boruto : Naruto Next Generations »), for those too (3 at most).
  */
-async function searchMangaDex(title: string, lastLocal = 0, names: string[] = []): Promise<MangaDexResult | null> {
+async function searchMangaDex(title: string, lastLocal = 0, names: string[] = [], named = false): Promise<MangaDexResult | null> {
   const queries: string[] = []
   for (const n of [title, ...names]) {
     if (normTitle(n) && !queries.some((q) => normTitle(q) === normTitle(n))) queries.push(n)
@@ -720,25 +722,27 @@ async function searchMangaDex(title: string, lastLocal = 0, names: string[] = []
         if (m.id && !seen.has(m.id)) { seen.add(m.id); results.push(m) }
       }
     }
-    return pickManga(queries, results, lastLocal)
+    return pickManga(queries, results, lastLocal, named)
   } catch { return null }
 }
 
-/** What a manga's row takes from its MangaDex entry: French first (MangaDex's French, else anime-sama's synopsis, else English) */
-export async function mangaFields(mdx: MangaDexResult | null, folderTitle: string) {
+/** What a manga's row takes from its MangaDex entry: French first (MangaDex's French, else the synopsis of
+ *  scan-manga's own page when it comes from there, else anime-sama's, else English); a work MangaDex does
+ *  not know keeps scan-manga's cover */
+export async function mangaFields(mdx: MangaDexResult | null, folderTitle: string, scan: ScanMangaHint | null = null) {
   // Manga, manhwa or manhua; webtoon or not. AniList is only asked when MangaDex does not say.
   let kind = mangaKind(mdx)
   if (!kind.origin) kind = { ...kind, origin: mangaKind(mdx, await searchAniList(folderTitle, 'MANGA')).origin }
   const a = mdx?.attributes
   const frTitle = a?.title?.fr || a?.altTitles?.find((t) => t.fr)?.fr
-  const frOverview = cleanMangaDexText(a?.description?.fr)
+  const frOverview = cleanMangaDexText(a?.description?.fr) || scan?.description
     || await catalogueSynopsis(frTitle, folderTitle, a?.title?.en, a?.title?.['ja-ro'])
   return {
     title: frTitle || a?.title?.en || a?.title?.['ja-ro'] || folderTitle,
     originalTitle: a?.title?.ja || null,
     overview: frOverview || cleanMangaDexText(a?.description?.en) || null,
     frOverview: !!frOverview,
-    poster: mdx?.coverUrl || null,
+    poster: mdx?.coverUrl || scan?.poster || null,
     genres: a?.tags?.map((t) => t.attributes?.name?.['en']).filter((n): n is string => !!n).map(tagFr) || [],
     status: a?.status || null,
     origin: kind.origin,
@@ -1219,8 +1223,9 @@ export class MediaScanner {
         }
 
         originTried.set(mangaPath, Date.now())
-        const mdx = await searchMangaDex(title, await lastLocalChapter(mangaPath), await sourceNames(mangaPath))
-        const f = await mangaFields(mdx, title)
+        const scan = await scanMangaHint(mangaPath)
+        const mdx = await searchMangaDex(title, await lastLocalChapter(mangaPath), await sourceNames(mangaPath, scan), !!scan)
+        const f = await mangaFields(mdx, title, scan)
 
         await query(
           `INSERT INTO media_items

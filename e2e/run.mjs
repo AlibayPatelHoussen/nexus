@@ -2259,7 +2259,50 @@ test('downloads: comics-tracker — a comic found by the search, its albums by n
   eq([job?.status, job?.source_script, job?.selection?.chapters], ['done', 'comics', [2]], 'downloaded')
 })
 
-test('downloads: one search over the six scripts, choose chapters, queue runs with live progress', async () => {
+/** The « Site » names that do not fit in their control (library « Télécharger », iPhone) */
+const cutSites = (page) => page.$eval('[role=radiogroup][aria-label="Site"]', (box) =>
+  [...box.querySelectorAll('[role=radio]')].filter((r) => r.getBoundingClientRect().right > box.getBoundingClientRect().right + 0.5).map((r) => r.textContent))
+
+test('downloads: scan-manga — found by the search; from the manga’s page, its chapters already there marked, one queued', async () => {
+  const page = await newPage(admin)
+  // The search: anime-sama's card, then scan-manga's, both « Manga »
+  await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })
+  await page.fill('[data-page="current"] input[type=search]', 'solo leveling')
+  await page.keyboard.press('Enter')
+  const cards = page.locator('[data-page="current"] [role=listitem]', { hasText: /solo leveling/i }).filter({ hasText: 'Manga' })
+  await cards.nth(1).waitFor({ timeout: 10000 })
+  await cards.nth(1).click()
+  await page.waitForSelector('text=Source : scan-manga')
+  await page.locator('[role=dialog] button[title="Chapitre 4.5"]').waitFor()
+  await page.screenshot({ path: `${SHOTS}/scan-manga-sheet.png` })
+  await page.context().close()
+  // The library's Solo Leveling has chapters 1 and 2 (put there by hand): marked on scan-manga too
+  const id = sql(`SELECT id FROM media_items WHERE file_path LIKE '%/scans/Solo Leveling'`)
+  const lib = await newPage(admin)
+  await lib.goto(`${B}/media/${id}`, { waitUntil: 'networkidle' })
+  await lib.click('button:text-is("Télécharger")')
+  await lib.waitForSelector('[role=radiogroup][aria-label="Site"] [aria-checked="true"]:has-text("anime-sama")')
+  await lib.click('[role=radiogroup][aria-label="Site"] >> text=scan-manga')
+  await lib.waitForSelector('text=Source : scan-manga')
+  const chips = '[role=dialog] [role=group][aria-label="chapitres"] button'
+  await lib.waitForSelector(chips)
+  eq(await lib.$$eval(`${chips}[title$="déjà téléchargé"]`, (b) => b.map((x) => x.title.split(' — ')[0])), ['Chapitre 1', 'Chapitre 2'], 'already in the library')
+  // The three names of the sites fit in the control at 390 px
+  eq(await cutSites(lib), [], 'no site name out of the control')
+  await lib.locator(`${chips}[title="Chapitre 4.5"]`).click()
+  await lib.screenshot({ path: `${SHOTS}/scan-manga-library.png` })
+  await lib.click('button:has-text("Télécharger 1 chapitre")')
+  await lib.waitForSelector('text=ajouté à la file')
+  await lib.context().close()
+  let job
+  for (let i = 0; i < 40 && job?.status !== 'done'; i++) {
+    await sleep(500)
+    job = (await api('/api/downloads', { token: admin.accessToken })).json.data.find((d) => d.source_id === 'scanmanga:manga:4321')
+  }
+  eq([job?.status, job?.source_script, job?.selection?.chapters], ['done', 'scanmanga', [4.5]], 'downloaded')
+})
+
+test('downloads: one search over the eight scripts, choose chapters, queue runs with live progress', async () => {
   const page = await newPage(admin, { width: 1280, height: 800 })
   await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })
   await page.fill('input[type=search]', 'one piece')

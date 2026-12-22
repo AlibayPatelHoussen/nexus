@@ -10,11 +10,13 @@ interface SegmentedControlProps<T extends string> {
   label:     string          // accessible name of the group
   /** Stretch over the available width (iOS) */
   full?:     boolean
+  /** Long names on an iPhone (the download sites): smaller text and margins, scrolls if they still do not fit */
+  dense?:    boolean
   className?: string
 }
 
 /** NSSegmentedControl / UISegmentedControl: the selected segment's thumb slides to the new choice. */
-export default function SegmentedControl<T extends string>({ options, value, onChange, label, full, className }: SegmentedControlProps<T>) {
+export default function SegmentedControl<T extends string>({ options, value, onChange, label, full, dense, className }: SegmentedControlProps<T>) {
   const box = useRef<HTMLDivElement>(null)
   const [thumb, setThumb] = useState<{ x: number; w: number; animate: boolean } | null>(null)
   useLayoutEffect(() => {
@@ -36,7 +38,7 @@ export default function SegmentedControl<T extends string>({ options, value, onC
       ref={box}
       role="radiogroup"
       aria-label={label}
-      className={cn('relative inline-flex p-[2px] gap-[2px] rounded-pill bg-fill', full && 'flex w-full', className)}
+      className={cn('relative inline-flex p-[2px] gap-[2px] rounded-pill bg-fill', full && 'flex w-full', dense && 'max-w-full overflow-x-auto scrollbar-none', className)}
       onKeyDown={(e) => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
         const i = options.findIndex((o) => o.value === value)
@@ -73,6 +75,7 @@ export default function SegmentedControl<T extends string>({ options, value, onC
               'relative min-h-[24px] px-3.5 rounded-pill text-body leading-none whitespace-nowrap transition-opacity duration-fast ease-out active:opacity-60',
               'max-md:min-h-[30px]',
               full && 'flex-1',
+              dense && 'px-2 text-subhead leading-none',
               on ? 'font-medium' : 'text-label',
             )}
             // Before the first measure (and in tests) the selected segment draws its own thumb
