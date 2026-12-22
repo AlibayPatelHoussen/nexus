@@ -16,7 +16,7 @@ interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, '
  * magnifying glass on the left, round « clear » button on the right.
  * 36 pt with 17 pt text on iPhone, 28 pt with 13 pt text on the Mac.
  */
-export default function SearchField({ value, onChange, label, className, placeholder = 'Rechercher', ...rest }: SearchFieldProps) {
+export default function SearchField({ value, onChange, label, className, placeholder = 'Rechercher', onKeyDown, ...rest }: SearchFieldProps) {
   const { device } = useShell()
   const phone = device === 'phone'
   return (
@@ -34,6 +34,13 @@ export default function SearchField({ value, onChange, label, className, placeho
           phone ? 'h-9 pl-9 pr-9 text-[17px]' : 'h-[28px] pl-[28px] pr-[26px] text-body',
         )}
         {...rest}
+        // The keyboard's « Rechercher » key closes the keyboard on a touch screen (iOS): the results
+        // show whole, the tab bar comes back (after the form's own submit)
+        onKeyDown={(e) => {
+          onKeyDown?.(e)
+          const field = e.currentTarget
+          if (e.key === 'Enter' && !e.defaultPrevented && window.matchMedia?.('(pointer: coarse)').matches) setTimeout(() => field.blur(), 0)
+        }}
       />
       {value && (
         <button

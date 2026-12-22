@@ -224,7 +224,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   the shell needs in `react` / `motion` / `libs` chunks, kept in the cache across deploys — a library of one page stays out of them), React Query for server state,
   Zustand (`stores/authStore.ts`: session, appearance), API calls in `services/`. Shell:
   `components/shell/` (`AppShell` picks the desktop sidebar or the iPhone tab bar via `useShell().device`;
-  iPhone: `TabKeepAlive` keeps each tab's page alive, each in its own framer `LayoutGroup` — a `layoutId` is per tab;
+  iPhone: `TabKeepAlive` keeps each tab's page alive, each in its own framer `LayoutGroup` — a `layoutId` is per tab; the tab bar
+  goes away while the keyboard is up (`hooks/useKeyboardOpen.ts`: a text field focused on a touch screen; no room kept for it then);
   `Page` is the scaffold every page uses: toolbar / navigation bar, large title, `hero`, `leading`,
   `barOverride`). Design system: `design/tokens.css` (all colours, radii — `rounded-card | group | control | sheet | glass | sidebar | pill |
   menu | menu-item | small | tiny` —, glass materials),

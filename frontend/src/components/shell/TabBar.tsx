@@ -6,6 +6,7 @@ import { tabsFor, tabFor, type Tab } from './nav'
 import { useSectionStore } from './sectionStore'
 import { selectionHaptic } from '@/utils/haptics'
 import { useAccess } from './access'
+import { useKeyboardOpen } from '@/hooks/useKeyboardOpen'
 
 const PAD = 4           // the bar's inner inset (62 pt bar, 54 pt tabs)
 const LENS = 1.45       // lens width, in tabs (Apple Music: ~1.4–1.5)
@@ -63,6 +64,16 @@ export default function TabBar() {
   const [compact, setCompact] = useState(false)
   /** The scroll position put back when switching tab is not the user scrolling */
   const quietUntil = useRef(0)
+  // The keyboard up (Jarvis' message, a search…): the bar goes away, and comes back whole once the
+  // keyboard is gone. Left there, iOS showed it floating above the keyboard once the page scrolled to the field
+  const typing = useKeyboardOpen()
+  const typingRef = useRef(false)
+  useEffect(() => {
+    typingRef.current = typing
+    // iOS scrolls the page to the field, and back: not the user scrolling
+    quietUntil.current = performance.now() + 600
+    if (!typing) setCompact(false)
+  }, [typing])
   useEffect(() => {
     let lastY = window.scrollY
     let run = 0
@@ -70,7 +81,7 @@ export default function TabBar() {
       const y = window.scrollY
       const d = y - lastY
       lastY = y
-      if (performance.now() < quietUntil.current) { run = 0; return }
+      if (typingRef.current || performance.now() < quietUntil.current) { run = 0; return }
       if (y < 48) { run = 0; setCompact(false); return }
       // Rubber band at the bottom of the page: not a scroll back up
       if (d < 0 && y >= document.documentElement.scrollHeight - window.innerHeight - 4) return
@@ -222,11 +233,17 @@ export default function TabBar() {
   return (
     <nav
       aria-label="Onglets"
+      inert={typing}
       className="fixed z-40 left-0 right-0 flex justify-center pointer-events-none"
       style={{
         bottom: 'var(--tabbar-bottom)',
         paddingLeft: 'max(21px, env(safe-area-inset-left, 0px))',
         paddingRight: 'max(21px, env(safe-area-inset-right, 0px))',
+        // Goes down with the keyboard coming up, back up once it is gone (hidden at the end: never under a finger)
+        opacity: typing ? 0 : 1,
+        transform: typing && !reduced ? 'translateY(24px)' : 'none',
+        visibility: typing ? 'hidden' : 'visible',
+        transition: `opacity var(--dur) ease-out, transform var(--dur-slow) var(--ease-sheet), visibility 0s linear ${typing ? 'var(--dur-slow)' : '0s'}`,
       }}
     >
       <ul
