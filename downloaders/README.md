@@ -86,6 +86,10 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   (`FFMPEG_RW_TIMEOUT_S`, 60 s); a stream cut short that way (under 95 % of its length) is a failure.
 - `anisama.py` keeps, next to a manga's chapters, the names anime-sama gives the work (`.nexus.json`,
   `anime_sama.names`, from the title page's `#titreOeuvre` / `#titreAlter`): Nexus finds the right MangaDex entry with them.
+  A manga's chapters join its folder (`nexus_cli.manga_folder`): the library title's (`--folder`, found by Nexus), else the one
+  anime-sama's downloads of this work went to (its `.nexus.json`), else the one of that name (accents, case and punctuation
+  aside; never a comic's), else a new one. A chapter already there in any form the library reads (`.pdf`, `.cbz`, `.zip`, a
+  folder of pages) is skipped.
 - `comicstracker.py`: comics from comics-tracker.net, read through the site's own JSON (no account): `/api/search` (French
   editions), `/api/editions/by-series`, `/api/editions/<id>/data`, the `/scantrad` page (`__NEXT_DATA__`: the series translated
   issue by issue, and which issues are online). One Nexus title per series' albums (`comics:manga:<series>~t`, « Tome N »), its

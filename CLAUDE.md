@@ -119,6 +119,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   (`media`), else `libraryShowFor` (same TMDB series: movix's id, a torrent card's `tmdb_id`; else the only show of that name, either
   library) —, given to every show script (`SHOW_SOURCES`) as `--folder` (`options.folder`, ignored by `findDuplicates`;
   `nexus_cli.library_folder`, `series_folder(folder=)`: a plain folder name of `--dest`, else found as before).
+  The same for a manga's chapters (`MANGA_SOURCES`; `libraryMangaFor`: the only manga of that name — title, original title or
+  folder —, never a comic: comicstracker.py finds its own): `nexus_cli.manga_folder`; a chapter there in any form
+  (`chapter_there`: .pdf, .cbz, .zip, folder of pages) is skipped. The scripts' `.nexus.json`: `title_hint` / `save_title_hint`.
   Comics: `comicstracker.py` (comics-tracker.net, source `comics`, ids `comics:manga:<series>~t|~n|~s` or `comics:manga:<edition>`,
   `.cbz` per album / issue, `.nexus.json` « comics » next to them); Scans' sites are anime-sama + comics-tracker, a comic's first.
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.
@@ -133,7 +136,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   renames followed, else its `.nexus.json`), « Site » switches; the title is found by its TMDB id (movix ids, torrent cards' `tmdb_id`),
   else by name (`pickResult`). The site's sheet goes inside (`SheetFrame`: buttons portalled to the footer) with the library's episodes
   (`libraryEpisodes`: season, number, languages from the names — none = all): `done` in `StandardSheet`, « Déjà dans la bibliothèque »
-  in `TorrentSheet`, opened on the next season (`pages/downloads/library.ts`). The job gets `media`: `dest_path` = the folder holding
+  in `TorrentSheet`, opened on the next season (`pages/downloads/library.ts`); a manga's chapters too (`libraryChapters`: number, versions;
+  albums only on comics-tracker; `chapterInLibrary`: the same edition when the site has several). The job gets `media`: `dest_path` = the folder holding
   the title (an anime from movix stays with the animes; `libraryKind` picks the library rescanned). Follows keep `followTarget`.
   movix.py: API calls from a movix page (`MOVIX_SITE`, movix.ninja since December 2026; `PageApi`); VOSTFR without a VOSTFR player = Vodix's stream from the
   watch page with the original audio (+ the French one for a film) + French subtitles beside it (`vo_with_subtitles`).
