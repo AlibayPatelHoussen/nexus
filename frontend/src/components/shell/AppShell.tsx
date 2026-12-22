@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/authStore'
 import { useDevice } from '@/hooks/useDevice'
+import { useKeyboardOpen } from '@/hooks/useKeyboardOpen'
 import { cn } from '@/utils'
 import Sidebar from './Sidebar'
 import TabBar from './TabBar'
@@ -57,6 +58,8 @@ export default function AppShell() {
   const [desktopHidden, setDesktopHidden] = useState(readHidden)
   const [panelOpen, setPanelOpen] = useState(false)   // tablet
   const [search, setSearch] = useState(false)
+  // The keyboard up: the tab bar is gone (TabBar), no room kept for it under the content
+  const typing = useKeyboardOpen()
 
   const sidebarOpen = device === 'desktop' ? !desktopHidden : panelOpen
   const phoneRef = useRef<HTMLDivElement>(null)
@@ -103,8 +106,8 @@ export default function AppShell() {
     return (
       <ShellContext.Provider value={shell}>
         {/* clip: a sliding page must not make the document scroll sideways */}
-        {/* Content clears the floating tab bar (bar + its gap + 16) */}
-        <div ref={phoneRef} className="min-h-dvh bg-bg overflow-x-clip" style={{ paddingBottom: 'calc(var(--tabbar-h) + var(--tabbar-bottom) + 16px)' }}>
+        {/* Content clears the floating tab bar (bar + its gap + 16); not while the keyboard hides it */}
+        <div ref={phoneRef} className="min-h-dvh bg-bg overflow-x-clip" style={{ paddingBottom: typing ? 0 : 'calc(var(--tabbar-h) + var(--tabbar-bottom) + 16px)' }}>
           <VersionBanner />
           <TabKeepAlive />
         </div>

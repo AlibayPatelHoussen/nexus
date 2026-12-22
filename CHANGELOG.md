@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — iPhone: the tab bar goes away with the keyboard
+- While the keyboard is up (Jarvis' message, a search, any text field), the tab bar is gone and comes back whole once it is down: on Jarvis it stayed, shrunk to its small capsule, floating between the message field and the keyboard (iOS scrolled the page to the field)
+- Jarvis' message field sits right above the keyboard (no room kept for the tab bar meanwhile)
+
 ### Changed — One show, one folder, whatever the site
 - A series or an anime the library already has gets its new episodes in its own folder, from every site (movix, OxTorrent, Torrent911, anime-sama) and from everywhere (Téléchargements, a library title's « Télécharger », an automatic download, Jarvis): each site named its folders its own way, so the same show from two sites could make a second folder, a second title — an anime found on movix or among a torrent site's « Séries » even went to the series library
 - Nexus finds the show before the download starts: the same TMDB series (movix's id, a torrent card's TMDB id), else the only show of that name (a show of that name known as another TMDB series is another one), in the series or the animes library; the script is told its folder. A show the library does not have yet: its folder is made, as before

@@ -249,6 +249,43 @@ test('UI: tab bar, the selection pill is already under the chosen tab when the l
   await page.context().close()
 })
 
+test('UI: the tab bar goes away while the keyboard is up (Jarvis, a search) and comes back whole', async () => {
+  const page = await newPage(admin)
+  // Jarvis answering (none in this test server): its message field shows
+  await page.route('**/api/jarvis/status', (r) => r.fulfill({ json: { success: true, data: { configured: true, online: true } } }))
+  await page.route('**/api/jarvis/history', (r) => r.fulfill({ json: { success: true, data: [] } }))
+  await page.route('**/api/jarvis/approvals', (r) => r.fulfill({ json: { success: true, data: [] } }))
+  await page.goto(`${B}/jarvis`, { waitUntil: 'networkidle' })
+  const field = page.locator('textarea[aria-label="Message pour Jarvis"]')
+  await field.waitFor()
+  const bar = () => page.evaluate(() => {
+    const nav = document.querySelector('nav[aria-label="Onglets"]')
+    const form = document.querySelector('textarea[aria-label="Message pour Jarvis"]')?.closest('form')
+    return { visibility: getComputedStyle(nav).visibility, inert: nav.inert, compact: document.querySelector('nav[aria-label="Onglets"] ul').getAttribute('aria-hidden') === 'true',
+      // the room left under the message field (the tab bar's while it shows)
+      below: document.documentElement.scrollHeight - (form.getBoundingClientRect().bottom + window.scrollY) }
+  })
+  const before = await bar()
+  eq(before.visibility, 'visible', 'tab bar shown')
+  await field.tap()
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('nav[aria-label="Onglets"]')).visibility === 'hidden')
+  const typing = await bar()
+  eq(typing.inert, true, 'never under a finger while hidden')
+  assert(typing.below < 24 && before.below > 60, `the message field goes right above the keyboard (${before.below} → ${typing.below} px under it)`)
+  await page.evaluate(() => document.activeElement.blur())
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('nav[aria-label="Onglets"]')).visibility === 'visible')
+  const after = await bar()
+  eq(after.compact, false, 'the whole bar back, not the small capsule')
+  eq(after.inert, false, 'tappable again')
+  // A search too (the files' one)
+  await page.goto(`${B}/files`, { waitUntil: 'networkidle' })
+  await page.locator('input[type="search"]').first().tap()
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('nav[aria-label="Onglets"]')).visibility === 'hidden')
+  await page.evaluate(() => document.activeElement.blur())
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('nav[aria-label="Onglets"]')).visibility === 'visible')
+  await page.context().close()
+})
+
 test('UI: touch screens feel like an app (no text selection / browser menu on long press), desktop unchanged', async () => {
   const look = async (width) => {
     const page = await newPage(admin, { width, height: width < 600 ? 844 : 900 })

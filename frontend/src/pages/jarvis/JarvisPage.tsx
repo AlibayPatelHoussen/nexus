@@ -6,6 +6,7 @@ import { ArrowUp, Bot, Mic, ShieldCheck, SquarePen, Volume2, VolumeX, Wrench } f
 import toast from 'react-hot-toast'
 import Page from '@/components/shell/Page'
 import { useShell } from '@/components/shell/shellContext'
+import { useKeyboardOpen } from '@/hooks/useKeyboardOpen'
 import Button from '@/components/ui/Button'
 import { useConfirm } from '@/components/ui/useConfirm'
 import EmptyState from '@/components/ui/EmptyState'
@@ -106,6 +107,8 @@ function RichText({ text }: { text: string }) {
 export default function JarvisPage() {
   const { device } = useShell()
   const phone = device === 'phone'
+  // The keyboard up: no tab bar under the conversation, the message field right above the keyboard
+  const typing = useKeyboardOpen()
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const qc = useQueryClient()
 
@@ -414,7 +417,7 @@ export default function JarvisPage() {
 
   return (
     <div className="flex flex-col"
-      style={{ height: phone ? 'calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom, 0px))' : '100%' }}>
+      style={{ height: !phone ? '100%' : typing ? '100dvh' : 'calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom, 0px))' }}>
       <Page title="Jarvis" subtitle={subtitle} actions={actions} bleed largeTitle={false}>
         <div className="flex flex-col h-full min-h-0">
           <div ref={scroller} className="flex-1 min-h-0 overflow-y-auto px-4">{body}</div>
