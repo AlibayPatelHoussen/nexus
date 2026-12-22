@@ -156,6 +156,8 @@ beforeAll(async () => {
   adminId = rows[0].id
   admin = { Authorization: `Bearer ${makeToken('admin', 'access', adminId)}` }
   await query('DELETE FROM downloads')
+  // Rows of an earlier run on the same database: a download joins the library title of its name
+  await query(`DELETE FROM media_items WHERE file_path LIKE '%/nexus-downloads-out-%'`)
   setDownloadsNamespace(fakeNs as never)
   await startDownloadWorker()
 })

@@ -2363,6 +2363,31 @@ test('library « Télécharger »: every site, the episodes already there shown 
   await page.context().close()
 })
 
+test('library « Télécharger » on an iPhone: a manga’s chapters already there marked; the name of every site fits in « Site »', async () => {
+  const page = await newPage(admin)
+  const site = '[role=radiogroup][aria-label="Site"]'
+  // The names that go out of their control
+  const cut = () => page.$eval(site, (box) => [...box.querySelectorAll('[role=radio]')]
+    .filter((r) => r.getBoundingClientRect().right > box.getBoundingClientRect().right + 0.5).map((r) => r.textContent))
+  // Solo Leveling: chapters 1 and 2, put there by hand (no version folder); the site has 40
+  await page.goto(`${B}/media/${sql(`SELECT id FROM media_items WHERE file_path LIKE '%/scans/Solo Leveling'`)}`, { waitUntil: 'networkidle' })
+  await page.click('button:text-is("Télécharger")')
+  await page.waitForSelector('text=Source : anime-sama')
+  const chips = '[role=dialog] [role=group][aria-label="chapitres"] button'
+  await page.waitForSelector(chips)
+  eq(await page.$$eval(`${chips}[title$="déjà téléchargé"]`, (b) => b.map((x) => x.textContent.trim())), ['1', '2'], 'already in the library')
+  eq(await page.locator(chips).count(), 40, 'every chapter of the site')
+  await page.screenshot({ path: `${SHOTS}/library-download-manga.png` })
+  // An anime: four sites
+  await page.goto(`${B}/media/${sql(`SELECT id FROM media_items WHERE file_path LIKE '%/animes/One Piece'`)}`, { waitUntil: 'networkidle' })
+  await page.click('button[aria-label="Télécharger d’autres épisodes"]')
+  await page.waitForSelector(site)
+  eq(await page.locator(`${site} [role=radio]`).allTextContents(), ['anime-sama', 'movix', 'OxTorrent', 'Torrent911'], 'sites')
+  eq(await cut(), [], 'no name out of the control')
+  await page.screenshot({ path: `${SHOTS}/library-download-anime.png` })
+  await page.context().close()
+})
+
 test('UI: iPhone — the library search button is still there after switching tabs; the downloads search starts empty again', async () => {
   const page = await newPage(admin)
   await page.goto(`${B}/manga`, { waitUntil: 'networkidle' })

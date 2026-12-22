@@ -1301,23 +1301,7 @@ def _save_names(folder, slug, names):
     finds the right MangaDex entry with them (« Boruto » is « Boruto: Naruto Next Generations », not a
     fan-coloured one-shot also called « Boruto »). An anime's folder keeps them too: its next downloads
     find it by the slug (_anime_root)."""
-    try:
-        folder = Path(folder)
-        folder.mkdir(parents=True, exist_ok=True)
-        f = folder / ".nexus.json"
-        try:
-            data = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
-        if not isinstance(data, dict):
-            data = {}
-        wanted = {"slug": slug, "names": [n for n in dict.fromkeys(names) if n][:8]}
-        if data.get("anime_sama") == wanted:
-            return
-        data["anime_sama"] = wanted
-        f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception as e:      # never a reason to fail the download
-        print(f"names: {e}")
+    nexus_cli.save_title_hint(folder, "anime_sama", {"slug": slug, "names": [n for n in dict.fromkeys(names) if n][:8]})
 
 
 def _active_scripts(html):
@@ -1686,12 +1670,13 @@ def _title_of(slug):
     return (entry or {}).get("title") or slug.replace("-", " ").title()
 
 
+def _slug_in(hint):
+    mine = hint.get("anime_sama")
+    return mine.get("slug") if isinstance(mine, dict) else None
+
+
 def _hint_slug(folder):
-    try:
-        data = json.loads((Path(folder) / ".nexus.json").read_text(encoding="utf-8"))
-        return (data.get("anime_sama") or {}).get("slug") if isinstance(data, dict) else None
-    except (OSError, ValueError, AttributeError):
-        return None
+    return _slug_in(nexus_cli.title_hint(folder))
 
 
 def _anime_root(title, slug=None, names=(), folder=None):
@@ -1726,9 +1711,21 @@ def _anime_folder(title, seg, lang, root=None):
     return (root or ANIME_DL_DIR / slugify(title)) / slugify(f"{seg.capitalize()} — {lang.upper()}")
 
 
-def _scan_pdf(title, folder, num):
-    """folder = the version's folder: « VF », « VOSTFR », « VF Noir et blanc »…"""
-    return DOWNLOAD_DIR / slugify(title) / folder / f"{slugify(f'Chapitre {num}')}.pdf"
+def _manga_root(title, slug=None, folder=None):
+    """Nexus: the manga's folder in DOWNLOAD_DIR, where its chapters already are, whichever site they came
+    from (--folder: the library title's). slug: only for the work itself, not a one-shot of its page."""
+    return nexus_cli.manga_folder(DOWNLOAD_DIR, title, slugify(title), folder,
+                                  mine=(lambda hint: _slug_in(hint) == slug) if slug else None)
+
+
+def _scan_pdf(root, folder, num):
+    """root = the manga's folder, folder = the version's: « VF », « VOSTFR », « VF Noir et blanc »…"""
+    return root / folder / f"{slugify(f'Chapitre {num}')}.pdf"
+
+
+def _scan_there(root, folder, num):
+    """This chapter in the library, from anime-sama (.pdf) or another site (.cbz…), else None."""
+    return nexus_cli.chapter_there(root / folder, slugify(f"Chapitre {num}"))
 
 
 def _manga_target(slug, scan_seg):
@@ -1751,11 +1748,12 @@ def json_details(id_):
     base = f"{BASE_URL}/catalogue/{slug}"
     if kind == "manga":
         title, options, info = _manga_target(slug, scan_seg)
+        root = _manga_root(title, slug if title == _title_of(slug) else None)
 
         def version(o):
             chs = get_chapters(f"{base}/{o['seg']}/{_split_lang(o['lang'])[0].lower()}/")
             return {"lang": o["lang"], "label": o["label"], "chapters": [
-                {"n": ch["num"], "pages": ch["nb_pages"], "downloaded": _scan_pdf(title, o["folder"], ch["num"]).exists()}
+                {"n": ch["num"], "pages": ch["nb_pages"], "downloaded": _scan_there(root, o["folder"], ch["num"]) is not None}
                 for ch in chs]}
         with ThreadPoolExecutor(max_workers=4) as pool:
             langs = list(pool.map(version, options))
@@ -1822,14 +1820,15 @@ def _download_episode_json(ep, n, total, title, seg, lang, root=None):
     return "failed"
 
 
-def _download_chapter_json(ch, title, folder, index, total):
+def _download_chapter_json(ch, root, folder, index, total):
     """Like download_chapter(), with progress; the PDF is written under a temporary name."""
     num = ch["num"]
     item = f"Chapitre {num}"
-    pdf = _scan_pdf(title, folder, num)
-    if pdf.exists():
-        nexus_cli.emit("item_skipped", name=item, reason="exists", path=str(pdf))
+    there = _scan_there(root, folder, num)
+    if there:
+        nexus_cli.emit("item_skipped", name=item, reason="exists", path=str(there))
         return "skipped"
+    pdf = _scan_pdf(root, folder, num)
     nexus_cli.emit("item_start", name=item, index=index, total=total)
     pages = get_pages(ch)
     if not pages:
@@ -1837,7 +1836,7 @@ def _download_chapter_json(ch, title, folder, index, total):
         return "failed"
     # Nexus copy: pages go to a hidden folder while the chapter downloads (the library is
     # rescanned after each finished chapter: a half chapter must never show up in it)
-    final_dir = DOWNLOAD_DIR / slugify(title) / folder / slugify(item)
+    final_dir = root / folder / slugify(item)
     img_dir = final_dir.with_name(".part-" + final_dir.name)
     img_dir.mkdir(parents=True, exist_ok=True)
     throttle = nexus_cli.Throttle(0.4)
@@ -1922,8 +1921,10 @@ def json_download(args):
             DOWNLOAD_DIR = Path(args.dest)
         title, options, info = _manga_target(slug, scan_seg)
         # The work's own names (not for a one-shot / spin-off of the page: they name the main work)
-        if title == _title_of(slug):
-            _save_names(DOWNLOAD_DIR / slugify(title), slug, [title, *info.get("names", [])])
+        work = title == _title_of(slug)
+        root = _manga_root(title, slug if work else None, getattr(args, "folder", None))
+        if work:
+            _save_names(root, slug, [title, *info.get("names", [])])
         o = next((o for o in options if o["lang"] == lang), None)
         if not o:
             if _split_lang(lang)[1] or scan_seg:
@@ -1935,7 +1936,7 @@ def json_download(args):
         by_num = {ch["num"]: ch for ch in chapters}
         wanted = nexus_cli.parse_selection(args.chapters, list(by_num))
         for i, n in enumerate(wanted, 1):
-            stats[_download_chapter_json(by_num[n], title, o["folder"], i, len(wanted))] += 1
+            stats[_download_chapter_json(by_num[n], root, o["folder"], i, len(wanted))] += 1
     nexus_cli.emit("done", **stats)
     return 0 if stats["failed"] == 0 else 2
 

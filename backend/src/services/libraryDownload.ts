@@ -14,9 +14,9 @@ import { comicsHint } from './comics'
  * whose files are in its folder, else what its folder's .nexus.json says); the others
  * can be chosen in the sheet. The title is looked up by its TMDB id where the site
  * gives one, else by its name (same name, never another title that merely came first).
- * The episodes already in the library — downloaded from any site, or put there by
- * hand — go with it (season, number, languages): the sheet shows them as downloaded
- * whatever the site.
+ * The episodes / chapters already in the library — downloaded from any site, or put there
+ * by hand — go with it (season, number, languages; number, versions): the sheet shows them
+ * as downloaded whatever the site.
  */
 
 type LibraryKind = 'serie' | 'anime' | 'manga'
@@ -37,6 +37,8 @@ const SITE_NAME: Partial<Record<Source, string>> = {
 
 /** One episode of the library: its languages (« VF », « VOSTFR »); none known = every language. */
 export interface LibraryEpisode { season: number; episode: number; langs: string[] }
+/** One chapter of the library: the versions it is there in (« VF », « VF Noir et blanc »); none known = any version. */
+export interface LibraryChapter { n: number; versions: string[] }
 
 export interface LibraryTarget {
   sources: Source[]
@@ -45,6 +47,8 @@ export interface LibraryTarget {
   result: Record<string, unknown> | null
   error?: string
   library: LibraryEpisode[]
+  /** A manga's */
+  chapters: LibraryChapter[]
 }
 
 interface MediaRow {
@@ -117,6 +121,15 @@ export async function libraryEpisodes(media: { id: string; file_path: string }):
     else ep.unknown = true     // nothing in its name: it may be either, it counts for both
   }
   return [...by.values()].map((e) => ({ season: e.season, episode: e.episode, langs: e.unknown ? [] : [...e.langs].sort() }))
+}
+
+/** The chapters in the library, with the versions (folders) they are in. comics-tracker's titles are albums /
+ *  issues (« Tome 1 », named so: chapters.title): not the chapters the other sites have. */
+export async function libraryChapters(mediaId: string, source: Source): Promise<LibraryChapter[]> {
+  const { rows } = await query<{ n: number; versions: (string | null)[] }>(
+    `SELECT chapter_number::float8 AS n, array_agg(DISTINCT language) AS versions FROM chapters
+     WHERE media_item_id = $1 AND (title IS NOT NULL) = $2 GROUP BY chapter_number ORDER BY chapter_number`, [mediaId, source === 'comics'])
+  return rows.map((r) => ({ n: r.n, versions: r.versions.includes(null) ? [] : (r.versions as string[]).sort() }))
 }
 
 /** Not on that site, or the site did not answer: told in the sheet, which offers the other sites. */
@@ -209,16 +222,17 @@ export async function libraryTarget(mediaId: string, wanted?: unknown): Promise<
   if (wanted != null && wanted !== '' && !sources.includes(wanted as Source)) throw new ValidationError('Site invalide pour ce titre')
   const source = (wanted as Source | undefined) || (await originOf(media, sources)) || sources[0]
   const library = media.kind === 'manga' ? [] : await libraryEpisodes(media)
+  const chapters = media.kind === 'manga' ? await libraryChapters(media.id, source) : []
   const key = `${media.id}:${source}`
   const kept = targets.get(key)
-  if (kept && Date.now() - kept.at < KEEP_MS) return { sources, source, result: kept.result, library }
+  if (kept && Date.now() - kept.at < KEEP_MS) return { sources, source, result: kept.result, library, chapters }
   try {
     const result = await findOn(source, media)
     for (const [k, v] of targets) if (Date.now() - v.at >= KEEP_MS) targets.delete(k)
     targets.set(key, { at: Date.now(), result })
-    return { sources, source, result, library }
+    return { sources, source, result, library, chapters }
   } catch (err) {
     if (!(err instanceof NotThere)) logger.warn(`Library download ${media.id} on ${source}: ${(err as Error).message}`)
-    return { sources, source, result: null, error: err instanceof NotThere ? err.message : 'Recherche impossible pour le moment', library }
+    return { sources, source, result: null, error: err instanceof NotThere ? err.message : 'Recherche impossible pour le moment', library, chapters }
   }
 }

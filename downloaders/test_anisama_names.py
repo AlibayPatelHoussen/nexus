@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +12,11 @@ try:
 except ImportError:          # the script itself needs it
     BeautifulSoup = None
 
-SRC = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "anisama.py"), encoding="utf-8").read()
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import nexus_cli  # noqa: E402
+
+SRC = open(os.path.join(HERE, "anisama.py"), encoding="utf-8").read()
 # The title page of « Boruto » (anime-sama.to, November 2026), trimmed
 PAGE = ('<div><h4 id="titreOeuvre" class="text-white">Boruto</h4>'
         '<h2 id="titreAlter" class="text-gray-400">Boruto : Naruto Next Generations, Boruto-Naruto Next Generations</h2></div>')
@@ -23,7 +28,7 @@ class NamesTest(unittest.TestCase):
     def setUpClass(cls):
         i = SRC.index("def _page_names")
         j = SRC.index("\ndef ", SRC.index("def _save_names") + 5)
-        cls.ns = {"re": re, "json": json, "Path": Path}
+        cls.ns = {"re": re, "json": json, "Path": Path, "nexus_cli": nexus_cli}
         exec(SRC[i:j], cls.ns)
 
     def test_the_title_and_the_other_names_of_the_page(self):

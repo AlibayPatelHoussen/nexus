@@ -22,7 +22,7 @@ import { cn } from '@/utils'
 import { formatDuration } from './SearchView'
 import TorrentSheet from './TorrentSheet'
 import SheetFrame, { type FromLibrary } from './SheetFrame'
-import { inLibrary, libraryIndex, nextSeason, seasonNumberOf } from './library'
+import { chapterInLibrary, chapterIndex, inLibrary, libraryIndex, nextSeason, seasonNumberOf } from './library'
 
 /** off = shown but cannot be chosen (movix: not out yet, or not in this language); date = TMDB air date */
 interface Item { n: number; label?: string; done: boolean; off?: string; date?: string | null }
@@ -158,6 +158,7 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
 
   // From the library: what it already has, and the season that comes next there
   const index = useMemo(() => libraryIndex(library?.episodes), [library])
+  const chapters = useMemo(() => chapterIndex(library?.chapters), [library])
   const startSeason = useMemo(() => {
     if (!library?.episodes.length || !details?.seasons) return null
     const numbered = new Map<number, { id: string; episodes: Set<number> }>()
@@ -183,7 +184,9 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
     if (r?.kind === 'manga') {
       const l = (details.langs ?? []).find((x) => typeof x !== 'string' && x.lang === lang) as { chapters?: DetailChapter[] } | undefined
       return (l?.chapters ?? []).map((c) => ({
-        n: c.n, label: [c.label ?? `Chapitre ${c.n}`, c.pages ? `${c.pages} pages` : null].filter(Boolean).join(' · '), done: c.downloaded,
+        n: c.n, label: [c.label ?? `Chapitre ${c.n}`, c.pages ? `${c.pages} pages` : null].filter(Boolean).join(' · '),
+        // Found by the site's script in the manga's folder, or in the library (any site)
+        done: c.downloaded || chapterInLibrary(chapters, c.n, lang, langsForSeason),
       }))
     }
     const s = (details.seasons ?? []).find((x) => String(x.id) === season && (r?.kind !== 'anime' || x.lang === lang))
@@ -196,7 +199,7 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
         ? { off: `pas encore disponible${e.air_date && e.air_date > today() ? ` (sortie le ${formatDay(e.air_date)})` : ''}`, date: e.air_date }
         : e.langs && !e.langs.includes(lang) ? { off: `pas disponible en ${lang} (seulement ${e.langs.join(', ')})` } : {}),
     }))
-  }, [details, season, lang, r?.kind, index])
+  }, [details, season, lang, r?.kind, index, chapters, langsForSeason])
   useEffect(() => { setSelected(new Set()) }, [season, lang])
 
   const filmDone = r?.kind === 'film' && (details?.langs ?? []).some((l) => typeof l !== 'string' && l.lang === lang && l.downloaded)

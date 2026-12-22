@@ -115,14 +115,14 @@ def parser(description: str) -> argparse.ArgumentParser:
     g.add_argument("--download", metavar="ID")
     g.add_argument("--refresh-catalogue", action="store_true", help="anisama: rebuild catalogue.json")
     g.add_argument("--site", action="store_true", help="films / movix: where the site is now (Nexus checks it now and then)")
-    g.add_argument("--latest", action="store_true", help="anisama: the latest additions of the home page")
+    g.add_argument("--latest", action="store_true", help="anisama, comicstracker: what the site just added")
     p.add_argument("--episodes", metavar="1-12")
     p.add_argument("--chapters", metavar="1-50")
     p.add_argument("--season")
     p.add_argument("--lang", type=lambda s: s.upper())
     p.add_argument("--dest", metavar="DOSSIER")
     p.add_argument("--title", metavar="TITRE", help="films: the title chosen in Nexus (item and file name)")
-    p.add_argument("--folder", metavar="NOM", help="series / animes: the library show's own folder in --dest (Nexus found it)")
+    p.add_argument("--folder", metavar="NOM", help="series / animes / mangas: the library title's own folder in --dest (Nexus found it)")
     p.add_argument("--limit", type=int, default=0)
     return p
 
@@ -812,9 +812,8 @@ _JELLYFIN_NAME = re.compile(r"\[tmdbid-\d+\]$|^.+ \((?:19|20)\d{2}\)$")
 
 def _hint_tmdb(folder: Path):
     try:
-        hint = json.loads((folder / ".nexus.json").read_text(encoding="utf-8"))
-        return int(hint["tmdb_id"]) if hint.get("tmdb_id") is not None else None
-    except (OSError, ValueError, KeyError, TypeError):
+        return int(title_hint(folder)["tmdb_id"])
+    except (ValueError, KeyError, TypeError):
         return None
 
 
@@ -825,7 +824,7 @@ def _files(folder: Path):
 
 
 def library_folder(dest, folder):
-    """The library show's own folder in `dest` (--folder: Nexus found the show there, whatever the site
+    """The library title's own folder in `dest` (--folder: Nexus found the title there, whatever the site
     calls it), or None: only the plain name of a folder that is there (never a path, never hidden)."""
     if not isinstance(folder, str) or not folder or folder != Path(folder).name or folder.startswith((".", "-")):
         return None
@@ -892,3 +891,71 @@ def series_folder(dest, title: str, default_name: str, tmdb_id=None, merge=True,
             except OSError:
                 pass
     return target
+
+
+# ── Manga folders ─────────────────────────────────────────────────────────────
+# « <Titre>/VF/Chapitre 12.pdf » or « .cbz »: each site saves its chapters its own way, in the same folder
+
+def title_hint(folder) -> dict:
+    """What the scripts left next to a title (.nexus.json: « anime_sama », « comics »), {} without one."""
+    try:
+        data = json.loads((Path(folder) / ".nexus.json").read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_title_hint(folder, key: str, value: dict) -> None:
+    """Keeps `value` under `key` in the title's .nexus.json, what the other scripts wrote there stays.
+    Never a reason to fail a download."""
+    try:
+        folder = Path(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        data = title_hint(folder)
+        if data.get(key) == value:
+            return
+        data[key] = value
+        (folder / ".nexus.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as e:
+        print(f"hint: {e}")
+
+
+def manga_folder(dest, title: str, default_name: str, folder=None, mine=None) -> Path:
+    """The folder of this manga in `dest`, whichever site its chapters came from: the library title's own
+    one (`folder`: Nexus found it), else the one this site's downloads went to (`mine`: says so from its
+    .nexus.json; with chapters still in it), else the one named `default_name`, else the only one with that
+    name written otherwise (accents, case, punctuation; never a comic's), else a new `default_name`."""
+    found = library_folder(dest, folder)
+    if found:
+        return found
+    dest = Path(dest)
+    default = dest / default_name
+    try:
+        dirs = [d for d in sorted(dest.iterdir()) if d.is_dir() and not d.name.startswith(".")]
+    except OSError:
+        dirs = []
+    hints = {d: title_hint(d) for d in dirs}
+    if mine:
+        for d in dirs:
+            if mine(hints[d]) and _files(d):
+                return d
+    if default in hints:
+        return default
+    want = norm_title(title)
+    alike = [d for d in dirs if want and norm_title(d.name) == want and not hints[d].get("comics")]
+    return alike[0] if len(alike) == 1 else default
+
+
+def chapter_there(folder, name: str):
+    """A chapter (« Chapitre 12 ») already in this version's folder (« One Piece/VF »), in any form the
+    library reads — .pdf, .cbz, .zip, a folder of pages —, whichever site it came from; else None."""
+    folder = Path(folder)
+    for ext in (".pdf", ".cbz", ".zip"):
+        p = folder / f"{name}{ext}"
+        if p.is_file():
+            return p
+    p = folder / name
+    try:
+        return p if any(f.is_file() and not f.name.startswith(".") for f in p.iterdir()) else None
+    except OSError:
+        return None

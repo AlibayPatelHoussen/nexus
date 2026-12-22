@@ -127,7 +127,7 @@ export interface DownloadRow {
      *  (without the site: the same film on both sites is one), jobs it replaces */
     version?: { label: string; resolution?: string | null; language?: string | null }
     part?: string; item?: string; replaces?: string[]
-    /** The library show's own folder in dest_path: every site saves its episodes there */
+    /** The library title's own folder in dest_path: every site saves its episodes / chapters there */
     folder?: string
   }
   selection: { episodes?: number[]; chapters?: number[] }
@@ -253,15 +253,32 @@ async function otherVersions(item: string) {
  * From a library title (its « Télécharger »): saved in the library folder that holds it, so the new
  * episodes join it — an anime found on movix or in a torrent site's « Séries » goes with the anime,
  * not to the series library (the script finds the title's own folder there, whatever its name).
+ * The same for a manga's chapters, whichever site they come from.
  */
-async function libraryDest(media: unknown, kind: Kind): Promise<{ dest: string; folder: string } | null> {
+async function libraryDest(media: unknown, c: { source: Source; kind: Kind }): Promise<{ dest: string; folder: string } | null> {
   if (media == null) return null
   if (typeof media !== 'string' || !/^[0-9a-f-]{36}$/i.test(media)) throw new ValidationError('Titre de la bibliothèque invalide')
-  if (kind !== 'serie' && kind !== 'anime') return null
+  if (!savesInFolder(c)) return null
   const { rows } = await query<{ type: string; file_path: string }>('SELECT type, file_path FROM media_items WHERE id = $1', [media])
   const m = rows[0]
-  if (!m || (m.type !== 'serie' && m.type !== 'anime') || !path.isAbsolute(m.file_path)) return null
+  const types = c.kind === 'manga' ? ['manga', 'webtoon'] : ['serie', 'anime']
+  if (!m || !types.includes(m.type) || !path.isAbsolute(m.file_path)) return null
   return { dest: path.dirname(m.file_path), folder: path.basename(m.file_path) }
+}
+
+/**
+ * The library manga a download belongs to when it was not asked from it: the only one of that name
+ * (its title, its original title or its folder's name; comics are told by their own site).
+ */
+async function libraryMangaFor(title: string): Promise<string | null> {
+  const { rows } = await query<{ id: string }>(
+    `SELECT m.id FROM media_items m
+      WHERE m.type IN ('manga', 'webtoon') AND m.origin IS DISTINCT FROM 'comics'
+        AND replace(nexus_fold($1), ' ', '') <> '' AND replace(nexus_fold($1), ' ', '') IN (
+          replace(nexus_fold(m.title), ' ', ''), replace(nexus_fold(COALESCE(m.original_title, '')), ' ', ''),
+          replace(nexus_fold(regexp_replace(m.file_path, '^.*/', '')), ' ', ''))
+      LIMIT 2`, [title])
+  return rows.length === 1 ? rows[0].id : null
 }
 
 /**
@@ -271,7 +288,8 @@ async function libraryDest(media: unknown, kind: Kind): Promise<{ dest: string; 
  * library it is (an anime found on movix or among a torrent site's « Séries » goes with the anime).
  */
 async function libraryShowFor(c: { source: Source; kind: Kind; title: string }, sourceId: string, tmdbInput: unknown): Promise<string | null> {
-  if (c.kind !== 'serie' && c.kind !== 'anime') return null
+  if (!savesInFolder(c)) return null
+  if (c.kind === 'manga') return libraryMangaFor(c.title)
   const fromId = c.source === 'movix' ? Number(sourceId.split(':')[2]) : Number(tmdbInput)
   const tmdb = Number.isInteger(fromId) && fromId > 0 && fromId < 2 ** 31 ? fromId : null
   const { rows } = await query<{ id: string; type: string; tmdb_id: number | null; by_id: boolean }>(
@@ -296,9 +314,9 @@ async function libraryShowFor(c: { source: Source; kind: Kind; title: string }, 
 /** userId: the account that asked (null: an automatic download whose owner was deleted). */
 export async function createDownload(input: CreateInput, userId: string | null) {
   const c = cleanInput(input)
-  const library = await libraryDest(input.media ?? await libraryShowFor(c, String(input.id), input.tmdb_id), c.kind)
+  const library = await libraryDest(input.media ?? await libraryShowFor(c, String(input.id), input.tmdb_id), c)
   const dest = library?.dest ?? destFor(c.kind)
-  // Each site names its folders its own way: it is told the show's (its episodes join the others)
+  // Each site names its folders its own way: it is told the title's (its episodes / chapters join the others)
   if (library) c.options.folder = library.folder
   if (isTorrent(c.source) && c.options.item) {
     const others = await otherVersions(c.options.item)
@@ -387,8 +405,12 @@ const running = new Map<string, Running>()
 let started = false
 let ticking = false
 
-/** The scripts that save series / animes (and take --folder) */
+/** The scripts that save series / animes, and mangas, into the library title's folder (--folder);
+ *  comicstracker.py finds its titles' folders itself (their .nexus.json) */
 const SHOW_SOURCES: Source[] = ['anisama', 'movix', 'oxtorrent', 'torrent911']
+const MANGA_SOURCES: Source[] = ['anisama']
+const savesInFolder = (c: { source: Source; kind: Kind }) =>
+  c.kind === 'manga' ? MANGA_SOURCES.includes(c.source) : (c.kind === 'anime' || c.kind === 'serie') && SHOW_SOURCES.includes(c.source)
 
 function argsFor(row: DownloadRow): string[] {
   const args = ['--download', row.source_id, '--dest', row.dest_path || destFor(row.kind)]
@@ -402,9 +424,9 @@ function argsFor(row: DownloadRow): string[] {
   // eslint-disable-next-line no-control-regex
   const title = row.title.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200)
   if (row.source_script === 'films' && title) args.push(`--title=${title}`)
-  // The library show's folder: a plain folder name inside --dest (never a path)
+  // The library title's folder: a plain folder name inside --dest (never a path)
   const folder = row.options.folder
-  if (SHOW_SOURCES.includes(row.source_script) && (row.kind === 'anime' || row.kind === 'serie') && typeof folder === 'string' && folder
+  if (savesInFolder({ source: row.source_script, kind: row.kind }) && typeof folder === 'string' && folder
     && folder === path.basename(folder) && !folder.startsWith('.') && !folder.startsWith('-')) args.push(`--folder=${folder}`)
   return args
 }

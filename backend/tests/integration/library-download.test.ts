@@ -11,8 +11,8 @@ import { makeToken } from '../helpers'
 
 /**
  * « Télécharger » on a library title: the same title on every site (movix, OxTorrent,
- * Torrent911, anime-sama), the one its files came from first, and the episodes the library
- * already has from any site. Fake scripts speak the scripts' JSON Lines protocol.
+ * Torrent911, anime-sama, comics-tracker), the one its files came from first, and the episodes /
+ * chapters the library already has from any site. Fake scripts speak the scripts' JSON Lines protocol.
  */
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-libdl-scripts-'))
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-libdl-media-'))
@@ -41,6 +41,8 @@ if '--search' in args:
     if name == 'anisama' and q == 'Frieren':
         out(type='result', id='anisama:manga:frieren', source='anisama', kind='manga', title='Frieren')
         out(type='result', id='anisama:anime:frieren', source='anisama', kind='anime', title='Frieren')
+    if name == 'anisama' and q == 'Solo Leveling':
+        out(type='result', id='anisama:manga:solo-leveling', source='anisama', kind='manga', title='Solo Leveling')
     out(type='done')
 elif '--details' in args:
     if name == 'comicstracker' and arg('--details') == 'comics:manga:bone_1995~t':
@@ -61,6 +63,7 @@ const scans = path.join(OUT, 'scans')
 let arcane = ''
 let frieren = ''
 let bone = ''
+let solo = ''
 
 const calls = () => (fs.existsSync(ARGS_LOG) ? fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]) : [])
 
@@ -95,12 +98,21 @@ beforeAll(async () => {
   const b = await query<{ id: string }>(
     `INSERT INTO media_items (type, title, file_path, origin) VALUES ('manga', 'Bone (1995)', $1, 'comics') RETURNING id`, [folder])
   bone = b.rows[0].id
+  // Solo Leveling: put there by hand, chapter 2 in both versions, chapter 3 out of any version's folder
+  const sl = path.join(scans, 'Solo Leveling')
+  const s = await query<{ id: string }>(
+    `INSERT INTO media_items (type, title, file_path, origin) VALUES ('manga', 'Solo Leveling', $1, 'manhwa') RETURNING id`, [sl])
+  solo = s.rows[0].id
+  for (const [n, version, title] of [[1, 'VF', null], [2, 'VF', null], [2, 'VF Noir et blanc', null], [3, null, null], [10.5, 'VF', null], [7, 'VF', 'Tome 7']] as const) {
+    await query('INSERT INTO chapters (media_item_id, chapter_number, title, language, folder_path) VALUES ($1, $2, $3, $4, $5)',
+      [solo, n, title, version, path.join(sl, version ?? '', `${title ?? `Chapitre ${n}`}.cbz`)])
+  }
 })
 
 afterAll(async () => {
   await query('DELETE FROM downloads')
   await query('DELETE FROM media_renames WHERE media_item_id = $1', [arcane])
-  await query('DELETE FROM media_items WHERE id = ANY($1::uuid[])', [[arcane, frieren, bone]])
+  await query('DELETE FROM media_items WHERE id = ANY($1::uuid[])', [[arcane, frieren, bone, solo]])
 })
 
 describe('Library « Télécharger »: every site', () => {
@@ -170,6 +182,51 @@ describe('Library « Télécharger »: every site', () => {
     expect(res.body.data.result).toEqual(expect.objectContaining({ id: 'comics:manga:bone_1995~t', source: 'comics', kind: 'manga', title: 'Bone (1995)' }))
     expect(res.body.data.result.poster_url).toMatch(/^\/api\/images\/remote\?/)
     expect(calls().some((c) => c[0] === 'comicstracker' && c.includes('--search'))).toBe(false)
+  })
+
+  it('a manga: with the chapters already there and their versions, whoever put them there', async () => {
+    const res = await request(app).get(`/api/downloads/media/${solo}/target`).set(user)
+    expect(res.status).toBe(200)
+    expect(res.body.data.sources).toEqual(['anisama', 'comics'])
+    expect(res.body.data.source).toBe('anisama')
+    expect(res.body.data.result).toEqual(expect.objectContaining({ id: 'anisama:manga:solo-leveling', kind: 'manga', title: 'Solo Leveling' }))
+    expect(res.body.data.chapters).toEqual([
+      { n: 1, versions: ['VF'] },
+      { n: 2, versions: ['VF', 'VF Noir et blanc'] },
+      { n: 3, versions: [] },
+      { n: 10.5, versions: ['VF'] },
+    ])
+    expect(res.body.data.library).toEqual([])
+    // An album (« Tome 7 ») is not a chapter 7: only on comics-tracker
+    const comics = await request(app).get(`/api/downloads/media/${solo}/target?source=comics`).set(user)
+    expect(comics.body.data.error).toBe('« Solo Leveling » est introuvable sur comics-tracker')
+    expect(comics.body.data.chapters).toEqual([{ n: 7, versions: ['VF'] }])
+  })
+
+  it('a manga’s chapters go to its folder in the library, whatever anime-sama calls the work', async () => {
+    const folderOf = async (body: Record<string, unknown>) => {
+      const res = await request(app).post('/api/downloads').set(admin).send({ force: true, lang: 'VF', chapters: [4], ...body })
+      expect(res.status).toBe(201)
+      const job = (await query<DownloadRow>('SELECT * FROM downloads WHERE id = $1', [res.body.data.id])).rows[0]
+      return { dest: job.dest_path, folder: _test.argsFor(job).find((a) => a.startsWith('--folder='))?.slice(9) ?? null }
+    }
+    const there = path.join(scans, 'Solo Leveling (Webtoon)')
+    await query('UPDATE media_items SET file_path = $2 WHERE id = $1', [solo, there])
+    try {
+      const mine = { dest: scans, folder: 'Solo Leveling (Webtoon)' }
+      // From its page, whatever the site calls it; from Téléchargements or a follow, by its name
+      expect(await folderOf({ id: 'anisama:manga:na-honjaman', title: 'Na Honjaman Lebeleob', media: solo })).toEqual(mine)
+      expect(await folderOf({ id: 'anisama:manga:solo-leveling', title: 'Solo Leveling', media: solo })).toEqual(mine)
+      expect(await folderOf({ id: 'anisama:manga:solo-leveling', title: 'SOLO-LEVELING' })).toEqual(mine)
+      // Another title, a comic of that name: their own folder (comicstracker.py finds its own)
+      expect(await folderOf({ id: 'anisama:manga:ragnarok', title: 'Solo Leveling : Ragnarok' })).toEqual({ dest: destFor('manga'), folder: null })
+      expect(await folderOf({ id: 'anisama:manga:bone', title: 'Bone (1995)' })).toEqual({ dest: destFor('manga'), folder: null })
+      expect(await folderOf({ id: 'comics:manga:bone_1995~t', title: 'Bone (1995)', media: bone })).toEqual({ dest: destFor('manga'), folder: null })
+      // The anime of the same name is not the manga
+      expect(await folderOf({ id: 'anisama:manga:frieren', title: 'Frieren', media: frieren })).toEqual({ dest: destFor('manga'), folder: null })
+    } finally {
+      await query('UPDATE media_items SET file_path = $2 WHERE id = $1', [solo, path.join(scans, 'Solo Leveling')])
+    }
   })
 
   it('saves the new episodes next to the title: an anime found on movix goes with the animes', async () => {

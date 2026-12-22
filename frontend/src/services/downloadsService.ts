@@ -96,7 +96,7 @@ export interface NewDownload {
   lang?: string; season?: string | number; episodes?: number[]; chapters?: number[]; force?: boolean
   /** oxtorrent: version chosen, « S01E03 », what it stands for (duplicates across versions), replace the other versions */
   version?: { resolution: string | null; language: string | null }; part?: string; item?: string; replace?: boolean
-  /** From a library title's « Télécharger »: saved next to it (an anime found on movix goes with the anime) */
+  /** From a library title's « Télécharger »: saved next to it (an anime found on movix goes with the anime, a chapter with its manga) */
   media?: string
   /** The show's TMDB id (torrent cards): Nexus finds it in the library, its episodes go in its folder */
   tmdb_id?: number
@@ -105,6 +105,9 @@ export interface NewDownload {
 /** An episode a library title already has: its languages (none known = every language). */
 export interface LibraryEpisode { season: number; episode: number; langs: string[] }
 
+/** A chapter a library manga already has: the versions (folders) it is in, « VF », « VF Noir et blanc » (none known = any). */
+export interface LibraryChapter { n: number; versions: string[] }
+
 /** A library title on one download site (« Télécharger » on its page): the sites it can come from, the one used, what it is there. */
 export interface LibraryTarget {
   sources: DownloadSource[]
@@ -112,6 +115,7 @@ export interface LibraryTarget {
   result: SearchResult | null
   error?: string
   library: LibraryEpisode[]
+  chapters: LibraryChapter[]
 }
 
 /** The image proxy URL keeps the original address in ?u= (needed to queue a job) */

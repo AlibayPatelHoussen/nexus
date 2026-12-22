@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — One manga, one folder, and its chapters recognised
+- A manga the library already has gets its new chapters in its own folder, whatever that folder is called (put there by hand, named otherwise than on anime-sama), from everywhere: its page's « Télécharger », Téléchargements, an automatic download, Jarvis. anisama.py always made a folder of anime-sama's name, so the same manga could show twice — as for series and animes before
+- « Télécharger » on a manga: the chapters already in the library show as downloaded, whoever put them there (`.pdf`, `.cbz`, `.zip`, a folder of pages) — in the edition chosen (« VF », « VF Noir et blanc ») when the site has several; a download leaves them out instead of making a second file
+- iPhone: in « Télécharger », the names of the sites fit in the « Site » bar (four sites for an anime went out of it)
+
 ### Changed — iPhone: the tab bar goes away with the keyboard
 - While the keyboard is up (Jarvis' message, a search, any text field), the tab bar is gone and comes back whole once it is down: on Jarvis it stayed, shrunk to its small capsule, floating between the message field and the keyboard (iOS scrolled the page to the field)
 - Jarvis' message field sits right above the keyboard (no room kept for the tab bar meanwhile)
