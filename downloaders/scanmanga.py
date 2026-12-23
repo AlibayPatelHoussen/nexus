@@ -295,6 +295,11 @@ async def _browse(url, read=None):
         if state != "ok":
             raise SiteError("Cloudflare demande une vérification humaine — coche la case une fois dans la fenêtre "
                             "de Chrome (« ssh -X », voir downloaders/README.md), la session est gardée ensuite")
+        try:
+            extra = await read(tab) if read else None
+        except LookupError as e:    # the chapter fails, the session is good: kept all the same
+            extra = e
+        # After the reading: the last cookies the site gave
         host = urlparse(SITE).hostname
         for _ in range(8):          # the cookie comes just after the page
             jar = await browser.cookies.get_all()
@@ -304,10 +309,6 @@ async def _browse(url, read=None):
                 break
             await asyncio.sleep(0.5)
         headers = identity(json.loads(await tab.evaluate(IDENTITY)))
-        try:
-            extra = await read(tab) if read else None
-        except LookupError as e:    # the chapter fails, the session is good: kept all the same
-            extra = e
         return {"headers": headers, "cookies": cookies, "at": time.time()}, extra
     finally:
         try:                        # closed properly: the profile keeps its cookies
