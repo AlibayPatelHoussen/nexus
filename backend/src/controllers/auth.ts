@@ -1,6 +1,7 @@
 import { Request, Response } from 'express'
 import { body, validationResult } from 'express-validator'
 import { AuthService } from '../services/auth'
+import * as twoFactor from '../services/twoFactor'
 import { ValidationError } from '../utils/errors'
 import { clientInfo } from '../utils/device'
 
@@ -17,6 +18,7 @@ export const loginValidators = [
     .isLength({ max: 254 }).withMessage('Invalid credentials'),
   body('password').isString().withMessage('Password is required').notEmpty().withMessage('Password is required')
     .isLength({ max: 1024 }).withMessage('Invalid credentials'),
+  body('code').optional().isString().isLength({ max: 40 }).withMessage('Invalid code'),
 ]
 
 /** bcrypt only reads the first 72 bytes: a longer password would be cut without a word */
@@ -58,11 +60,18 @@ export const changePasswordValidators = [
   passwordRule('newPassword'),
 ]
 
+/** Double authentication: the code of the app, or a recovery code */
+const codeRule = () => body('code').isString().withMessage('Code is required').trim().isLength({ min: 1, max: 40 }).withMessage('Code is required')
+const passwordAgain = () => body('password').isString().withMessage('Password is required').notEmpty().withMessage('Password is required')
+export const setUpTwoFactorValidators = [passwordAgain()]
+export const enableTwoFactorValidators = [codeRule()]
+export const confirmTwoFactorValidators = [passwordAgain(), codeRule()]
+
 // ─── Handlers ─────────────────────────────────────────
 export async function login(req: Request, res: Response): Promise<void> {
   validate(req)
-  const { username, password } = req.body
-  const result = await AuthService.login(username, password, clientInfo(req))
+  const { username, password, code } = req.body
+  const result = await AuthService.login(username, password, clientInfo(req), code)
   res.json({ success: true, data: result })
 }
 
@@ -116,4 +125,35 @@ export async function updateTheme(req: Request, res: Response): Promise<void> {
   }
   await AuthService.updateTheme(req.user!.userId, theme)
   res.json({ success: true })
+}
+
+// ─── Double authentication (Réglages) ─────────────────
+export async function twoFactorState(req: Request, res: Response): Promise<void> {
+  res.json({ success: true, data: await twoFactor.twoFactorState(req.user!.userId) })
+}
+
+export async function setUpTwoFactor(req: Request, res: Response): Promise<void> {
+  validate(req)
+  res.json({ success: true, data: await twoFactor.setUp(req.user!.userId, req.body.password) })
+}
+
+export async function enableTwoFactor(req: Request, res: Response): Promise<void> {
+  validate(req)
+  const { userId, sid } = req.user!
+  const recoveryCodes = await twoFactor.enable(userId, req.body.code)
+  // A device signed in with the password alone does not stay in
+  const tokens = await AuthService.signOutOthers(userId, { sid, client: clientInfo(req) })
+  res.json({ success: true, data: { recoveryCodes, ...tokens } })
+}
+
+export async function disableTwoFactor(req: Request, res: Response): Promise<void> {
+  validate(req)
+  await twoFactor.disable(req.user!.userId, req.body.password, req.body.code)
+  res.json({ success: true })
+}
+
+export async function renewRecoveryCodes(req: Request, res: Response): Promise<void> {
+  validate(req)
+  const { password, code } = req.body
+  res.json({ success: true, data: { recoveryCodes: await twoFactor.renewRecoveryCodes(req.user!.userId, password, code) } })
 }

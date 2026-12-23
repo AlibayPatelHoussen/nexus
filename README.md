@@ -22,6 +22,7 @@
 - **JWT authentication** with bcrypt hashing
 - **Accounts** — admins have everything; « user » accounts get the media, manga, their own downloads (automatic ones too), their settings and the storage (no Jarvis, services, files, terminal). Admins create user accounts in *Réglages › Utilisateurs*, optionally for a limited time (1 month, 6 months, 1 year or any date); admin accounts are only made and deleted in the terminal (`bash scripts/create-admin.sh`, `bash scripts/delete-account.sh`)
 - **Connected devices** — every sign-in is recorded (device, IP, approximate place from Cloudflare), refused ones too; *Réglages › Appareils connectés* signs a device out at once; a new device notifies the admins. A new password signs the account's other devices out (session version)
+- **Double authentication** — for the accounts that switch it on (*Réglages › Double authentification*): after the password, a code from an authenticator app (the iPhone's Passwords, Google Authenticator, 1Password…), and eight recovery codes for the day the phone is lost
 - **Rate limiting** on login and API
 
 ## Stack
@@ -128,9 +129,10 @@ the server (`services/ytdlp.ts`, and at each deploy).
 ## API Endpoints
 
 ```
-POST   /api/auth/login
+POST   /api/auth/login                   ({ username, password[, code] }: { codeRequired: true } when the account has the double authentication)
 POST   /api/auth/logout
 POST   /api/auth/refresh
+GET    /api/auth/two-factor              (this account's double authentication; POST …/setup, /enable, /disable, /recovery-codes)
 
 GET    /api/system/stats
 GET    /api/system/info
@@ -391,6 +393,11 @@ again, the server's name; what could not be done is listed. Then `sudo reboot`.
   an unknown name and a wrong password get the same answer, in the same time.
 - Sessions: access tokens of 15 minutes (an hour at most, whatever `JWT_EXPIRES_IN` says), device
   sessions of 30 days at most, revocable (*Réglages › Appareils connectés*), all signed out by a new password.
+- Double authentication, optional, per account (TOTP, RFC 6238): each code serves once, 5 wrong ones stop
+  the codes for 15 minutes, the app's key is encrypted in the database (with `JWT_SECRET`), the recovery codes hashed.
+  Switching it on signs the account's other devices out; a right password without the code is in the sign-in journal.
+  Phone and recovery codes lost: an admin switches it off in *Réglages › Utilisateurs* (« user » accounts), or
+  `bash scripts/two-factor-off.sh <name>` on the server (any account).
 - Every right is checked by the server (admin, media, IPTV); errors never show internal details
   in production; request bodies are limited (1 MB, 10 MB for the file editor, 5 GB per uploaded
   file, 20 GB per transfer); the deploy webhook is signed (HMAC SHA-256), Jarvis uses a shared secret.

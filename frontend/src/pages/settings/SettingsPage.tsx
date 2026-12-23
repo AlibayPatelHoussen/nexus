@@ -17,9 +17,11 @@ import NotificationsGroup from './NotificationsGroup'
 import RenameRows from './RenameRows'
 import ParallelRow from './ParallelRow'
 import SiteRows from './SiteRows'
+import TwoFactorGroup from './TwoFactorGroup'
 import { useAccess } from '@/components/shell/access'
 import { ACCESS_LABEL } from '@/services/usersService'
 import { DevicesGroup, SignInsGroup, UsersGroup } from './AccountsGroups'
+import { serverError } from '@/utils/errorToast'
 import { formatDay } from '@/utils'
 
 export default function SettingsPage() {
@@ -136,6 +138,7 @@ export default function SettingsPage() {
         )}
         <UsernameGroup />
         <PasswordGroup />
+        <TwoFactorGroup />
         {isAdmin && !access.iptvHost && <VersionGroup />}
 
         <Group>
@@ -172,6 +175,7 @@ function UsernameGroup() {
       setError(status === 409 ? 'Ce nom d’utilisateur est déjà pris.'
         : status === 401 ? 'Le mot de passe est incorrect.'
         : status === 422 ? '3 à 50 caractères : lettres, chiffres, _ et - (sans espace ni accent).'
+        : status === 429 ? serverError(err)
         : 'Impossible de modifier le nom d’utilisateur.')
     } finally { setSaving(false) }
   }
@@ -233,7 +237,7 @@ function PasswordGroup() {
       setCurrent(''); setNext(''); setAgain('')
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response?.status
-      setError(status === 401 ? 'Le mot de passe actuel est incorrect.' : 'Impossible de modifier le mot de passe.')
+      setError(status === 401 ? 'Le mot de passe actuel est incorrect.' : status === 429 ? serverError(err) : 'Impossible de modifier le mot de passe.')
     } finally { setSaving(false) }
   }
 

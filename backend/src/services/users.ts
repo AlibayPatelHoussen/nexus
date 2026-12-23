@@ -2,6 +2,7 @@ import { query } from '../config/database'
 import { ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 import { forgetSessions, isExpired } from './sessions'
 import { ACCESS, accessOf, type Access } from './auth'
+import { switchOff } from './twoFactor'
 
 /**
  * Réglages › Utilisateurs, Appareils connectés, Journal des connexions (admins only).
@@ -23,11 +24,13 @@ export interface AccountRow {
   devices: string
   can_media: boolean
   can_iptv: boolean
+  two_factor: boolean
 }
 
 export async function listAccounts() {
   const { rows } = await query<AccountRow>(
     `SELECT u.id, u.username, u.email, u.role, u.created_at, u.last_login, u.expires_at, u.can_media, u.can_iptv,
+            u.totp_enabled_at IS NOT NULL AS two_factor,
             (SELECT COUNT(*) FROM refresh_tokens r WHERE r.user_id = u.id AND r.expires_at > NOW()
                AND r.session_version = u.session_version) AS devices
        FROM users u
@@ -44,6 +47,7 @@ export async function listAccounts() {
     expired: isExpired(r.expires_at),
     devices: Number(r.devices),
     access: accessOf(r),
+    twoFactor: r.two_factor,
   }))
 }
 
@@ -76,6 +80,13 @@ export async function setAccess(id: string, access: unknown) {
   const a = ACCESS[access as Access]
   await query('UPDATE users SET can_media = $2, can_iptv = $3 WHERE id = $1', [id, a.media, a.iptv])
   forgetSessions(id)
+}
+
+/** Phone lost: a « user » account signs in with its password alone again (it can switch it back on). */
+export async function resetTwoFactor(id: string) {
+  const user = await userAccount(id)
+  if (user.role !== 'user') throw new ForbiddenError('Pour un compte administrateur : bash scripts/two-factor-off.sh, dans le terminal')
+  await switchOff(id)
 }
 
 /** Deletes a « user » account (its history, list, sessions; its downloads stay in the queue). */

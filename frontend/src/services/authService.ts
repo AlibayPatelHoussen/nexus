@@ -8,11 +8,18 @@ interface LoginResponse {
   user:         User
 }
 
+/** New tokens for this device, given when the others are signed out: it stays signed in. */
+export function keepTokens(tokens: { accessToken?: string; refreshToken?: string } | undefined) {
+  if (tokens?.refreshToken) localStorage.setItem('nexus_refresh_token', tokens.refreshToken)
+  if (tokens?.accessToken) useAuthStore.getState().setAccessToken(tokens.accessToken)
+}
+
 export const authService = {
-  async login(username: string, password: string): Promise<LoginResponse> {
-    const { data } = await api.post<{ success: boolean; data: LoginResponse }>(
+  /** `codeRequired`: the password is right, the double authentication asks for a code too */
+  async login(username: string, password: string, code?: string): Promise<LoginResponse | { codeRequired: true }> {
+    const { data } = await api.post<{ success: boolean; data: LoginResponse | { codeRequired: true } }>(
       '/auth/login',
-      { username, password },
+      { username, password, ...(code ? { code } : {}) },
     )
     return data.data
   },
@@ -37,7 +44,6 @@ export const authService = {
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
     const { data } = await api.patch<{ data?: { accessToken?: string; refreshToken?: string } }>(
       '/auth/password', { currentPassword, newPassword })
-    if (data.data?.refreshToken) localStorage.setItem('nexus_refresh_token', data.data.refreshToken)
-    if (data.data?.accessToken) useAuthStore.getState().setAccessToken(data.data.accessToken)
+    keepTokens(data.data)
   },
 }

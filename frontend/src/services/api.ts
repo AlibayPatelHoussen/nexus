@@ -84,14 +84,16 @@ api.interceptors.request.use((config) => {
   return config
 })
 
+/** Refused for what was typed (current password, code of the double authentication): the session itself is fine */
+const TYPED_WRONG = ['WRONG_PASSWORD', 'WRONG_CODE', 'CODE_USED']
+
 // ── Response interceptor: handle 401 / refresh ───────
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const original = error.config
 
-    // (a wrong password typed in the settings says nothing of the session)
-    if (error.response?.status === 401 && error.response.data?.code !== 'WRONG_PASSWORD' && original && !original._retry) {
+    if (error.response?.status === 401 && !TYPED_WRONG.includes(error.response.data?.code) && original && !original._retry) {
       original._retry = true
 
       try {

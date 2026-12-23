@@ -74,6 +74,18 @@ export function saveFile(t: SaveTarget): void {
   void fetchAndShare(t, type)
 }
 
+/** A short text made here, not on the server: the same places (share sheet in the iPhone app, else a download) */
+export function saveText(name: string, text: string): void {
+  const file = new File([text], name, { type: 'text/plain' })
+  if (isStandaloneApp() && canShare(name, file.type)) {
+    void share(file).catch((e: Error) => showError('Enregistrement impossible', e.message))
+    return
+  }
+  const url = URL.createObjectURL(file)
+  downloadLink(url, name)
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
 /** Fetched with its progress (« Annuler » stops it), then the share sheet */
 async function fetchAndShare(t: SaveTarget, type: string) {
   const id = `save-${t.url}`

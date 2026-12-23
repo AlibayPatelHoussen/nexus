@@ -16,6 +16,8 @@ export interface Account {
   devices:   number
   /** What it opens: « Médias + IPTV » (all), « Médias », « IPTV seulement » */
   access:    AccountAccess
+  /** Double authentication switched on */
+  twoFactor: boolean
 }
 
 export type AccountAccess = 'all' | 'media' | 'iptv'
@@ -42,7 +44,7 @@ export interface SignInEvent {
   userId:    string | null
   username:  string
   success:   boolean
-  reason:    'ok' | 'password' | 'unknown' | 'expired'
+  reason:    'ok' | 'password' | 'unknown' | 'expired' | 'code' | 'badcode'
   newDevice: boolean
   device:    string
   location:  string | null
@@ -65,6 +67,8 @@ export const usersService = {
   /** What the account opens, at once */
   setAccess: async (id: string, access: AccountAccess) => { await api.patch(`/users/${id}`, { access }) },
   remove: async (id: string) => { await api.delete(`/users/${id}`) },
+  /** Phone lost: the account signs in with its password alone again */
+  resetTwoFactor: async (id: string) => { await api.delete(`/users/${id}/two-factor`) },
   signOutEverywhere: async (id: string) => (await api.post<{ data: { removed: number } }>(`/users/${id}/sign-out`)).data.data,
   sessions: async () => (await api.get<{ data: DeviceSession[] }>('/users/sessions')).data.data,
   revokeSession: async (id: string) => { await api.delete(`/users/sessions/${id}`) },
@@ -83,6 +87,8 @@ export const SIGN_IN_REASON: Record<SignInEvent['reason'], string> = {
   password: 'Mot de passe incorrect',
   unknown: 'Nom inconnu',
   expired: 'Compte expiré',
+  code: 'Bon mot de passe, sans le code',
+  badcode: 'Bon mot de passe, code incorrect',
 }
 
 /** Account durations offered when creating or extending one (« Autre » : a date of your choice). */

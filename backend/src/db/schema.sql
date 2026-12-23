@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS users (
   -- What a « user » account opens: media (films, series, animes, manga, downloads) and/or IPTV
   can_media   BOOLEAN NOT NULL DEFAULT TRUE,
   can_iptv    BOOLEAN NOT NULL DEFAULT TRUE,
+  -- Double authentication (services/twoFactor.ts): on once totp_enabled_at is set
+  totp_secret     TEXT,             -- the authenticator app's key, encrypted
+  totp_enabled_at TIMESTAMPTZ,
+  totp_last_step  BIGINT,           -- half-minute of the last code taken: a code only serves once
+  recovery_codes  TEXT[] NOT NULL DEFAULT '{}',  -- SHA-256 of the ones not used yet
   CONSTRAINT users_some_access CHECK (can_media OR can_iptv)
 );
 
@@ -61,7 +66,8 @@ CREATE TABLE IF NOT EXISTS login_events (
   user_id     UUID REFERENCES users(id) ON DELETE SET NULL,
   username    VARCHAR(255) NOT NULL,   -- as typed (unknown names too)
   success     BOOLEAN NOT NULL,
-  reason      VARCHAR(10) NOT NULL CHECK (reason IN ('ok', 'password', 'unknown', 'expired')),
+  -- code: right password, the double authentication's code was asked and never came; badcode: it was wrong
+  reason      VARCHAR(10) NOT NULL CHECK (reason IN ('ok', 'password', 'unknown', 'expired', 'code', 'badcode')),
   new_device  BOOLEAN NOT NULL DEFAULT FALSE,
   device      VARCHAR(80),
   user_agent  VARCHAR(400),

@@ -49,6 +49,11 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   from Cloudflare headers via `utils/device.ts`) and is journaled (`login_events`). Tokens carry the session
   (`sid`) and the account's `session_version` (`sv`); `services/sessions.ts` checks them on every request, stream
   and socket (5 s cache, `forgetSessions()` after a change): a new password bumps the version (other devices out).
+  Double authentication, opt-in per account (`services/twoFactor.ts`, `utils/totp.ts`; Réglages `TwoFactorGroup.tsx`): `login` answers
+  `{ codeRequired: true }` (200, no tokens) when the password is right without a code, the page then sends the three together; the
+  app's key sealed (`utils/seal.ts`, from `JWT_SECRET`, also the IPTV relay's addresses), a code taken once (`totp_last_step`), 5 wrong ones
+  per account in 15 min, recovery codes hashed and never limited; switched on = other devices out; `WRONG_CODE` / `CODE_USED` are 401s that say
+  nothing of the session (`TYPED_WRONG` in `services/api.ts`); off without a code: an admin for « user » accounts, `scripts/two-factor-off.sh` for any.
   Each `user` account's access (`users.can_media`, `can_iptv`: « Médias + IPTV », « Médias », « IPTV seulement »)
   is enforced by `requireMedia` / `requireIptv` (routes, streams, socket `guard('media')`) and followed by the
   frontend (`components/shell/access.ts`: `useAccess`, `canSee`, `need` in `nav.ts`, `Need` routes). Nexus opened at

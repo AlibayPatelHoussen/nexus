@@ -5,7 +5,7 @@ import { authenticate, requireAdmin } from '../middleware/auth'
 import * as controller from '../controllers/auth'
 import { AuthService } from '../services/auth'
 import {
-  deleteAccount, deleteLoginEvents, listAccounts, listLoginEvents, listSessions, revokeSession, setAccess, setExpiry,
+  deleteAccount, deleteLoginEvents, listAccounts, listLoginEvents, listSessions, resetTwoFactor, revokeSession, setAccess, setExpiry,
 } from '../services/users'
 
 // Réglages › Utilisateurs, Appareils connectés, Journal des connexions: admins only
@@ -50,6 +50,12 @@ router.delete('/:id', asyncHandler(async (req: Request, res: Response) => {
 router.post('/:id/sign-out', asyncHandler(async (req: Request, res: Response) => {
   if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) { res.status(404).json({ success: false, error: 'User not found' }); return }
   res.json({ success: true, data: { removed: await AuthService.signOutEverywhere(req.params.id) } })
+}))
+
+/** Switches an account's double authentication off (phone lost). */
+router.delete('/:id/two-factor', asyncHandler(async (req: Request, res: Response) => {
+  await resetTwoFactor(req.params.id)
+  res.json({ success: true })
 }))
 
 router.get('/sessions', asyncHandler(async (req: Request, res: Response) => {
