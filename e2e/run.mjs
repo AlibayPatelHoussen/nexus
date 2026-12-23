@@ -598,6 +598,9 @@ test('UI: manga reader — « Continuer » in vertical reading stays on its page
   await page.waitForTimeout(600)
   const top = await page.evaluate(() => Math.round(document.querySelector('img[alt="Page 2"]').getBoundingClientRect().top))
   assert(Math.abs(top) < 20, `page 2 at the top of the screen (top ${top})`)
+  // A webtoon's strips touch: nothing of the background between them
+  const gap = await page.evaluate(() => document.querySelector('img[alt="Page 2"]').getBoundingClientRect().top - document.querySelector('img[alt="Page 1"]').getBoundingClientRect().bottom)
+  assert(Math.abs(gap) < 0.1, `no space between two pages (${gap} px)`)
   await page.context().close()
 })
 

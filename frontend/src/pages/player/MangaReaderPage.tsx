@@ -428,7 +428,8 @@ export default function MangaReaderPage() {
         <div style={{ minHeight: '100dvh' }}>
           {/* Touch screens: the zoom is the column's width (both scrolls stay the browser's own) */}
           <div ref={hscrollRef} className="overflow-x-auto overflow-y-hidden scrollbar-none" style={coarse ? { touchAction: 'pan-x pan-y' } : undefined}>
-            <div ref={columnRef} className="flex flex-col items-center pt-14 pb-8 gap-0.5" style={{ minHeight: '100dvh', width: coarse ? `${zoom}%` : undefined }}>
+            {/* No space between the pages: a webtoon is one long drawing cut in strips */}
+            <div ref={columnRef} className="flex flex-col items-center pt-14 pb-8" style={{ minHeight: '100dvh', width: coarse ? `${zoom}%` : undefined }}>
               {pages.map((page, i) => (
                 <ReaderPage
                   key={`${chapterId}-${i}`}
