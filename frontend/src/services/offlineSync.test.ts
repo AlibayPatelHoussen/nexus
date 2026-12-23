@@ -1,3 +1,5 @@
+// @ts-expect-error the interface is typed without Node: only this test reads something of it
+import { Blob as NodeBlob } from 'node:buffer'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Chapter } from '@/types'
 
@@ -51,6 +53,8 @@ beforeEach(async () => {
   store.clear(); sizes.clear(); fetched.length = 0
   room = Infinity
   pageStatus = () => 200
+  // Node ≥ 26 makes a page's Blob with the global one: jsdom's, which its own Response cannot read
+  vi.stubGlobal('Blob', NodeBlob)
   vi.stubGlobal('caches', { open: async () => cache })
   vi.stubGlobal('isSecureContext', true)
   Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: new Promise(() => {}) } })
