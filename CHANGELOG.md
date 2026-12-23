@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — iPhone: the keyboard's « Rechercher » key in Téléchargements
+- The keyboard closes once the search is sent, no longer before: the key could do nothing
+
 ### Added — scan-manga.com in the searches
 - `downloaders/scanmanga.py`: search, chapters and latest additions of m.scan-manga.com, chapters saved as .cbz in the manga's folder; Chrome (nodriver) opens the session, curl_cffi reads with it
 - Téléchargements, « Télécharger » on a manga of the library and Jarvis ask it, next to anime-sama (migration 032); no automatic downloads from it yet
