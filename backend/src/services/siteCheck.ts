@@ -2,7 +2,7 @@ import { query } from '../config/database'
 import { logger } from '../utils/logger'
 import { ConflictError, ValidationError } from '../utils/errors'
 import { onCheckNeeded, runScript, type RunHandle } from './downloadScripts'
-import { holdForCheck, onDownloadFinished, resumeAfterCheck, tellAdmins, tellUser } from './downloads'
+import { holdForCheck, onDownloadFinished, resumeAfterCheck, sayCheckPassed, tellAdmins, tellUser } from './downloads'
 import { sendPush } from './push'
 
 /*
@@ -10,12 +10,13 @@ import { sendPush } from './push'
  * server, without a screen. An admin passes it from Nexus: scanmanga.py --verify shows Chrome's window
  * (« check:screen », to the device's account only) and each tap is passed on to it as it is. Nexus never
  * ticks the box by itself.
- * Meanwhile scan-manga's downloads wait (paused, `progress.check`) and go on once it is passed.
+ * Meanwhile scan-manga's downloads wait (paused, `progress.check`) and go on once it is passed:
+ * the script first reads the chapter it was on in that same window (« passed », then « done »).
  */
 
 const KEY = 'scanmanga_check'
 /** `id`: the page's own, so a page closing late never stops the check opened after it */
-let run: { handle: RunHandle; userId: string; id: string } | null = null
+let run: { handle: RunHandle; userId: string; id: string; passed?: boolean } | null = null
 
 export interface CheckInfo { needed: boolean; running: boolean }
 
@@ -61,6 +62,7 @@ async function checkPassed() {
 /** Opens Chrome on the check and shows it to this admin; one at a time, the last who asked has it. */
 export async function startCheck(userId: string, id: unknown) {
   if (typeof id !== 'string' || !/^[\w-]{8,64}$/.test(id)) throw new ValidationError('Identifiant invalide')
+  if (run?.passed) throw new ConflictError('Vérification déjà réussie : le chapitre se prépare')
   if (run) {
     const before = run
     before.handle.kill()
@@ -68,19 +70,27 @@ export async function startCheck(userId: string, id: unknown) {
   }
   if (run) throw new ConflictError('La vérification est déjà ouverte')
   let ok = false
+  let passed = false
+  let told: Promise<void> | undefined
   let error: string | null = null
   const handle = runScript('scanmanga', ['--verify'], (e) => {
     if (run?.handle !== handle) return
     if (e.type === 'screen') tellUser(userId, 'check:screen', { id, image: e.image, width: e.width, height: e.height })
-    else if (e.type === 'done') ok = true
+    else if (e.type === 'passed') {
+      run.passed = passed = true
+      tellUser(userId, 'check:end', { id, ok: true, error: null })
+      told = setNeeded(false).then(tell).then(sayCheckPassed)
+        .catch((err: Error) => { logger.warn(`scan-manga check: ${err.message}`) })
+    } else if (e.type === 'done') ok = true
     else if (e.type === 'error') error = String(e.message || 'Erreur')
-  }, 7 * 60_000, { input: true })
+  }, 15 * 60_000, { input: true })
   run = { handle, userId, id }
   void handle.done.then(async ({ code, log }) => {
     run = null
-    if (ok && code === 0) await checkPassed()
-    else if (error) logger.warn(`scan-manga check: ${error} — ${log.slice(-3).join(' | ')}`)
-    tellUser(userId, 'check:end', { id, ok: ok && code === 0, error })
+    await told
+    if (passed || (ok && code === 0)) await checkPassed()
+    if (error) logger.warn(`scan-manga check: ${error} — ${log.slice(-3).join(' | ')}`)
+    if (!passed) tellUser(userId, 'check:end', { id, ok: ok && code === 0, error })
   }).catch((err: Error) => logger.warn(`scan-manga check: ${err.message}`))
 }
 
@@ -93,7 +103,7 @@ export function tapCheck(userId: string, x: unknown, y: unknown) {
 }
 
 export function stopCheck(userId: string, id: unknown) {
-  if (run?.userId === userId && run.id === id) run.handle.kill()
+  if (run?.userId === userId && run.id === id && !run.passed) run.handle.kill()
 }
 
 onCheckNeeded(() => { void checkNeeded().catch((err: Error) => logger.warn(`scan-manga check: ${err.message}`)) })

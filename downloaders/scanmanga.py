@@ -73,7 +73,8 @@ DATA = nexus_cli.HERE / "data"
 PROFILE = DATA / "scanmanga_profile"
 SESSION_FILE = DATA / "scanmanga_session.json"
 LOCK_FILE = DATA / "scanmanga.lock"
-CHECK_FILE = DATA / "scanmanga_check.json"      # the page Cloudflare last wanted a person on
+CHECK_FILE = DATA / "scanmanga_check.json"      # the page Cloudflare last wanted a person on, the chapters to read after it
+READ_DIR = DATA / "scanmanga_read"              # the chapters read in the window a person passed the check in, for their download
 
 TIMEOUT = 40
 WORKERS = 3                 # pictures at once: gentle with the site
@@ -763,6 +764,9 @@ async def _read_pages(tab):
 def chapter_pages(url, progress=None):
     """A chapter's pages, in order: their addresses when the page gives them, else what its reader shows in Chrome
     (bytes: `_read_boxes`)."""
+    pages = take_read(url)
+    if pages:
+        return pages
     session = SESSION.current()
     try:
         r = SESSION.get(url, session)
@@ -772,16 +776,45 @@ def chapter_pages(url, progress=None):
         pages = []
     if len(pages) > 1:
         return pages
+    return whole(*SESSION.browse(url, reader(progress)))
+
+
+def reader(progress=None):
     async def read(tab):
         boxes = await _read_boxes(tab, progress)
         return (boxes, len(boxes), "") if boxes else await _read_pages(tab)
-    pages, count, seen = SESSION.browse(url, read)
+    return read
+
+
+def whole(pages, count, seen):
     if not pages:
         raise LookupError(f"Pages introuvables dans le lecteur du site (images : {seen})")
     # Never a chapter cut short taken for a whole one
     if count > len(pages):
         raise LookupError(f"Le lecteur n'a montré que {len(pages)} page(s) sur {count}")
     return pages
+
+
+def read_file(url):
+    return READ_DIR / f"{CHAPTER_PATH.match(urlparse(url).path).group(1)}.json"
+
+
+def keep_read(url, pages):
+    READ_DIR.mkdir(parents=True, exist_ok=True)
+    part = nexus_cli.part_path(read_file(url))
+    part.write_text(json.dumps([{"url": p} if isinstance(p, str) else {"data": base64.b64encode(p).decode()} for p in pages]),
+                    encoding="utf-8")
+    nexus_cli.finish(part, read_file(url))
+
+
+def take_read(url):
+    """The pages `--verify` read of this chapter, once; None when it did not."""
+    try:
+        pages = json.loads(read_file(url).read_text(encoding="utf-8"))
+        read_file(url).unlink()
+        return [p.get("url") or base64.b64decode(p["data"]) for p in pages]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 # ── Download ──────────────────────────────────────────────────────────────────
@@ -909,7 +942,12 @@ def download(id_, selection, dest, folder=None, info=None):
     root = target_folder(dest, number, info["title"], folder)
     stats = {"ok": 0, "failed": 0, "skipped": 0}
     for i, n in enumerate(wanted, 1):
-        done = download_chapter(by_num[n], root / "VF", i, len(wanted))
+        try:
+            done = download_chapter(by_num[n], root / "VF", i, len(wanted))
+        except CheckNeeded:             # one tick for them all: `--verify` reads them in its window
+            left = [by_num[m] for m in wanted[i - 1:] if not nexus_cli.chapter_there(root / "VF", by_num[m]["name"])]
+            CHECK_FILE.write_text(json.dumps({"url": left[0]["url"], "next": [c["url"] for c in left[1:]]}), encoding="utf-8")
+            raise
         stats[done] += 1
         if done != "failed":        # never a folder without a chapter: the library would show an empty title
             nexus_cli.save_title_hint(root, "scan_manga", {"number": number, "id": id_, "names": info["names"]})
@@ -953,14 +991,58 @@ def json_latest():
         nexus_cli.emit("latest", **card)
 
 
+READING = 600               # seconds of reading after a check, at most: the chapters left ask again
+
+
+async def _read_there(tab, urls):
+    """The chapters, one after the other in the window Cloudflare let through: opened again, Chrome is asked for
+    the box even with the session that passed (December 2026). Stops where the site does not go on."""
+    from nodriver import cdp
+    end = time.monotonic() + READING
+    for i, url in enumerate(urls):
+        if i:
+            await tab.send(cdp.page.navigate(url))
+            state = "loading"
+            for _ in range(30):
+                await asyncio.sleep(1)
+                try:
+                    state = await tab.evaluate(PAGE_STATE) if await tab.evaluate("location.href") == url else "loading"
+                except Exception:           # the page is being replaced
+                    state = "loading"
+                if state != "loading":
+                    break
+            if state != "ok":
+                print(f"{url} : {state}")
+                return
+        try:
+            keep_read(url, whole(*await reader()(tab)))
+        except LookupError as e:            # its download reads it again, and says why
+            print(f"{url} : {e}")
+        if time.monotonic() > end:
+            return
+
+
 def json_verify(taps=None):
-    """Cloudflare's check shown to a person in Nexus, on the page that wanted it; its session is kept."""
+    """Cloudflare's check shown to a person in Nexus, on the page that wanted it; its session is kept. The chapters that
+    waited are read at once in that window; « passed » tells that nobody is needed any more."""
     try:
-        url = str(json.loads(CHECK_FILE.read_text(encoding="utf-8"))["url"])
-    except (OSError, ValueError, KeyError, TypeError):
-        url = ""
-    SESSION.browse(url if url.startswith(SITE + "/") else SITE + "/", person=Person(taps))
-    CHECK_FILE.unlink(missing_ok=True)
+        d = json.loads(CHECK_FILE.read_text(encoding="utf-8"))
+        urls = [str(u) for u in [d["url"], *d.get("next", [])]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        urls = []
+    urls = [u for u in urls if u.startswith(SITE + "/")] or [SITE + "/"]
+    shutil.rmtree(READ_DIR, ignore_errors=True)         # of a job that never came back for them
+
+    async def read(tab):
+        CHECK_FILE.unlink(missing_ok=True)
+        nexus_cli.emit("passed")
+        if CHAPTER_PATH.match(urlparse(urls[0]).path):
+            try:
+                await _resize(tab, 1280, 1000)
+                await _read_there(tab, urls)
+            except Exception as e:      # passed all the same
+                print(f"{type(e).__name__} {e}")
+    SESSION.browse(urls[0], read, person=Person(taps))
 
 
 def json_main():

@@ -40,6 +40,8 @@ if '--verify' in args:                     # Cloudflare's check: a tap in the mi
         tap = json.loads(line)
         out(type='screen', image='tap %s %s' % (tap['x'], tap['y']), width=520, height=800)
         if tap['x'] == 0.5:
+            out(type='passed')              # then the chapter is read in the same window
+            time.sleep(1.5)
             os.remove(flag('check'))
             out(type='done')
             sys.exit(0)
@@ -214,7 +216,13 @@ describe('Downloads: scan-manga’s Cloudflare check', () => {
     await post('tap', { x: 0.5, y: 0.5 })
     await waitFor(async () => seen('check:end')[0])
     expect(seen('check:end')[0].payload).toEqual({ id: 'page-one-1', ok: true, error: null })
+    // The page closes: the reading goes on, and nobody is asked again meanwhile
+    await post('stop', { id: 'page-one-1' })
+    expect((await post('start', { id: 'page-one-2' })).status).toBe(409)
+    expect((await request(app).get('/api/downloads/check').set(admin)).body.data).toEqual({ needed: false, running: true })
+    expect(await statusOf(ids[0])).toBe('paused')
     await waitFor(async () => (await statusOf(ids[0])) === 'done' && (await statusOf(ids[1])) === 'done')
+    expect(seen('check:end')).toHaveLength(1)
     expect(await statusOf(ids[2])).toBe('paused')
     expect((await request(app).get('/api/downloads/check').set(admin)).body.data).toEqual({ needed: false, running: false })
   })

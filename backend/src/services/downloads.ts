@@ -694,6 +694,14 @@ export async function holdForCheck() {
   rows.forEach(broadcastStatus)
 }
 
+/** Passed, and the page the check was on is being read: said on the jobs that wait. */
+export async function sayCheckPassed() {
+  const { rows } = await query<DownloadRow>(
+    `UPDATE downloads SET error = 'Vérification réussie, le chapitre se prépare', updated_at = NOW()
+      WHERE status = 'paused' AND source_script = 'scanmanga' AND progress->>'check' = 'true' RETURNING *`)
+  rows.forEach(broadcastStatus)
+}
+
 /** Passed: the jobs that waited for it go on (not those someone paused). */
 export async function resumeAfterCheck() {
   const { rows } = await query<DownloadRow>(
