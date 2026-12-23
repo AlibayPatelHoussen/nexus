@@ -246,6 +246,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   The version in place (packages, builds) is kept in `.previous/` meanwhile: any failure, or a new version whose `/api/health` does
   not answer, puts it and its commit back (`go_back`; exit 3 = did not answer, not tried again by auto-deploy.sh). The database is not
   taken back: a migration must keep the previous version working. Tested on a made-up server by `tests/unit/deployScript.test.ts`.
+  GitHub's `main` always wins (owner's choice): files changed on the server never hold an update back, `set_aside` copies them to
+  `logs/local-changes/<date>/` first; that and every update not installed is told to the admins by push (`logs/.deploy-notices` → `services/deployNotices.ts`).
   Node.js: 26 LTS on the server and in the CI (`scripts/node-upgrade.sh [major]`: runs as its own systemd unit `nexus-node-upgrade` —
   Nexus, hence its Terminal, restarts during it —, NodeSource, `pm2 update`, deploy.sh under the auto-deploy lock);
   @types/node follows the server's major (Dependabot ignores ≥ 27); undici ≥ 7 needs `proxyTunnel: true` for the IPTV VPN.

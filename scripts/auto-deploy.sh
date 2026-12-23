@@ -38,7 +38,10 @@ STATE="$DIR/logs/.auto-deploy-state"
 
 log() { mkdir -p "$DIR/logs"; echo "$(date '+%F %T') $*" | tee -a "$LOG"; logger -t "$NAME" -- "$*" 2>/dev/null || true; }
 # Log a message once per commit/situation (the timer runs every 2 min)
-log_once() { local key=$1; shift; grep -qxF "said $key" "$STATE" 2>/dev/null && return; echo "said $key" >> "$STATE"; log "$@"; }
+# → 1 when it was already said
+log_once() { local key=$1; shift; grep -qxF "said $key" "$STATE" 2>/dev/null && return 1; echo "said $key" >> "$STATE"; log "$@"; }
+# A notification to the admins, sent by Nexus (services/deployNotices.ts): notice <what> <commit>
+notice() { printf '%s\t%s\n' "$1" "$2" >> "$DIR/logs/.deploy-notices"; }
 
 # "owner/repo" from the origin URL (https or ssh)
 repo_slug() { git -C "$DIR" remote get-url origin 2>/dev/null | sed -E 's#(\.git)?/?$##; s#^.*github\.com[:/]##'; }
@@ -83,7 +86,8 @@ run_once() {
   head=$(git rev-parse HEAD); remote=$(git rev-parse origin/main)
   [ "$head" = "$remote" ] && return 1
   if ! git merge-base --is-ancestor "$head" "$remote"; then
-    log_once "diverged-$remote" "❌ Local commits in $DIR are not on GitHub main: automatic deployment stopped (git status / git log to check)"
+    log_once "diverged-$remote" "❌ Local commits in $DIR are not on GitHub main: automatic deployment stopped (git status / git log to check)" \
+      && notice diverged "${remote:0:7}"
     return 1
   fi
 
@@ -92,7 +96,7 @@ run_once() {
     case $(ci_state "$remote") in
       success) ;;
       pending) log_once "pending-$remote" "⏳ $short: waiting for the CI to finish"; return 1 ;;
-      failure) log_once "failure-$remote" "❌ $short: CI failed — not deployed (the current version keeps running)"; return 1 ;;
+      failure) log_once "failure-$remote" "❌ $short: CI failed — not deployed (the current version keeps running)" && notice ci "$short"; return 1 ;;
       none|unknown)
         # No CI result (API unreachable / CI not run): deploy after a delay
         grep -q "^seen $remote " "$STATE" 2>/dev/null || echo "seen $remote $(date +%s)" >> "$STATE"
@@ -125,9 +129,11 @@ run_once() {
   if [ "$rc" = 3 ]; then
     for _ in $(seq "$MAX_ATTEMPTS"); do echo "try $remote" >> "$STATE"; done
     echo "said gaveup-$remote" >> "$STATE"
+    notice crash "$short"
     log "❌ $short does not start: back to the previous version, not tried again — see $LOG (by hand: bash scripts/deploy.sh)"
     return 1
   fi
+  [ "$((tries + 1))" -lt "$MAX_ATTEMPTS" ] || notice failed "$short"
   log "❌ $short: deploy.sh failed (attempt $((tries + 1))/$MAX_ATTEMPTS) — see $LOG"
   return 1
 }

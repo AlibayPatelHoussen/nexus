@@ -139,6 +139,50 @@ describe('deploy.sh', () => {
   })
 })
 
+const notices = () => (fs.existsSync(path.join(server, 'logs/.deploy-notices')) ? read('logs/.deploy-notices').split('\n').map((l) => l.split('\t')) : [])
+
+describe('files changed on the server', () => {
+  const put = (f: string, text: string) => fs.writeFileSync(path.join(server, f), text)
+
+  it('never hold an update back: copied, replaced by GitHub’s, told', () => {
+    fs.writeFileSync(path.join(origin, 'brought'), 'GitHub\n')
+    fs.writeFileSync(path.join(origin, 'my file.py'), 'GitHub\n')
+    const next = publish('ok')
+    put('history', 'mine\n')                                   // changed
+    put('my file.py', 'mine too\n')                            // made here, the update brings it
+    put('added', 'staged\n'); git(server, 'add', 'added')      // staged
+    fs.rmSync(path.join(server, 'scripts/logrotate.conf'))     // deleted
+    put('notes.txt', 'not Git’s business\n')
+    expect(run('auto-deploy.sh', 'run').out).toContain('deployed')
+    expect(read('notes.txt')).toBe('not Git’s business')
+    fs.rmSync(path.join(server, 'notes.txt'))
+    expectInPlace(next)
+    expect([read('history'), read('my file.py'), read('brought')]).toEqual(['ok\nok', 'GitHub', 'GitHub'])
+    const [[what, kept, files], ...more] = notices()
+    expect([what, more]).toEqual(['kept', []])
+    expect(files.split(',').sort()).toEqual(['added', 'history', 'my file.py', 'scripts/logrotate.conf'])
+    expect([read(`${kept}/history`), read(`${kept}/my file.py`), read(`${kept}/added`)]).toEqual(['mine', 'mine too', 'staged'])
+  })
+
+  it('no Internet: the file stays as it is', () => {
+    publish('ok')
+    put('history', 'mine\n')
+    fs.renameSync(origin, `${origin}-gone`)
+    expect(run('deploy.sh').code).toBe(1)
+    expect(read('history')).toBe('mine')
+    expect(notices()).toEqual([])
+  })
+
+  it('a version that does not start: the previous one runs, the copy is there', () => {
+    publish('crash')
+    put('history', 'mine\n')
+    run('auto-deploy.sh', 'run')
+    expectInPlace(first)
+    expect(notices().map((n) => n[0])).toEqual(['kept', 'crash'])
+    expect(read(`${notices()[0][1]}/history`)).toBe('mine')
+  })
+})
+
 describe('auto-deploy.sh', () => {
   it('a version that does not start is tried once, the next one is deployed', () => {
     publish('crash')
@@ -159,6 +203,7 @@ describe('auto-deploy.sh', () => {
     const out = [1, 2, 3, 4].map(() => run('auto-deploy.sh', 'run').out)
     expect(out.slice(0, 3).every((o, i) => o.includes(`attempt ${i + 1}/3`))).toBe(true)
     expect(out[3]).toContain('failed 3 times')
+    expect(notices().map((n) => n[0])).toEqual(['failed'])     // told once
     expectInPlace(first)
   })
 })
