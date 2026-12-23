@@ -1,10 +1,13 @@
 import { api } from './api'
 
 export type DownloadKind = 'anime' | 'manga' | 'film' | 'serie' | 'youtube'
-export type DownloadSource = 'anisama' | 'comics' | 'movix' | 'films' | 'oxtorrent' | 'torrent911' | 'youtube'
+export type DownloadSource = 'anisama' | 'comics' | 'movix' | 'films' | 'oxtorrent' | 'scanmanga' | 'torrent911' | 'youtube'
 
 /** Torrent sites: one card per film / series with its versions inside (TorrentSheet) */
 export const isTorrent = (source: string | undefined): boolean => source === 'oxtorrent' || source === 'torrent911'
+/** Titles whose new episodes / chapters can come by themselves (server: services/follows.ts) */
+export const canFollow = (r: Pick<SearchResult, 'source' | 'kind'>): boolean =>
+  (r.kind === 'anime' || r.kind === 'serie' || r.kind === 'manga') && r.source !== 'scanmanga'
 export type DownloadStatus = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
 
 /** One search result card (fields sent by the scripts) */
@@ -129,6 +132,7 @@ export function originalImage(url: string | null | undefined): string | null {
 export const SOURCE_INFO: Record<DownloadSource, { site: string; script: string }> = {
   anisama: { site: 'anime-sama', script: 'anisama.py' },
   comics:  { site: 'comics-tracker', script: 'comicstracker.py' },
+  scanmanga: { site: 'scan-manga', script: 'scanmanga.py' },
   movix:   { site: 'movix', script: 'movix.py' },
   films:   { site: 'tiprov', script: 'films.py' },
   oxtorrent: { site: 'OxTorrent', script: 'oxtorrent.py' },

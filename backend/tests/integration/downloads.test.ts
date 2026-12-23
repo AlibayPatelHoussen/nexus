@@ -57,6 +57,8 @@ elif '--search' in args:
         out(type='result', id='anisama:manga:one-piece', kind='manga', title='One Piece', poster_url='https://cdn.example/op.jpg')
     if name == 'oxtorrent':
         out(type='result', id='oxtorrent:film:82140', kind='film', title='Inception', size='4.36 GB', seeds=82, langs=['MULTI'])
+    if name == 'scanmanga':
+        out(type='result', id='scanmanga:manga:6764-80562~One-Piece', source='scanmanga', kind='manga', title='One Piece', langs=['VF'])
     if name == 'torrent911':
         out(type='result', id='torrent911:group:film:inception-2010', source='torrent911', kind='film', title='Inception', year=2010)
     if name == 'youtube':
@@ -143,7 +145,7 @@ const statusOf = async (id: string) =>
   (await query<{ status: string }>('SELECT status FROM downloads WHERE id = $1', [id])).rows[0]?.status
 
 beforeAll(async () => {
-  for (const f of ['anisama', 'comicstracker', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
+  for (const f of ['anisama', 'comicstracker', 'films', 'movix', 'oxtorrent', 'scanmanga', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
   process.env.DOWNLOADERS_DIR = DIR
   process.env.MANGA_PATH = path.join(OUT, 'scans')
   process.env.SERIES_PATH = path.join(OUT, 'series')
@@ -235,17 +237,17 @@ describe('Downloads: access', () => {
 })
 
 describe('Downloads: unified search', () => {
-  it('runs the seven scripts in parallel and streams results; a slow or broken script does not block the others', async () => {
+  it('runs the eight scripts in parallel and streams results; a slow or broken script does not block the others', async () => {
     emitted.length = 0
     const res = await request(app).post('/api/downloads/search').set(admin).send({ query: 'one piece' })
     expect(res.status).toBe(202)
     const { searchId } = res.body.data
     const done = await waitFor(async () => {
       const d = emitted.filter((e) => e.event === 'download:search_done' && e.payload.searchId === searchId)
-      return d.length === 7 ? d : null
+      return d.length === 8 ? d : null
     }, 10000)
     const results = emitted.filter((e) => e.event === 'download:search_result' && e.payload.searchId === searchId)
-    expect(results.map((r) => (r.payload.result as { kind: string }).kind).sort()).toEqual(['anime', 'film', 'film', 'manga', 'youtube'])
+    expect(results.map((r) => (r.payload.result as { kind: string }).kind).sort()).toEqual(['anime', 'film', 'film', 'manga', 'manga', 'youtube'])
     expect(results.map((r) => r.payload.source)).toContain('torrent911')
     // Only to the user who searched
     expect(results.every((r) => r.room === `user:${adminId}`)).toBe(true)
@@ -379,6 +381,22 @@ describe('Downloads: queue', () => {
     // Over before the next test: running beside its job, it would write its call after that one's
     await waitFor(async () => (await statusOf(odd.body.data.id)) === 'done')
   }, 20_000)   // several queue round trips: slow when ffmpeg tests run alongside on CI
+
+  it('scan-manga: the chapters chosen are downloaded by scanmanga.py; no automatic downloads', async () => {
+    const id = 'scanmanga:manga:6764-80562~Beware-of-the-Brothers'
+    const res = await request(app).post('/api/downloads').set(admin).send({ id, title: 'Beware of the Brothers!', lang: 'VF', chapters: [1, 2, 2.5] })
+    expect(res.status).toBe(201)
+    const { rows } = await query<{ source_script: string; kind: string }>('SELECT source_script, kind FROM downloads WHERE id = $1', [res.body.data.id])
+    expect(rows[0]).toEqual({ source_script: 'scanmanga', kind: 'manga' })
+    const call = await waitFor(async () => fs.readFileSync(ARGS_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as string[])
+      .find((c) => c[0] === 'scanmanga' && c.includes('--download')) ?? null, 10000)
+    expect(call.slice(0, 4)).toEqual(['scanmanga', '--json', '--download', id])
+    expect(call[call.indexOf('--chapters') + 1]).toBe('1-2,2.5')
+    for (const bad of ['scanmanga:manga:12', 'scanmanga:manga:12~../x', 'scanmanga:manga:12~a b', 'scanmanga:anime:12~a']) {
+      expect((await request(app).post('/api/downloads').set(admin).send({ id: bad, title: 'x', lang: 'VF', chapters: [1] })).status).toBe(422)
+    }
+    expect((await request(app).put('/api/downloads/follows').set(admin).send({ id, title: 'x', lang: 'VF', enabled: true })).status).toBe(422)
+  })
 
   it('torrent911: downloaded whole by torrent911.py; the same film on OxTorrent is another version of it', async () => {
     fs.writeFileSync(ARGS_LOG, '')

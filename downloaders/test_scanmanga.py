@@ -141,7 +141,7 @@ class ScanManga(unittest.TestCase):
     # ── what the site says ──
 
     def test_chapter_numbers(self):
-        for label, n in (("Ch. 41", 41), ("T.10 Ch. 6.5", 6.5), ("Ch. 4-2", 4.2), ("One Shot", 1), ("Ch. Extra 36", None), ("", None)):
+        for label, n in (("Ch. 41", 41), ("T.10 Ch. 6.5", 6.5), ("Ch. 4-2", 4.2), ("Ch. 4-12", None), ("One Shot", 1), ("Ch. Extra 36", None), ("", None)):
             self.assertEqual(sm.chapter_number(label), n, label)
 
     def test_search(self):
@@ -199,10 +199,27 @@ class ScanManga(unittest.TestCase):
                 sm.get("/")
         self.assertLessEqual(len(self.opened), sm.MAX_RENEWALS + 1)
 
-    def test_without_a_screen_it_says_how(self):
+    def test_without_a_screen(self):
+        """As Nexus starts it: a screen in memory for Chrome only, gone with it; without Xvfb it says what to install."""
         os.environ.pop("DISPLAY")
-        with self.assertRaisesRegex(sm.SiteError, "xvfb-run"):
+        path = os.environ["PATH"]
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
+        os.environ["PATH"] = ""
+        with self.assertRaisesRegex(sm.SiteError, "xvfb"):
             sm.get("/")
+        os.environ["PATH"] = path
+        if not sm.shutil.which("Xvfb"):
+            self.skipTest("Xvfb missing")
+        fake, seen = sm._browse, []
+
+        async def browse(url, read=None):
+            seen.append(os.environ.get("DISPLAY"))
+            return await fake(url, read)
+        sm._browse = browse
+        sm.get("/")
+        self.assertRegex(seen[0], r"^:\d+$")
+        self.assertNotIn("DISPLAY", os.environ)
+        self.assertFalse(os.path.exists(f"/tmp/.X11-unix/X{seen[0][1:]}"))
 
     # ── pages ──
 

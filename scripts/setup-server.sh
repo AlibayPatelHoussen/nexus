@@ -59,6 +59,9 @@ fi
 # ── guessit (OxTorrent / Torrent911 release names) ──
 python3 -c "import guessit" &> /dev/null || sudo apt-get install -y python3-guessit || true
 
+# ── Xvfb (the screen in memory of scanmanga.py's Chrome; its Python packages: deploy.sh) ──
+command -v Xvfb &> /dev/null || sudo apt-get install -y xvfb || true
+
 # ── Setup PostgreSQL DB ──────────────────────────────
 echo "🗄️  Setting up database..."
 DB_NAME="nexus"

@@ -27,7 +27,7 @@ case "$1" in
 esac`,
   curl: `case "$*" in *api/health*) [ -e "$FAKE/running" ] && tr -d ' \\n' < "$FAKE/running" ;; *) exit 22 ;; esac`,
   sudo: 'exit 1',
-  ...Object.fromEntries(['getent', 'fuser', 'python3', 'sleep', 'ffmpeg', 'ffprobe', 'pdftoppm', 'aria2c', 'logger', 'ss'].map((c) => [c, 'exit 0'])),
+  ...Object.fromEntries(['getent', 'fuser', 'python3', 'sleep', 'ffmpeg', 'ffprobe', 'pdftoppm', 'aria2c', 'Xvfb', 'logger', 'ss'].map((c) => [c, 'exit 0'])),
 }
 
 const git = (cwd: string, ...args: string[]) =>

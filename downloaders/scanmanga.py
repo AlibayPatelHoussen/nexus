@@ -2,7 +2,8 @@
 """
 scanmanga.py — mangas, manhwas and webtoons in French from m.scan-manga.com, into the Scans library.
 
-    X='xvfb-run -a --server-args="-screen 0 1920x1080x24"'      (a server without a screen)
+    X='xvfb-run -a --server-args="-screen 0 1920x1080x24"'      (a server without a screen; without it, as Nexus
+                                                                 does, the script starts Xvfb itself: `screen`)
     $X python3 scanmanga.py                        menu (search, choose, download)
     $X python3 scanmanga.py --json --search Q      JSON Lines for Nexus
     $X python3 scanmanga.py --json --details scanmanga:manga:11446~Warning-Beware-of-the-Dog
@@ -42,11 +43,13 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -123,6 +126,36 @@ PAGE_STATE = """(() => {
 })()"""
 
 
+@contextmanager
+def screen():
+    """The screen Chrome needs: this session's (a desktop, xvfb-run), else one in memory while it runs. Nexus starts
+    the script without any; most runs only need the session kept, so it is started with Chrome, not with the script."""
+    if os.environ.get("DISPLAY"):
+        yield
+        return
+    if not shutil.which("Xvfb"):
+        raise SiteError("Aucun écran pour Chrome : installe Xvfb (sudo apt-get install -y xvfb)")
+    out, into = os.pipe()
+    xvfb = subprocess.Popen(["Xvfb", "-displayfd", str(into), "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
+                            pass_fds=(into,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    os.close(into)
+    try:
+        with os.fdopen(out) as f:
+            number = f.readline().strip()       # the first free one, told once ready; nothing when it could not start
+        if not number:
+            raise SiteError("Xvfb ne démarre pas")
+        os.environ["DISPLAY"] = f":{number}"
+        yield
+    finally:
+        os.environ.pop("DISPLAY", None)
+        xvfb.terminate()
+        try:
+            xvfb.wait(5)
+        except subprocess.TimeoutExpired:
+            xvfb.kill()
+            xvfb.wait()
+
+
 def wait_seconds():
     try:
         return max(10, int(os.environ.get("SCANMANGA_WAIT") or (45 if JSON_MODE else 300)))
@@ -164,11 +197,11 @@ async def _browse(url, read=None):
             if time.monotonic() > end:
                 break
         if state == "blocked":
-            raise SiteError(f"{SITE_NAME} : Cloudflare refuse l'adresse de ce serveur")
+            raise SiteError(f"Cloudflare refuse l'adresse de ce serveur")
         if state == "error":
             raise SiteError(f"{SITE_NAME} injoignable (Chrome n'ouvre pas la page)")
         if state != "ok":
-            raise SiteError(f"{SITE_NAME} : Cloudflare demande une vérification humaine — coche la case une fois dans la fenêtre "
+            raise SiteError("Cloudflare demande une vérification humaine — coche la case une fois dans la fenêtre "
                             "de Chrome (« ssh -X », voir downloaders/README.md), la session est gardée ensuite")
         host = urlparse(SITE).hostname
         for _ in range(8):          # the cookie comes just after the page
@@ -234,8 +267,6 @@ class Session:
     def browse(self, url, read=None, since=0):
         """Chrome on `url` (one at a time: they share the profile); its session is kept → what `read` gives.
         Without `read`, a session another run got after `since` does as well, and Chrome stays closed."""
-        if not os.environ.get("DISPLAY"):
-            raise SiteError('Aucun écran pour Chrome : lance le script avec xvfb-run -a --server-args="-screen 0 1920x1080x24"')
         with self.lock:
             if self.renewals >= MAX_RENEWALS and not read:
                 raise SiteError(f"{SITE_NAME} refuse les sessions l'une après l'autre : réessaie plus tard")
@@ -249,7 +280,8 @@ class Session:
                         return None
                     self.renewals += 1
                 try:
-                    self.data, extra = asyncio.run(_browse(url, read))
+                    with screen():
+                        self.data, extra = asyncio.run(_browse(url, read))
                 except SiteError:
                     raise
                 except ImportError:
@@ -323,10 +355,13 @@ def parse_id(id_):
 
 
 def chapter_number(label):
-    """« Ch. 41 » → 41, « T.10 Ch. 6.5 » → 6.5, « Ch. 4-2 » → 4.2; None for « Ch. Extra 36 »."""
+    """« Ch. 41 » → 41, « T.10 Ch. 6.5 » → 6.5, « Ch. 4-2 » → 4.2; None for « Ch. Extra 36 »,
+    and for « Ch. 4-12 »: Nexus' chapters have one decimal (4.12 is not one, and 4.10 would be 4.1)."""
     m = re.search(r"\bCh\.?\s*(\d+)(?:[.,-](\d+))?\b", label or "", re.I)
     if not m:
         return 1 if re.search(r"one[\s-]?shot", label or "", re.I) else None
+    if m.group(2) and len(m.group(2)) > 1:
+        return None
     return float(f"{m.group(1)}.{m.group(2)}") if m.group(2) else int(m.group(1))
 
 
@@ -385,7 +420,7 @@ def search_results(query, limit=0):
     try:
         titles = (r.json() if r is not None else {}).get("title") or []
     except (ValueError, AttributeError):
-        raise SiteError(f"{SITE_NAME} : réponse de la recherche illisible (le site a changé ?)")
+        raise SiteError("Réponse de la recherche illisible (le site a changé ?)")
     out = []
     for t in titles:
         id_ = title_id(t.get("url"))

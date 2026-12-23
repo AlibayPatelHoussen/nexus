@@ -107,16 +107,18 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   found again by its `.nexus.json`. `--latest`: one card per scantrad series with an issue online (Nexus checks the followed
   ones at once, every 10 minutes). `COMICSTRACKER_URL` forces the site's address.
 - `scanmanga.py`: mangas / manhwas / webtoons from m.scan-manga.com (`pip install nodriver curl_cffi beautifulsoup4`, Google
-  Chrome or Chromium, Xvfb). Not one of Nexus' sources yet: run by hand. Chrome (nodriver, never headless, one at a time: `data/scanmanga.lock`)
+  Chrome or Chromium — else Playwright's —, Xvfb; `deploy.sh` installs the packages and Xvfb). Without a screen (Nexus) it starts Xvfb
+  itself, only while Chrome runs (`screen`). Chrome (nodriver, never headless, one at a time: `data/scanmanga.lock`)
   opens the site as a phone — computers are sent to www, other pages —, its cookies and User-Agent are kept in
   `data/scanmanga_session.json` (0600) and used by curl_cffi for pages and pictures, with the same client hints (without them: a 500)
   and `Referer: https://m.scan-manga.com/`. A 403 / 503 opens Chrome again on the refused page, 3 times a run at most.
   Search: `bqj.scan-manga.com/search/quick.json` (the site's own box); chapters: the title's page (`div.chapt_m`), without novels,
-  « Extra » ones, nor those with a padlock (links to the publisher). A chapter's pages: lazy addresses in the page
+  « Extra » ones, those of two decimals (« 4-12 »), nor those with a padlock (links to the publisher). A chapter's pages: lazy addresses in the page
   (`data-src`, `data-original`…), else its reader scrolled in Chrome (`_read_pages`: the pictures of the biggest folder); fewer
   than the reader's page list says = a failure, never a short chapter. Saved as `<Titre>/VF/Chapitre N.cbz`.
   Chapters are behind a check that wants a person (December 2026): the script does not tick it. Once, from a computer with a
-  screen: `ssh -X <server>`, `python3 downloaders/scanmanga.py`, a chapter, tick the box (5 minutes, `SCANMANGA_WAIT`); the
+  screen: `ssh -X <server>`, `python3 downloaders/scanmanga.py`, a chapter, tick the box (5 minutes, `SCANMANGA_WAIT`), as the account
+  that runs Nexus (its profile and session are in `data/`); the
   session is then used by the other runs until Cloudflare ends it. `SCANMANGA_CHROME` names another browser.
 - `films.py`: the site moves from one domain to another. The address that works is kept in
   `data/films_site.json` (not versioned; Réglages › Bibliothèque › Site de films writes it too, tried first);
