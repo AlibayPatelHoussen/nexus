@@ -2420,6 +2420,7 @@ test('downloads: scan-manga — found by the search, one chapter queued, no auto
 })
 
 test('downloads: scan-manga — Cloudflare’s check: the chapter waits, the box is ticked on the phone, it goes on', async () => {
+  admin = await login('admin', 'Admin1234')       // access tokens only live 40 s in this environment
   // What the server's Chrome shows
   const shown = await newPage(admin, { width: 500, height: 533 })
   await shown.setContent('<body style="margin:0;background:#fff;font:20px sans-serif;height:100vh;display:grid;place-content:center"><div style="border:1px solid #aaa;padding:20px 60px">☐ Je suis une personne</div></body>')
