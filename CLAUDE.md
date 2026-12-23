@@ -26,7 +26,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `E2E_CHROMIUM=/opt/pw-browsers/chromium` when Playwright's browser build for its version is not installed.
 - CI (`.github/workflows/ci.yml`): lint + typecheck, backend tests with PostgreSQL + Python tests, frontend
   tests, E2E (`npm run e2e`, `E2E_VERBOSE=1`), build. A green `main` triggers the deploy webhook (below).
-- Dependencies: Dependabot every Monday (`.github/dependabot.yml`); the patch / minor group merges itself
+- Dependencies: Dependabot every Monday (`.github/dependabot.yml`, versions a week old: `cooldown`, not for security fixes); the patch / minor group merges itself
   once the CI is green (job `automerge`, which then starts the CI of `main` by `workflow_dispatch`, since a
   merge by `GITHUB_TOKEN` starts no workflow); a major version waits in its own PR — update the code it
   needs on that PR. `npm audit` stays at 0 (`overrides` in the root `package.json` for fixes a dependency
@@ -49,6 +49,11 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   from Cloudflare headers via `utils/device.ts`) and is journaled (`login_events`). Tokens carry the session
   (`sid`) and the account's `session_version` (`sv`); `services/sessions.ts` checks them on every request, stream
   and socket (5 s cache, `forgetSessions()` after a change): a new password bumps the version (other devices out).
+  Double authentication, opt-in per account (`services/twoFactor.ts`, `utils/totp.ts`; Réglages `TwoFactorGroup.tsx`): `login` answers
+  `{ codeRequired: true }` (200, no tokens) when the password is right without a code, the page then sends the three together; the
+  app's key sealed (`utils/seal.ts`, from `JWT_SECRET`, also the IPTV relay's addresses), a code taken once (`totp_last_step`), 5 wrong ones
+  per account in 15 min, recovery codes hashed and never limited; switched on = other devices out; `WRONG_CODE` / `CODE_USED` are 401s that say
+  nothing of the session (`TYPED_WRONG` in `services/api.ts`); off without a code: an admin for « user » accounts, `scripts/two-factor-off.sh` for any.
   Each `user` account's access (`users.can_media`, `can_iptv`: « Médias + IPTV », « Médias », « IPTV seulement »)
   is enforced by `requireMedia` / `requireIptv` (routes, streams, socket `guard('media')`) and followed by the
   frontend (`components/shell/access.ts`: `useAccess`, `canSee`, `need` in `nav.ts`, `Need` routes). Nexus opened at
@@ -233,6 +238,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
 - **Deploy**: GitHub webhook `routes/deploy.ts` only writes a request file; `scripts/auto-deploy.sh`
   (systemd path unit) runs `scripts/deploy.sh` outside the app (build, `scripts/migrate-db.sh`, restart; it also keeps
   `/etc/logrotate.d/nexus` from `scripts/logrotate.conf`: pm2's logs in `logs/` daily, 7 kept, compressed, copytruncate).
+  The version in place (packages, builds) is kept in `.previous/` meanwhile: any failure, or a new version whose `/api/health` does
+  not answer, puts it and its commit back (`go_back`; exit 3 = did not answer, not tried again by auto-deploy.sh). The database is not
+  taken back: a migration must keep the previous version working. Tested on a made-up server by `tests/unit/deployScript.test.ts`.
   Node.js: 26 LTS on the server and in the CI (`scripts/node-upgrade.sh [major]`: runs as its own systemd unit `nexus-node-upgrade` —
   Nexus, hence its Terminal, restarts during it —, NodeSource, `pm2 update`, deploy.sh under the auto-deploy lock);
   @types/node follows the server's major (Dependabot ignores ≥ 27); undici ≥ 7 needs `proxyTunnel: true` for the IPTV VPN.

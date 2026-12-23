@@ -13,6 +13,10 @@ updates:
       day: monday
       time: "05:00"
       timezone: Europe/Paris
+    # A version must be a week old: a bad or hijacked release is usually noticed and withdrawn
+    # by then. Security fixes are proposed at once (the cooldown does not apply to them)
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     commit-message:
       prefix: "Mises à jour"
@@ -48,6 +52,8 @@ updates:
       day: monday
       time: "05:00"
       timezone: Europe/Paris
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "Mises à jour (CI)"
     groups:

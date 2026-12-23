@@ -1,33 +1,6 @@
-# Nexus — GitHub Actions Secrets Setup
+# Nexus — Deployment
 
-## Required Secrets
-
-Go to **Settings → Secrets and variables → Actions** in your GitHub repo and add:
-
-| Secret | Value | How to get |
-|--------|-------|-----------|
-| `SERVER_HOST` | Your server IP or `houssen-serveur.com` | Your server |
-| `SERVER_USER` | `houssen` | Your Linux username |
-| `SERVER_SSH_KEY` | Private SSH key content | See below |
-
-## Generate SSH Key for CI/CD
-
-Run this **on your local machine**:
-
-```bash
-ssh-keygen -t ed25519 -C "nexus-deploy" -f ~/.ssh/nexus_deploy -N ""
-```
-
-Copy the **public key** to your server:
-```bash
-ssh-copy-id -i ~/.ssh/nexus_deploy.pub houssen@YOUR_SERVER_IP
-```
-
-Add the **private key** to GitHub Secrets as `SERVER_SSH_KEY`:
-```bash
-cat ~/.ssh/nexus_deploy
-# Copy the entire output including -----BEGIN and -----END lines
-```
+No secret to give to GitHub: the server fetches `main` itself (see « Production Deployment » in the README).
 
 ## First Manual Deploy
 
@@ -37,7 +10,8 @@ cd ~ && git clone https://github.com/AlibayPatelHoussen/nexus.git /opt/nexus
 cd /opt/nexus && bash scripts/setup-server.sh
 ```
 
-After that, every push to `main` will auto-deploy via GitHub Actions.
+Then, once, `sudo bash scripts/auto-deploy.sh install`: every change of `main` is deployed as soon as its CI is
+green. A version that does not start is replaced by the one before it.
 
 ## Cloudflare Tunnel
 

@@ -1615,6 +1615,83 @@ test('accounts: an admin creates an account for 1 year, sees its device and plac
   await page.context().close()
 })
 
+test('accounts: double authentication — switched on from the iPhone, the code after the password, a recovery code, switched off by an admin', async () => {
+  const { totpCode, totpStep } = require('../backend/dist/utils/totp.js')
+  const twoFactor = () => sql(`SELECT totp_enabled_at IS NOT NULL FROM users WHERE username = 'double'`)
+  sql(`DELETE FROM users WHERE username = 'double'`)
+  admin = await login('admin', 'Admin1234')
+  const made = await api('/api/auth/register', { method: 'POST', token: admin.accessToken, body: { username: 'double', email: 'double@example.com', password: 'Double123' } })
+  eq(made.status, 201, 'account created')
+
+  // Réglages: the password, the key for the app (scanned, opened or copied), a first code, the recovery codes
+  const phone = await newPage(await login('double', 'Double123'))
+  await phone.goto(`${B}/settings`, { waitUntil: 'networkidle' })
+  await phone.click('section[aria-labelledby="double-authentification-h"] button:has-text("Activer…")')
+  const sheet = phone.locator('[role="dialog"]')
+  await sheet.getByLabel('Ton mot de passe').fill('Double123')
+  await phone.keyboard.press('Enter')
+  const key = (await sheet.locator('p.font-mono').textContent()).replace(/ /g, '')
+  assert(/^[A-Z2-7]{32}$/.test(key), `the key: ${key}`)
+  eq(twoFactor(), 'f', 'nothing asked before a first code')
+  const used = totpStep()
+  await sheet.getByLabel('Code affiché par l’app').fill(totpCode(key, used))
+  await phone.keyboard.press('Enter')
+  await sheet.locator('ul[aria-label="Codes de secours"]').waitFor()
+  const codes = await sheet.locator('ul[aria-label="Codes de secours"] li').allTextContents()
+  eq(codes.length, 8, 'recovery codes')
+  await sheet.getByRole('button', { name: 'Terminé' }).click()
+  await phone.waitForSelector('text=8 restants')
+
+  // A computer: the password, then the code (sent by itself at the sixth digit); a wrong one is said
+  const pc = await newPage(null, { width: 1280, height: 800 })
+  const password = async () => {
+    await pc.goto(`${B}/login`, { waitUntil: 'networkidle' })
+    await pc.fill('#login-username', 'double'); await pc.fill('#login-password', 'Double123')
+    await pc.click('button[type="submit"]')
+    await pc.waitForSelector('#login-code')
+  }
+  await password()
+  await pc.locator('#login-code').pressSequentially(totpCode(key, used + 50))
+  await pc.waitForSelector('text=Code incorrect.')
+  await pc.locator('#login-code').pressSequentially(totpCode(key, used + 1))
+  await pc.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15000 })
+
+  // The phone lost: a recovery code, once
+  await pc.context().clearCookies(); await pc.evaluate(() => localStorage.clear())
+  await password()
+  await pc.click('button:has-text("Utiliser un code de secours")')
+  await pc.fill('#login-code', codes[3])
+  await pc.keyboard.press('Enter')
+  await pc.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15000 })
+  const again = await api('/api/auth/login', { method: 'POST', body: { username: 'double', password: 'Double123', code: codes[3] } })
+  eq([again.status, again.json.code], [401, 'WRONG_CODE'], 'a recovery code serves once')
+  await phone.reload({ waitUntil: 'networkidle' })
+  await phone.waitForSelector('text=7 restants')
+  await phone.context().close(); await pc.context().close()
+
+  // An admin switches it off (Réglages › Utilisateurs), and sees the wrong code in the journal
+  const page = await newPage(admin, { width: 1280, height: 860 })
+  await page.goto(`${B}/settings`, { waitUntil: 'networkidle' })
+  await page.click('section[aria-labelledby="utilisateurs-h"] button:has-text("double")')
+  await page.waitForSelector('[role="dialog"] >> text=Bon mot de passe, code incorrect')
+  await page.click('text=Désactiver sa double authentification…')
+  await page.click('[role="alertdialog"] button:has-text("Désactiver")')
+  await page.waitForSelector('text=Double authentification désactivée')
+  eq(twoFactor(), 'f', 'off')
+  assert((await login('double', 'Double123')).accessToken, 'the password alone opens the account again')
+  await page.context().close()
+
+  // Any account, from the server's terminal
+  sql(`UPDATE users SET totp_enabled_at = NOW(), totp_secret = 'x' WHERE username = 'double'`)
+  const off = (name) => execFileSync('bash', [new URL('../scripts/two-factor-off.sh', import.meta.url).pathname, name], { env: { ...process.env, PATH: `${E2E}/bin:${process.env.PATH}` }, stdio: 'pipe' }).toString()
+  assert(off('double@example.com').includes('désactivée pour « double »'), 'said by the script')
+  eq(twoFactor(), 'f', 'off from the terminal')
+  let unknown = ''
+  try { off(`x' OR '1'='1`) } catch (e) { unknown = e.stdout.toString() }
+  assert(unknown.includes('Aucun compte'), `an unknown name: ${unknown}`)
+  sql(`DELETE FROM users WHERE username = 'double'`)
+})
+
 test('accounts: what each opens — « IPTV seulement » at the IPTV address, « Médias » without the IPTV', async () => {
   sql(`DELETE FROM users WHERE username = 'tele'`)
   // The IPTV's own address (a Cloudflare subdomain to the same Nexus); *.localhost is this machine

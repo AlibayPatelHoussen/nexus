@@ -16,4 +16,11 @@ router.patch('/password', authenticate, passwordLimiter, controller.changePasswo
 router.patch('/username', authenticate, passwordLimiter, controller.changeUsernameValidators, asyncHandler(controller.changeUsername))
 router.patch('/theme',    authenticate, asyncHandler(controller.updateTheme))
 
+// Double authentication of the account signed in (a wrong password or code counts like a wrong password)
+router.get('/two-factor',                 authenticate, asyncHandler(controller.twoFactorState))
+router.post('/two-factor/setup',          authenticate, passwordLimiter, controller.setUpTwoFactorValidators, asyncHandler(controller.setUpTwoFactor))
+router.post('/two-factor/enable',         authenticate, passwordLimiter, controller.enableTwoFactorValidators, asyncHandler(controller.enableTwoFactor))
+router.post('/two-factor/disable',        authenticate, passwordLimiter, controller.confirmTwoFactorValidators, asyncHandler(controller.disableTwoFactor))
+router.post('/two-factor/recovery-codes', authenticate, passwordLimiter, controller.confirmTwoFactorValidators, asyncHandler(controller.renewRecoveryCodes))
+
 export default router

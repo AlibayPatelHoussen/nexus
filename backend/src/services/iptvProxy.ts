@@ -4,6 +4,7 @@ import net from 'net'
 import { Readable } from 'stream'
 import type { Request, Response } from 'express'
 import { logger } from '../utils/logger'
+import { keyFor, seal, unseal } from '../utils/seal'
 import type { IptvStream } from './iptv'
 import { iptvFetch } from './iptvVpn'
 
@@ -29,37 +30,19 @@ const HEADER_TIMEOUT = 20_000
 const MAX_PLAYLIST = 2 * 1024 * 1024
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
-// ─── Addresses given to the player (AES-256-GCM: unreadable and unforgeable) ──────────────
-const IV = 12
-const TAG = 16
-let keys: { secret: string; address: Buffer; nonce: Buffer } | null = null
-function sealKeys() {
-  const secret = process.env.JWT_SECRET ?? ''
-  if (keys?.secret !== secret) {
-    const derive = (use: string) => Buffer.from(crypto.hkdfSync('sha256', secret, '', `nexus iptv ${use}`, 32))
-    keys = { secret, address: derive('address'), nonce: derive('nonce') }
-  }
-  return keys
-}
+// ─── Addresses given to the player ─────────────────────────────────────────
+const bound = (id: string, s: number) => `${id}|${s}`
 
 /** The address as the player gets it. The nonce is drawn from the address: the same segment keeps
  *  the same one each time a live playlist is read again. */
 export function sealUrl(id: string, s: number, url: string): string {
-  const { address, nonce } = sealKeys()
-  const iv = crypto.createHmac('sha256', nonce).update(`${id}|${s}|${url}`).digest().subarray(0, IV)
-  const c = crypto.createCipheriv('aes-256-gcm', address, iv, { authTagLength: TAG }).setAAD(Buffer.from(`${id}|${s}`))
-  return Buffer.concat([iv, c.update(url, 'utf8'), c.final(), c.getAuthTag()]).toString('base64url')
+  const nonce = crypto.createHmac('sha256', keyFor('iptv nonce')).update(`${bound(id, s)}|${url}`).digest()
+  return seal('iptv address', url, { bound: bound(id, s), nonce })
 }
 
 /** The address back; null when it was not given by Nexus for this very stream. */
 export function openUrl(id: string, s: number, sealed: unknown): string | null {
-  if (typeof sealed !== 'string' || !/^[\w-]{40,6000}$/.test(sealed)) return null
-  const data = Buffer.from(sealed, 'base64url')
-  try {
-    const d = crypto.createDecipheriv('aes-256-gcm', sealKeys().address, data.subarray(0, IV), { authTagLength: TAG })
-      .setAAD(Buffer.from(`${id}|${s}`)).setAuthTag(data.subarray(-TAG))
-    return Buffer.concat([d.update(data.subarray(IV, -TAG)), d.final()]).toString('utf8')
-  } catch { return null }
+  return typeof sealed === 'string' && /^[\w-]{40,6000}$/.test(sealed) ? unseal('iptv address', sealed, bound(id, s)) : null
 }
 
 function privateIp(ip: string): boolean {

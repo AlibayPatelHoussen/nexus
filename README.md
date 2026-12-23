@@ -3,8 +3,8 @@
 > Self-hosted server control panel & media center — control everything from one place.
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Node](https://img.shields.io/badge/node-%3E%3D20.0.0-green)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.5-blue)
+![Node](https://img.shields.io/badge/node-%3E%3D22.19-green)
+![TypeScript](https://img.shields.io/badge/TypeScript-6.0-blue)
 ![CI](https://github.com/AlibayPatelHoussen/nexus/actions/workflows/ci.yml/badge.svg)
 
 ## Features
@@ -22,6 +22,7 @@
 - **JWT authentication** with bcrypt hashing
 - **Accounts** — admins have everything; « user » accounts get the media, manga, their own downloads (automatic ones too), their settings and the storage (no Jarvis, services, files, terminal). Admins create user accounts in *Réglages › Utilisateurs*, optionally for a limited time (1 month, 6 months, 1 year or any date); admin accounts are only made and deleted in the terminal (`bash scripts/create-admin.sh`, `bash scripts/delete-account.sh`)
 - **Connected devices** — every sign-in is recorded (device, IP, approximate place from Cloudflare), refused ones too; *Réglages › Appareils connectés* signs a device out at once; a new device notifies the admins. A new password signs the account's other devices out (session version)
+- **Double authentication** — for the accounts that switch it on (*Réglages › Double authentification*): after the password, a code from an authenticator app (the iPhone's Passwords, Google Authenticator, 1Password…), and eight recovery codes for the day the phone is lost
 - **Rate limiting** on login and API
 
 ## Stack
@@ -33,14 +34,14 @@
 | Database  | PostgreSQL 16 |
 | Auth      | JWT + bcrypt |
 | Icons     | Lucide React |
-| Player    | Plyr (custom skin) |
+| Player    | Own player (HTML5 video, hls.js, ffmpeg on the server) |
 | CI/CD     | GitHub Actions |
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js >= 20
+- Node.js >= 22.19 (26 LTS on the server and in the CI)
 - PostgreSQL >= 16
 - npm >= 10
 
@@ -120,7 +121,7 @@ No deploy job: the server deploys itself once the CI of `main` is green (`script
 ### Automatic updates
 
 Every Monday Dependabot (`.github/dependabot.yml`) proposes the new versions of the npm packages and of
-the GitHub Actions. Patches and minor versions come in one pull request that **merges itself** once the
+the GitHub Actions, once they are a week old (security fixes at once). Patches and minor versions come in one pull request that **merges itself** once the
 whole CI (E2E included) is green, then deploys like any change. A new major version (React, Tailwind,
 Express…, which may need code changes) gets its own pull request and waits. yt-dlp updates itself on
 the server (`services/ytdlp.ts`, and at each deploy).
@@ -128,9 +129,10 @@ the server (`services/ytdlp.ts`, and at each deploy).
 ## API Endpoints
 
 ```
-POST   /api/auth/login
+POST   /api/auth/login                   ({ username, password[, code] }: { codeRequired: true } when the account has the double authentication)
 POST   /api/auth/logout
 POST   /api/auth/refresh
+GET    /api/auth/two-factor              (this account's double authentication; POST …/setup, /enable, /disable, /recovery-codes)
 
 GET    /api/system/stats
 GET    /api/system/info
@@ -217,6 +219,11 @@ answering on the port is the new build**. It must end with
 `✅ Deployment complete! Backend <commit> is running…`; otherwise it prints why
 (old process still holding the port, migration error…) and what to run.
 
+**Whatever fails, the server goes back to the version in place**, kept aside during the update: packages, build
+or migration → Nexus is not even restarted; a new version that does not answer → the previous one is started
+again. The database is not taken back (a migration never breaks the version before it; a backup is made before it
+when the backups are installed).
+
 ### Automatic deployment (recommended)
 
 ```bash
@@ -229,8 +236,8 @@ deploys right away (systemd unit `nexus-auto-deploy.path`, outside Nexus since
 deploying restarts it). `install` creates the secret and prints the webhook to
 add once on GitHub (*Settings → Webhooks*, event **Workflow runs**). A check every
 10 minutes is the safety net (missed webhook, Wi-Fi down). Red CI → not deployed;
-a failing deployment is retried 3 times then left alone (the running version
-keeps working); commits merged during a deployment are deployed right after.
+a step that fails is retried 3 times then left alone (the running version
+keeps working), a version that does not start is not tried again: the next commit is deployed; commits merged during a deployment are deployed right after.
 `bash scripts/auto-deploy.sh status` shows the running version, GitHub's, the
 last webhook and the last deployments (log: `logs/auto-deploy.log`).
 
@@ -391,6 +398,11 @@ again, the server's name; what could not be done is listed. Then `sudo reboot`.
   an unknown name and a wrong password get the same answer, in the same time.
 - Sessions: access tokens of 15 minutes (an hour at most, whatever `JWT_EXPIRES_IN` says), device
   sessions of 30 days at most, revocable (*Réglages › Appareils connectés*), all signed out by a new password.
+- Double authentication, optional, per account (TOTP, RFC 6238): each code serves once, 5 wrong ones stop
+  the codes for 15 minutes, the app's key is encrypted in the database (with `JWT_SECRET`), the recovery codes hashed.
+  Switching it on signs the account's other devices out; a right password without the code is in the sign-in journal.
+  Phone and recovery codes lost: an admin switches it off in *Réglages › Utilisateurs* (« user » accounts), or
+  `bash scripts/two-factor-off.sh <name>` on the server (any account).
 - Every right is checked by the server (admin, media, IPTV); errors never show internal details
   in production; request bodies are limited (1 MB, 10 MB for the file editor, 5 GB per uploaded
   file, 20 GB per transfer); the deploy webhook is signed (HMAC SHA-256), Jarvis uses a shared secret.
@@ -418,4 +430,4 @@ npm run e2e       # end-to-end tests on the production build (see e2e/README.md)
 
 ## License
 
-MIT
+[MIT](LICENSE)

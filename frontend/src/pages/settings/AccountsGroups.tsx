@@ -268,6 +268,15 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
     if (ok) await run(() => usersService.signOutEverywhere(a!.id), 'Tous les appareils ont été déconnectés')
   }
 
+  async function resetTwoFactor() {
+    const ok = await confirm({
+      title: `Désactiver la double authentification de ${a!.username} ?`,
+      message: 'À faire si son téléphone est perdu : son mot de passe suffira pour se connecter, jusqu’à ce que la double authentification soit réactivée dans ses réglages.',
+      confirmLabel: 'Désactiver', danger: true,
+    })
+    if (ok) await run(() => usersService.resetTwoFactor(a!.id), 'Double authentification désactivée')
+  }
+
   async function remove() {
     const ok = await confirm({
       title: `Supprimer le compte « ${a!.username} » ?`,
@@ -296,6 +305,7 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
           {!isUser && <ListRow title="Accès" detail="Tout" />}
           <ListRow title="Créé le" detail={formatDay(a.createdAt)} />
           <ListRow title="Dernière connexion" detail={a.lastLogin ? formatWhen(a.lastLogin) : 'Jamais'} />
+          <ListRow title="Double authentification" detail={a.twoFactor ? 'Activée' : 'Désactivée'} />
           {isUser && <ListRow title={a.expired ? 'Expiré le' : 'Fin du compte'} detail={a.expiresAt ? formatDay(a.expiresAt) : 'Sans limite'} status={a.expired ? 'error' : undefined} />}
         </Group>
 
@@ -361,6 +371,7 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
         <Group>
           {devices.length > 0 && a.id !== me && <ListRow title="Déconnecter tous les appareils" destructive onClick={() => void signOutEverywhere()} disabled={busy} />}
           {(journal?.length ?? 0) > 0 && <ListRow title="Effacer ses connexions du journal…" destructive onClick={() => void clearJournal()} disabled={busy} />}
+          {isUser && a.twoFactor && <ListRow title="Désactiver sa double authentification…" destructive onClick={() => void resetTwoFactor()} disabled={busy} />}
           {isUser && <ListRow title="Supprimer le compte…" destructive onClick={() => void remove()} disabled={busy} />}
           {!isUser && <ListRow wrap title={<span className="text-label2">Un compte administrateur se supprime dans le terminal : <code className="font-mono">bash scripts/delete-account.sh {a.username}</code></span>} />}
         </Group>

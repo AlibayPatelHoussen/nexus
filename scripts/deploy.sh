@@ -2,14 +2,99 @@
 # ═══════════════════════════════════════════════════════
 # Nexus — Deployment Script
 # Usage: bash scripts/deploy.sh
+#
+# The version in place is kept aside during the update: whatever fails (packages, build,
+# migration, a new version that does not answer), the server goes back to it.
+# Exit code: 0 = the new version runs, 1 = a step failed before the restart, 3 = the new
+# version did not answer (trying again would only stop Nexus again).
 # ═══════════════════════════════════════════════════════
 
 set -e
-# Make a failed step obvious: the running backend is NOT restarted in that case
-trap 'echo ""; echo "❌ Déploiement interrompu (ligne $LINENO) — le backend n'"'"'a PAS été redémarré, corrige l'"'"'erreur ci-dessus puis relance."' ERR
 
-NEXUS_DIR="/opt/nexus"
+NEXUS_DIR="${NEXUS_DIR:-/opt/nexus}"
 LOG_DIR="$NEXUS_DIR/logs"
+KEPT="$NEXUS_DIR/.previous"   # the version in place, during an update only (out of Git)
+KEEP="node_modules backend/node_modules frontend/node_modules backend/dist frontend/dist"
+STEP=start                    # start → updating (code, packages, build) → restarted → done
+
+# ── The version answering on Nexus' port ─────────────
+read_port() { PORT=$(grep -E '^PORT=' backend/.env 2>/dev/null | cut -d= -f2 | tr -d '[:space:]') || true; PORT=${PORT:-3001}; }
+running_commit() { curl -s --max-time 5 "http://localhost:$PORT/api/health" | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p' || true; }
+
+# The version $1 answers, and still does a few seconds later (not one that starts then stops)
+answers() {
+  RUNNING=""
+  for _ in $(seq 1 "${HEALTH_TRIES:-40}"); do
+    RUNNING=$(running_commit)
+    if [ "$RUNNING" = "$1" ]; then
+      sleep "${HEALTH_SETTLE:-5}"
+      RUNNING=$(running_commit)
+      [ "$RUNNING" = "$1" ] && return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+restart_nexus() {
+  # Kill any orphan process on the port before starting
+  fuser -k "$PORT/tcp" 2>/dev/null || sudo -n fuser -k "$PORT/tcp" 2>/dev/null || true
+  sleep 1
+  pm2 delete nexus-backend 2>/dev/null || true
+  pm2 start ecosystem.config.cjs --env production
+}
+
+# ── Back to the version in place ─────────────────────
+# (the database keeps its new columns: a migration never breaks the version before it, see
+#  backend/src/db/migrations/README.md)
+go_back() {
+  echo ""
+  echo "↩️  Going back to the version in place (${PREVIOUS:0:12})..."
+  local d
+  # (the new version may be starting over and over)
+  [ "$STEP" != restarted ] || pm2 delete nexus-backend >/dev/null 2>&1
+  if [ -e "$KEPT/complete" ]; then
+    rm -f "$KEPT/complete"
+    for d in $KEEP; do
+      rm -rf "${NEXUS_DIR:?}/$d"
+      [ ! -e "$KEPT/$d" ] || mv "$KEPT/$d" "$NEXUS_DIR/$d" || return 1
+    done
+  fi
+  # The code too: the automatic deployment sees that this version is still to be deployed.
+  # Never when the server has commits of its own, which GitHub does not have
+  git checkout -- package-lock.json 2>/dev/null || true
+  if git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then git reset -q --hard "$PREVIOUS" || return 1
+  else echo "⚠️  Local commits kept: the code stays on $(git rev-parse --short HEAD)"; fi
+  rm -rf "$KEPT"
+  if [ "$STEP" = restarted ]; then
+    restart_nexus && pm2 save || return 1
+    local built; built=$(sed -n 's/.*"commit": *"\([^"]*\)".*/\1/p' backend/dist/build-info.json 2>/dev/null)
+    if ! answers "$built"; then
+      echo "❌ The previous version does not answer either: pm2 logs nexus-backend --lines 50"
+      return 1
+    fi
+  fi
+}
+
+finish() {
+  local rc=$?
+  trap - EXIT INT TERM
+  [ "$STEP" != start ] && [ "$STEP" != done ] || exit "$rc"
+  # (3 is only for a version that did not answer; 130, 143: stopped from outside)
+  if [ "$rc" -lt 128 ]; then [ "$STEP" = restarted ] && rc=3 || rc=1; fi
+  set +e
+  if go_back; then
+    if [ "$STEP" = restarted ]; then echo "✅ La version précédente (${PREVIOUS:0:12}) tourne de nouveau. La nouvelle n'a pas démarré : voir ci-dessus."
+    else echo "❌ Mise à jour interrompue : Nexus n'a pas été redémarré et reste sur la version en place. Corrige l'erreur ci-dessus puis relance."; fi
+  else
+    echo "❌ Le retour à la version précédente a échoué : Nexus est peut-être arrêté. Voir ci-dessus."
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+trap 'echo "❌ Step failed (deploy.sh, line $LINENO)"' ERR
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "🚀 Nexus deployment starting..."
 
@@ -18,6 +103,19 @@ mkdir -p "$LOG_DIR"
 
 # ── Pull latest code ─────────────────────────────────
 cd "$NEXUS_DIR"
+read_port
+# The version in place: the one built here (HEAD may be ahead after a « git pull » by hand)
+PREVIOUS=${NEXUS_DEPLOY_FROM:-}
+if [ -z "$PREVIOUS" ]; then
+  # (an update cut short, by a power failure for instance, left its copy: that is the version that worked)
+  built=backend/dist/build-info.json
+  [ ! -e "$KEPT/complete" ] || built="$KEPT/$built"
+  PREVIOUS=$(sed -n 's/.*"commit": *"\([0-9a-f]*\)".*/\1/p' "$built" 2>/dev/null || true)
+  PREVIOUS=$(git rev-parse -q --verify "${PREVIOUS:-none}^{commit}" 2>/dev/null || git rev-parse HEAD)
+  git merge-base --is-ancestor "$PREVIOUS" HEAD || PREVIOUS=$(git rev-parse HEAD)
+fi
+# (this script run again by the one before the update: the code has already changed)
+[ -z "${NEXUS_DEPLOY_REEXEC:-}" ] || STEP=updating
 # npm may rewrite package-lock.json on the server (older deploys ran
 # "npm prune"): it is generated, never edited by hand → restore it first
 git checkout -- package-lock.json 2>/dev/null || true
@@ -42,13 +140,14 @@ if ! git fetch -q origin main; then
   echo "   Private repository? Save a read-only token: sudo bash scripts/auto-deploy.sh set-token"
   exit 1
 fi
+STEP=updating
 git pull --ff-only origin main
 # git replaces deploy.sh by a new file: bash would go on reading the OLD one, so the new
 # steps of this very update (e.g. installing deno) would only run at the next deploy.
 # If the script changed, run the new one (once: the pull is then a no-op).
 if [ -z "${NEXUS_DEPLOY_REEXEC:-}" ] && ! git diff --quiet "$before" HEAD -- scripts/deploy.sh; then
   echo "🔁 deploy.sh was updated: running the new version"
-  export NEXUS_DEPLOY_REEXEC=1
+  export NEXUS_DEPLOY_REEXEC=1 NEXUS_DEPLOY_FROM="$PREVIOUS"
   exec bash "$NEXUS_DIR/scripts/deploy.sh" "$@"
 fi
 
@@ -105,7 +204,7 @@ fi
 
 # ── yt-dlp: YouTube changes often, an old yt-dlp gets « HTTP Error 403 » ──
 # « [default,deno] » also installs yt-dlp-ejs and deno (the JavaScript runtime yt-dlp uses by
-# default for YouTube's checks; the server's Node 20 is too old for it)
+# default for YouTube's checks)
 echo "📦 Updating yt-dlp (YouTube downloads)..."
 if ! python3 -m pip install --user --upgrade --quiet --break-system-packages "yt-dlp[default,deno]" 2>/dev/null \
    && ! python3 -m pip install --user --upgrade --quiet "yt-dlp[default,deno]"; then
@@ -118,6 +217,22 @@ node_major=$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/')
 if [ -n "$node_major" ] && [ "$node_major" -lt 22 ]; then
   echo "⚠️  Node.js $(node -v) no longer gets security fixes. To move to Node.js 26 (LTS):"
   echo "     sudo bash scripts/node-upgrade.sh"
+fi
+
+# ── Keep the version in place aside ──────────────────
+# Packages: hard links (at once, no room taken; npm replaces files, never writes into them).
+# Builds: real copies (tsc writes into the files that are there)
+if [ ! -e "$KEPT/complete" ]; then
+  rm -rf "$KEPT"
+  for d in $KEEP; do
+    [ -e "$d" ] || continue
+    mkdir -p "$KEPT/$(dirname "$d")"
+    case $d in
+      *node_modules) cp -al "$d" "$KEPT/$d" 2>/dev/null || { rm -rf "${KEPT:?}/$d"; cp -a "$d" "$KEPT/$d"; } ;;
+      *) cp -a "$d" "$KEPT/$d" ;;
+    esac
+  done
+  touch "$KEPT/complete"
 fi
 
 # ── Install dependencies (including devDeps for build) ─
@@ -165,28 +280,19 @@ git checkout -- package-lock.json 2>/dev/null || true   # keep the tree clean fo
 
 # ── Restart PM2 ──────────────────────────────────────
 echo "♻️  Restarting services..."
-# Kill any orphan process on port 3001 before starting
-fuser -k 3001/tcp 2>/dev/null || sudo -n fuser -k 3001/tcp 2>/dev/null || true
-sleep 1
-pm2 delete nexus-backend 2>/dev/null || true
-pm2 start ecosystem.config.cjs --env production
-pm2 save
+STEP=restarted
+restart_nexus
 
 # ── Verify the new backend is the one answering ─────
 # (an old process started outside PM2 can keep port 3001: the new one then
 #  crash-loops with EADDRINUSE while the old code keeps serving requests)
 EXPECTED=$(git rev-parse --short=12 HEAD)
-PORT=$(grep -E '^PORT=' backend/.env 2>/dev/null | cut -d= -f2 | tr -d '[:space:]')
-PORT=${PORT:-3001}
 echo "🔎 Checking the running backend (expected build $EXPECTED)..."
-RUNNING=""
-for _ in $(seq 1 20); do
-  RUNNING=$(curl -s "http://localhost:$PORT/api/health" | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p')
-  [ "$RUNNING" = "$EXPECTED" ] && break
-  sleep 1
-done
-
-if [ "$RUNNING" = "$EXPECTED" ]; then
+if answers "$EXPECTED"; then
+  STEP=done
+  # (saved once it answers: a reboot starts the version that works)
+  pm2 save || echo "⚠️  pm2 save failed: Nexus may not start by itself after a reboot"
+  rm -rf "$KEPT"
   echo "✅ Deployment complete! Backend $RUNNING is running on port $PORT."
   pm2 status nexus-backend
 
@@ -227,5 +333,5 @@ else
   echo ""
   echo "   If another process holds the port (started by hand, systemd or another user):"
   echo "     sudo fuser -k $PORT/tcp && pm2 restart nexus-backend"
-  exit 1
+  exit 3
 fi

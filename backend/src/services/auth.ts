@@ -2,11 +2,12 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { randomUUID } from 'crypto'
 import { query } from '../config/database'
-import { UnauthorizedError, ConflictError, NotFoundError, WrongPasswordError } from '../utils/errors'
+import { AppError, UnauthorizedError, ConflictError, NotFoundError, WrongPasswordError } from '../utils/errors'
 import { secretFor, verifyToken } from '../middleware/auth'
 import type { JwtPayload, TokenType } from '../middleware/auth'
 import { AccountExpiredError, forgetSessions, isExpired } from './sessions'
 import { sendPush } from './push'
+import { takeCode } from './twoFactor'
 import { logger } from '../utils/logger'
 import type { ClientInfo } from '../utils/device'
 
@@ -52,6 +53,8 @@ interface User {
   expires_at: Date | null
   can_media: boolean
   can_iptv: boolean
+  /** Double authentication switched on (services/twoFactor.ts) */
+  totp_enabled_at: Date | null
 }
 
 /** What an account opens: « Médias + IPTV » (all), « Médias » (media), « IPTV seulement » (iptv). */
@@ -113,7 +116,7 @@ export class AuthService {
   }
 
   /** One line of the sign-in journal (and the old ones removed). */
-  private static async journal(entry: { userId: string | null; username: string; reason: 'ok' | 'password' | 'unknown' | 'expired'; newDevice?: boolean }, client: ClientInfo) {
+  private static async journal(entry: { userId: string | null; username: string; reason: 'ok' | 'password' | 'unknown' | 'expired' | 'code' | 'badcode'; newDevice?: boolean }, client: ClientInfo) {
     try {
       await query(
         `INSERT INTO login_events (user_id, username, success, reason, new_device, device, user_agent, ip, location)
@@ -141,7 +144,11 @@ export class AuthService {
   }
 
   // ─── Login ────────────────────────────────────────
-  static async login(username: string, password: string, client: ClientInfo = NO_CLIENT) {
+  /**
+   * With the double authentication on, a right password without a code only answers `codeRequired`:
+   * the sign-in page asks for the code and sends the three together.
+   */
+  static async login(username: string, password: string, client: ClientInfo = NO_CLIENT, code?: string) {
     const result = await query<User>(
       'SELECT * FROM users WHERE username = $1 OR email = $1',
       [username],
@@ -164,6 +171,21 @@ export class AuthService {
     if (isExpired(user.expires_at)) {
       await this.journal({ userId: user.id, username: user.username, reason: 'expired' }, client)
       throw new AccountExpiredError()
+    }
+
+    if (user.totp_enabled_at) {
+      if (!code) {
+        await this.journal({ userId: user.id, username: user.username, reason: 'code' }, client)
+        return { codeRequired: true as const }
+      }
+      try { await takeCode(user.id, code) } catch (err) {
+        if (err instanceof AppError) await this.journal({ userId: user.id, username: user.username, reason: 'badcode' }, client)
+        throw err
+      }
+      // The code came: « right password, no code » is no longer worth a line of the journal
+      await query(
+        `DELETE FROM login_events WHERE user_id = $1 AND reason = 'code' AND created_at > NOW() - INTERVAL '15 minutes'
+           AND user_agent IS NOT DISTINCT FROM $2 AND ip IS NOT DISTINCT FROM $3`, [user.id, client.userAgent, client.ip])
     }
 
     // A device this account never signed in from (same browser identity)
@@ -292,20 +314,27 @@ export class AuthService {
       'UPDATE users SET password = $1, session_version = session_version + 1 WHERE id = $2 RETURNING session_version',
       [hashed, userId],
     )
-    const sv = rows[0].session_version
+    return this.keepOnly({ ...user, session_version: rows[0].session_version }, current)
+  }
 
-    // The other devices' sessions go (their notifications with them); this one moves to the new version
+  /** Every device of the account but this one is signed out (it gets new tokens). */
+  static async signOutOthers(userId: string, current: { sid?: string; client?: ClientInfo }) {
+    const { rows } = await query<User>('UPDATE users SET session_version = session_version + 1 WHERE id = $1 RETURNING *', [userId])
+    if (!rows[0]) throw new NotFoundError('User')
+    return this.keepOnly(rows[0], current)
+  }
+
+  /** The other devices' sessions go (their notifications with them); this one moves to the account's new version. */
+  private static async keepOnly(user: User, current?: { sid?: string; client?: ClientInfo }) {
+    const { id: userId, username, role, session_version: sv } = user
     await query('DELETE FROM refresh_tokens WHERE user_id = $1 AND id IS DISTINCT FROM $2::uuid', [userId, current?.sid ?? null])
     forgetSessions(userId)
     const kept = current?.sid
       ? (await query('UPDATE refresh_tokens SET session_version = $3 WHERE id = $1 AND user_id = $2 RETURNING id', [current.sid, userId, sv])).rows[0]
       : undefined
-    const me = { ...user, session_version: sv }
-    if (kept) {
-      return { accessToken: this.generateAccessToken({ userId, username: user.username, role: user.role, sid: current!.sid, sv }) }
-    }
+    if (kept) return { accessToken: this.generateAccessToken({ userId, username, role, sid: current!.sid, sv }) }
     // A token from before device sessions: a new session for this device
-    const session = await this.openSession(me, current?.client ?? NO_CLIENT)
+    const session = await this.openSession(user, current?.client ?? NO_CLIENT)
     return { accessToken: session.accessToken, refreshToken: session.refreshToken }
   }
 
