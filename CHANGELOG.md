@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — scan-manga.com script
+- `downloaders/scanmanga.py`: search, chapters and latest additions of m.scan-manga.com, chapters saved as .cbz in the manga's folder; Chrome (nodriver) opens the session, curl_cffi reads with it. Run by hand for now: not in Nexus' search yet
+
 ### Added — An update that fails goes back to the version in place
 - `deploy.sh` keeps the version in place aside: packages, build or migration that fail leave Nexus as it was, not even restarted; a new version that does not answer is replaced by the previous one, started again
 - The automatic deployment really tries again after a failure (the code had already changed: it believed there was nothing to do), three times; a version that does not start is not tried again, the next one is deployed

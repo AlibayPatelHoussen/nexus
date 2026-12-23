@@ -14,6 +14,8 @@ python3 comicstracker.py --json --search "absolute batman"
 python3 comicstracker.py --json --details comics:manga:bone_1995~t
 python3 comicstracker.py --json --latest      # the scantrad series' last issue online
 python3 comicstracker.py --json --download comics:manga:absolute_batman_2026~s --lang VF --chapters 7-25 --dest /media/scans
+xvfb-run -a --server-args="-screen 0 1920x1080x24" python3 scanmanga.py --json --search "beware"
+xvfb-run -a --server-args="-screen 0 1920x1080x24" python3 scanmanga.py --json --download 'scanmanga:manga:11446~Warning-Beware-of-the-Dog' --chapters 1-3 --dest /media/scans
 python3 movix.py   --json --download movix:tv:37854 --lang VF --season 1 --episodes 1-12 --dest /media/series
 python3 movix.py   --json --download movix:movie:603 --lang VF --dest /media/films
 python3 films.py   --json --download films:<id> --dest /media/films --title "Avatar"
@@ -104,6 +106,18 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   barcode / ISBN, else the original series' first issue), and « Télécharger » / the automatic downloads find it again by its id. A folder renamed by hand is
   found again by its `.nexus.json`. `--latest`: one card per scantrad series with an issue online (Nexus checks the followed
   ones at once, every 10 minutes). `COMICSTRACKER_URL` forces the site's address.
+- `scanmanga.py`: mangas / manhwas / webtoons from m.scan-manga.com (`pip install nodriver curl_cffi beautifulsoup4`, Google
+  Chrome or Chromium, Xvfb). Not one of Nexus' sources yet: run by hand. Chrome (nodriver, never headless, one at a time: `data/scanmanga.lock`)
+  opens the site as a phone — computers are sent to www, other pages —, its cookies and User-Agent are kept in
+  `data/scanmanga_session.json` (0600) and used by curl_cffi for pages and pictures, with the same client hints (without them: a 500)
+  and `Referer: https://m.scan-manga.com/`. A 403 / 503 opens Chrome again on the refused page, 3 times a run at most.
+  Search: `bqj.scan-manga.com/search/quick.json` (the site's own box); chapters: the title's page (`div.chapt_m`), without novels,
+  « Extra » ones, nor those with a padlock (links to the publisher). A chapter's pages: lazy addresses in the page
+  (`data-src`, `data-original`…), else its reader scrolled in Chrome (`_read_pages`: the pictures of the biggest folder); fewer
+  than the reader's page list says = a failure, never a short chapter. Saved as `<Titre>/VF/Chapitre N.cbz`.
+  Chapters are behind a check that wants a person (December 2026): the script does not tick it. Once, from a computer with a
+  screen: `ssh -X <server>`, `python3 downloaders/scanmanga.py`, a chapter, tick the box (5 minutes, `SCANMANGA_WAIT`); the
+  session is then used by the other runs until Cloudflare ends it. `SCANMANGA_CHROME` names another browser.
 - `films.py`: the site moves from one domain to another. The address that works is kept in
   `data/films_site.json` (not versioned; Réglages › Bibliothèque › Site de films writes it too, tried first);
   when it stops answering, `site_url()` follows the site (redirect, « nouvelle adresse » page, the other
