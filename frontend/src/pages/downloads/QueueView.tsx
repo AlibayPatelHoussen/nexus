@@ -72,7 +72,7 @@ function ProgressLine({ d }: { d: Download }) {
 function statusText(d: Download): React.ReactNode {
   switch (d.status) {
     case 'queued': return 'En attente'
-    case 'paused': return 'En pause'
+    case 'paused': return d.error || 'En pause'
     case 'cancelled': return 'Annulé'
     case 'failed': return <span className="text-danger-text">{d.error || 'Échec'}</span>
     case 'done': {

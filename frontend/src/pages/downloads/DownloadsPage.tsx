@@ -8,6 +8,7 @@ import { usePageActive, useShell } from '@/components/shell/shellContext'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import SearchView, { EMPTY_SEARCH, type SearchState } from './SearchView'
 import QueueView from './QueueView'
+import CheckBanner from './CheckBanner'
 
 type Tab = 'search' | 'queue'
 
@@ -45,6 +46,7 @@ export default function DownloadsPage() {
   return (
     <Page title="Téléchargements" subtitle={!phone ? 'Animes, mangas, films, séries et vidéos YouTube' : undefined}
       actions={!phone ? tabs : undefined} accessory={phone ? tabs : undefined}>
+      <CheckBanner socket={socket} />
       {tab === 'search'
         ? <SearchView socket={socket} state={search} setState={setSearch} input={input} setInput={setInput} />
         : <QueueView onSearch={() => setTab('search')} />}

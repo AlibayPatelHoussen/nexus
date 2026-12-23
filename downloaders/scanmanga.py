@@ -9,6 +9,7 @@ scanmanga.py — mangas, manhwas and webtoons in French from www.scan-manga.com,
     $X python3 scanmanga.py --json --details scanmanga:manga:11446~Warning-Beware-of-the-Dog
     $X python3 scanmanga.py --json --download scanmanga:manga:11446~Warning-Beware-of-the-Dog --chapters 1-3 --dest /media/scans
     $X python3 scanmanga.py --json --latest        the chapters the home page just added
+    $X python3 scanmanga.py --json --verify        Cloudflare's check, shown to a person (taps read on stdin)
 
 Dependencies: pip install nodriver curl_cffi beautifulsoup4 (and Google Chrome or Chromium; Xvfb).
 
@@ -21,8 +22,9 @@ The session only holds for the browser that got it: the same User-Agent AND the 
 (sec-ch-ua…), from the same address. Both say what Chrome really is, a computer's: shown as a phone (for the
 m.scan-manga.com pages), Cloudflare asked its owner to tick the box again and again (December 2026).
 When Cloudflare wants a person to tick its box, this script does not do it: it leaves the window open
-for a while (SCANMANGA_WAIT seconds) and says so. Ticked once by its owner (the menu through « ssh -X »:
-downloaders/README.md), the profile and the session keep it for the next runs.
+for a while (SCANMANGA_WAIT seconds) and says so. Ticked once by its owner, the profile and the session keep it for
+the next runs: from Nexus (`--verify`: the window is shown there, the owner's taps are passed on to it, nothing else
+is: `Person`), or in the menu through « ssh -X » (downloaders/README.md).
 
 A title: scanmanga:manga:<number>~<name>, its page /<number>/<name>.html. Each chapter is saved as a
 .cbz (its pages as they are, nothing re-encoded):
@@ -42,6 +44,7 @@ import fcntl
 import ipaddress
 import json
 import os
+import queue
 import re
 import shutil
 import signal
@@ -70,6 +73,7 @@ DATA = nexus_cli.HERE / "data"
 PROFILE = DATA / "scanmanga_profile"
 SESSION_FILE = DATA / "scanmanga_session.json"
 LOCK_FILE = DATA / "scanmanga.lock"
+CHECK_FILE = DATA / "scanmanga_check.json"      # the page Cloudflare last wanted a person on
 
 TIMEOUT = 40
 WORKERS = 3                 # pictures at once: gentle with the site
@@ -82,6 +86,10 @@ CHAPTER_PATH = re.compile(r"^/lecture-en-ligne/[^/?#]+_(\d+)\.html$")
 
 class SiteError(RuntimeError):
     """The site cannot be read; the message is shown as it is."""
+
+
+class CheckNeeded(SiteError):
+    """Cloudflare wants a person: nothing more can be read until one ticked its box."""
 
 
 # ── Session: Chrome passes Cloudflare, curl_cffi uses what it got ─────────────
@@ -260,8 +268,54 @@ def start_chrome(config):
     raise SiteError(f"Chrome s'est arrêté au démarrage : {why[:200]}")
 
 
-async def _browse(url, read=None):
-    """Opens `url` in Chrome, waits for Cloudflare to let it through → (session, what `read(tab)` gives)."""
+PERSON_WAIT = 300           # seconds a person has in front of the check
+WINDOW = (500, 620)         # the window shown on a phone: at its usual size, the box would be tiny
+
+
+class Person:
+    """Someone in front of Nexus (`--verify`): sees the window (« screen » lines) and touches it (stdin, a line
+    {"x", "y"} per tap, from 0 to 1). Each click is one of their taps, where they put it: the script makes none."""
+
+    def __init__(self, taps=None):
+        self.taps, self.shown = queue.Queue(), None
+        threading.Thread(target=self._listen, args=(taps or sys.stdin,), daemon=True).start()
+
+    def _listen(self, lines):
+        for line in lines:
+            try:
+                d = json.loads(line)
+                x, y = float(d["x"]), float(d["y"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if 0 <= x <= 1 and 0 <= y <= 1:
+                self.taps.put((x, y))
+
+    async def turn(self, tab):
+        """Their taps passed on, then the window as it is now (when it changed)."""
+        from nodriver import cdp
+        w, h = json.loads(await tab.evaluate("JSON.stringify([innerWidth, innerHeight])"))
+        while not self.taps.empty():
+            x, y = self.taps.get()
+            at = {"x": x * w, "y": y * h}
+            await tab.send(cdp.input_.dispatch_mouse_event("mouseMoved", **at))
+            for kind in ("mousePressed", "mouseReleased"):
+                await tab.send(cdp.input_.dispatch_mouse_event(kind, **at, button=cdp.input_.MouseButton.LEFT, click_count=1))
+        # Never answered when the page is replaced meanwhile (the box just ticked): not waited for then
+        image = await asyncio.wait_for(tab.send(cdp.page.capture_screenshot(format_="jpeg", quality=60)), 3)
+        if image != self.shown:
+            self.shown = image
+            nexus_cli.emit("screen", image=image, width=w, height=h)
+
+
+async def _resize(tab, width, height):
+    from nodriver import cdp
+    window, _ = await tab.send(cdp.browser.get_window_for_target())
+    await tab.send(cdp.browser.set_window_bounds(window, cdp.browser.Bounds(width=width, height=height)))
+
+
+async def _browse(url, read=None, person=None):
+    """Opens `url` in Chrome, waits for Cloudflare to let it through (`person`: someone who can tick its box)
+    → (session, what `read(tab)` gives)."""
     import nodriver
     from nodriver import cdp
     PROFILE.mkdir(parents=True, exist_ok=True)
@@ -272,13 +326,20 @@ async def _browse(url, read=None):
     try:
         browser = await nodriver.start(config)      # host and port given: it joins that Chrome
         tab = browser.main_tab
+        if person:
+            await _resize(tab, *WINDOW)
         await tab.send(cdp.page.navigate(url))
-        end = time.monotonic() + wait_seconds()
+        end = time.monotonic() + (PERSON_WAIT if person else wait_seconds())
         state, told = "loading", False
         while True:
-            await asyncio.sleep(1)
+            await asyncio.sleep(0.4 if person else 1)
             try:
                 state = await tab.evaluate(PAGE_STATE)
+                if person and state == "ok" and await tab.evaluate("location.hostname") != urlparse(url).hostname:
+                    state = "loading"               # a link of the check's page was touched: back to it
+                    await tab.send(cdp.page.navigate(url))
+                elif person and state == "check":
+                    await person.turn(tab)
             except Exception:       # the page is being replaced
                 state = "loading"
             if state in ("ok", "blocked", "error"):
@@ -292,9 +353,12 @@ async def _browse(url, read=None):
             raise SiteError("Cloudflare refuse l'adresse de ce serveur")
         if state == "error":
             raise SiteError(f"{SITE_NAME} injoignable (Chrome n'ouvre pas la page)")
+        if state != "ok" and person:
+            raise CheckNeeded("La vérification n'a pas été faite à temps : réessaie")
         if state != "ok":
-            raise SiteError("Cloudflare demande une vérification humaine — coche la case une fois dans la fenêtre "
-                            "de Chrome (« ssh -X », voir downloaders/README.md), la session est gardée ensuite")
+            raise CheckNeeded("Cloudflare demande une vérification : touche « Vérifier » dans Téléchargements" if JSON_MODE else
+                              "Cloudflare demande une vérification humaine — coche la case une fois dans la fenêtre "
+                              "de Chrome (« ssh -X », voir downloaders/README.md), la session est gardée ensuite")
         try:
             extra = await read(tab) if read else None
         except LookupError as e:    # the chapter fails, the session is good: kept all the same
@@ -311,6 +375,11 @@ async def _browse(url, read=None):
         headers = identity(json.loads(await tab.evaluate(IDENTITY)))
         return {"headers": headers, "cookies": cookies, "at": time.time()}, extra
     finally:
+        if person and browser:      # the profile remembers the window: its usual size for the next runs
+            try:
+                await asyncio.wait_for(_resize(browser.main_tab, 1280, 1000), 3)
+            except Exception:
+                pass
         try:                        # closed properly: the profile keeps its cookies
             await asyncio.wait_for(browser.connection.send(cdp.browser.close()), 3)
         except Exception:
@@ -361,16 +430,17 @@ class Session:
             print(f"{SITE_NAME} : session refusée, il en faut une autre")
             self.browse(url, since=refused["at"])
 
-    def browse(self, url, read=None, since=0):
+    def browse(self, url, read=None, since=0, person=None):
         """Chrome on `url` (one at a time: they share the profile); its session is kept → what `read` gives.
-        Without `read`, a session another run got after `since` does as well, and Chrome stays closed."""
+        Without `read`, a session another run got after `since` does as well, and Chrome stays closed (never with a
+        `person`: they came for the check)."""
         with self.lock:
             if self.renewals >= MAX_RENEWALS and not read:
                 raise SiteError(f"{SITE_NAME} refuse les sessions l'une après l'autre : réessaie plus tard")
             DATA.mkdir(parents=True, exist_ok=True)
             with open(LOCK_FILE, "w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
-                if not read:
+                if not read and not person:
                     saved = self.saved()        # got while this run waited for its turn
                     if saved and saved["at"] > since:
                         self.data = saved
@@ -378,7 +448,11 @@ class Session:
                     self.renewals += 1
                 try:
                     with screen():
-                        self.data, extra = asyncio.run(_browse(url, read))
+                        self.data, extra = asyncio.run(_browse(url, read, person) if person else _browse(url, read))
+                except CheckNeeded:
+                    if not person:
+                        CHECK_FILE.write_text(json.dumps({"url": url}), encoding="utf-8")
+                    raise
                 except SiteError:
                     raise
                 except ImportError:
@@ -798,6 +872,8 @@ def download_chapter(chapter, folder, index, total):
                 told(len(pages), len(urls))
         except SiteError as e:
             pool.shutdown(wait=False, cancel_futures=True)
+            if isinstance(e, CheckNeeded):      # the next chapters would fail the same: the job stops here
+                raise
             emit("error", message=str(e), item=item, fatal=False)
             return "failed"
     missing = sum(1 for p in pages if p is None)
@@ -877,11 +953,24 @@ def json_latest():
         nexus_cli.emit("latest", **card)
 
 
+def json_verify(taps=None):
+    """Cloudflare's check shown to a person in Nexus, on the page that wanted it; its session is kept."""
+    try:
+        url = str(json.loads(CHECK_FILE.read_text(encoding="utf-8"))["url"])
+    except (OSError, ValueError, KeyError, TypeError):
+        url = ""
+    SESSION.browse(url if url.startswith(SITE + "/") else SITE + "/", person=Person(taps))
+    CHECK_FILE.unlink(missing_ok=True)
+
+
 def json_main():
     args = nexus_cli.parser("scanmanga.py — mode Nexus").parse_args()
     try:
         if args.latest:
             json_latest()
+            nexus_cli.emit("done")
+        elif args.verify:
+            json_verify()
             nexus_cli.emit("done")
         elif args.search is not None:
             json_search(args.search, args.limit)
@@ -893,6 +982,9 @@ def json_main():
             sys.exit(json_download(args))
         else:
             nexus_cli.fail("Action non prise en charge par scan-manga")
+    except CheckNeeded as e:
+        nexus_cli.emit("error", message=str(e), fatal=True, check=True)     # `check`: Nexus asks its admins, the job waits
+        sys.exit(1)
     except (ValueError, RuntimeError) as e:
         nexus_cli.fail(str(e))
 

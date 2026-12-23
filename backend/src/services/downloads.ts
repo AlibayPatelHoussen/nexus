@@ -454,6 +454,7 @@ function applyEvent(p: Record<string, unknown>, e: ScriptEvent) {
       p.files = [...files, String(e.path)].slice(-200)
       break
     case 'error':
+      if (e.check === true) p.check = true      // the site wants a person: the job waits (services/siteCheck.ts)
       p.errors = [...errors, `${e.item ? `${e.item} : ` : ''}${e.message}`].slice(-50)
       break
     case 'done':
@@ -493,6 +494,9 @@ async function launch(row: DownloadRow) {
   const result = progress.result as { ok?: number; failed?: number; skipped?: number } | undefined
   if (state.stopAs) {
     status = state.stopAs
+  } else if (progress.check) {
+    status = 'paused'
+    error = CHECK_WAIT
   } else if (code === 0 && result) {
     status = 'done'
   } else if (result && ((result.ok ?? 0) > 0 || (result.skipped ?? 0) > 0)) {
@@ -678,6 +682,27 @@ export async function stopDownloadWorker() {
   await Promise.race([Promise.allSettled(exits), new Promise((resolve) => setTimeout(resolve, 5000).unref())])
 }
 
+// ─── Waiting for a person (scan-manga's Cloudflare check, services/siteCheck.ts) ───
+
+const CHECK_WAIT = 'En attente de la vérification Cloudflare'
+
+/** The check is wanted: scan-manga's queued jobs wait too, they would all stop on it. */
+export async function holdForCheck() {
+  const { rows } = await query<DownloadRow>(
+    `UPDATE downloads SET status = 'paused', error = $1, progress = progress || '{"check": true}'::jsonb, updated_at = NOW()
+      WHERE status = 'queued' AND source_script = 'scanmanga' RETURNING *`, [CHECK_WAIT])
+  rows.forEach(broadcastStatus)
+}
+
+/** Passed: the jobs that waited for it go on (not those someone paused). */
+export async function resumeAfterCheck() {
+  const { rows } = await query<DownloadRow>(
+    `UPDATE downloads SET status = 'queued', error = NULL, progress = progress - 'check', updated_at = NOW()
+      WHERE status = 'paused' AND source_script = 'scanmanga' AND progress->>'check' = 'true' RETURNING *`)
+  rows.forEach(broadcastStatus)
+  void tick()
+}
+
 // ─── Actions ───────────────────────────────────────────────────────────────
 
 export async function actOn(id: string, action: 'pause' | 'resume' | 'cancel' | 'retry') {
@@ -807,5 +832,8 @@ function rescanLibrary(kind: Kind, attempt = 0): Promise<void> {
 export function tellOwner(row: Pick<DownloadRow, 'created_by'>, event: string, payload: unknown) {
   emit(event, payload, row.created_by ? `user:${row.created_by}` : 'admins')
 }
+
+export const tellUser = (userId: string, event: string, payload: unknown) => emit(event, payload, `user:${userId}`)
+export const tellAdmins = (event: string, payload: unknown) => emit(event, payload, 'admins')
 
 export const _test = { applyEvent, argsFor, findDuplicates, running, maxParallel: () => MAX_PARALLEL() }
