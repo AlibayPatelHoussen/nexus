@@ -174,7 +174,15 @@ export interface SiteInfo {
   previous: string | null
 }
 
+/** scan-manga's Cloudflare check: wanted, and being passed right now (admins) */
+export interface CheckInfo { needed: boolean; running: boolean }
+
 export const downloadsService = {
+  check: async () => (await api.get<{ data: CheckInfo }>('/downloads/check')).data.data,
+  /** `id`: this page's, given back with what the server sends */
+  startCheck: async (id: string) => { await api.post('/downloads/check/start', { id }) },
+  tapCheck: async (x: number, y: number) => { await api.post('/downloads/check/tap', { x, y }) },
+  stopCheck: async (id: string) => { await api.post('/downloads/check/stop', { id }) },
   async site(name: SiteName): Promise<SiteInfo | null> {
     const { data } = await api.get<{ data: SiteInfo | null }>(`/downloads/${name}-site`)
     return data.data

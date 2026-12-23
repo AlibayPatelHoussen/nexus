@@ -32,7 +32,22 @@ def out(**o):
 def arg(k):
     return args[args.index(k) + 1] if k in args else None
 print("human message on stderr", file=sys.stderr)
-if '--latest' in args:                     # anime-sama's latest additions: latest.json
+def flag(n):
+    return os.path.join(os.path.dirname(sys.argv[0]), n)
+if '--verify' in args:                     # Cloudflare's check: a tap in the middle passes it
+    out(type='screen', image='AAAA', width=520, height=800)
+    for line in sys.stdin:
+        tap = json.loads(line)
+        out(type='screen', image='tap %s %s' % (tap['x'], tap['y']), width=520, height=800)
+        if tap['x'] == 0.5:
+            os.remove(flag('check'))
+            out(type='done')
+            sys.exit(0)
+elif '--download' in args and name == 'scanmanga' and os.path.exists(flag('check')):
+    time.sleep(0.5)
+    out(type='error', message='Vérification', fatal=True, check=True)
+    sys.exit(1)
+elif '--latest' in args:                     # anime-sama's latest additions: latest.json
     try:
         cards = json.load(open(os.path.join(os.path.dirname(sys.argv[0]), 'latest.json')))
     except Exception:
@@ -167,6 +182,55 @@ beforeAll(async () => {
 afterAll(async () => {
   await stopDownloadWorker()
   await new Promise((r) => setTimeout(r, 300))
+})
+
+describe('Downloads: scan-manga’s Cloudflare check', () => {
+  const seen = (event: string) => emitted.filter((e) => e.event === event)
+  const post = (action: string, body: object, as = admin) => request(app).post(`/api/downloads/check/${action}`).set(as).send(body)
+
+  it('the jobs wait, an admin passes it from Nexus, they go on', async () => {
+    fs.writeFileSync(path.join(DIR, 'check'), '')
+    const add = async (n: number) => (await request(app).post('/api/downloads').set(admin)
+      .send({ id: `scanmanga:manga:${n}~Verif-${n}`, title: `Verif ${n}`, lang: 'VF', chapters: [1], force: true })).body.data.id as string
+    const ids = [await add(901), await add(902), await add(903)]
+    await waitFor(async () => (await Promise.all(ids.map(statusOf))).every((s) => s === 'paused'))
+    const { rows } = await query<{ error: string }>('SELECT error FROM downloads WHERE id = $1', [ids[2]])
+    expect(rows[0].error).toMatch(/vérification Cloudflare/)
+    expect((await request(app).get('/api/downloads/check').set(admin)).body.data).toEqual({ needed: true, running: false })
+    expect(seen('check:info')).toHaveLength(1)            // told once, not once per job
+    // One that somebody paused stays so
+    await query(`UPDATE downloads SET progress = '{}' WHERE id = $1`, [ids[2]])
+
+    expect((await post('tap', { x: 0.5, y: 0.5 })).status).toBe(409)
+    expect((await post('start', {})).status).toBe(422)
+    expect((await post('start', { id: 'page-one-1' })).status).toBe(202)
+    await waitFor(async () => seen('check:screen')[0])
+    expect(seen('check:screen')[0]).toMatchObject({ room: `user:${adminId}`, payload: { id: 'page-one-1', width: 520 } })
+    for (const bad of [{ x: 2, y: 0 }, { x: '0.5', y: 0.5 }, {}]) expect((await post('tap', bad)).status).toBe(422)
+    await post('stop', { id: 'another-page' })             // a page closed late
+    expect((await post('tap', { x: 0.25, y: 0.75 })).status).toBe(200)
+    await waitFor(async () => seen('check:screen').some((e) => e.payload.image === 'tap 0.25 0.75'))
+    expect(seen('check:end')).toHaveLength(0)
+    await post('tap', { x: 0.5, y: 0.5 })
+    await waitFor(async () => seen('check:end')[0])
+    expect(seen('check:end')[0].payload).toEqual({ id: 'page-one-1', ok: true, error: null })
+    await waitFor(async () => (await statusOf(ids[0])) === 'done' && (await statusOf(ids[1])) === 'done')
+    expect(await statusOf(ids[2])).toBe('paused')
+    expect((await request(app).get('/api/downloads/check').set(admin)).body.data).toEqual({ needed: false, running: false })
+  })
+
+  it('closed before the end: Chrome is stopped; admins only', async () => {
+    emitted.length = 0
+    await post('start', { id: 'page-two-2' })
+    await waitFor(async () => seen('check:screen')[0])
+    await post('stop', { id: 'page-two-2' })
+    await waitFor(async () => seen('check:end')[0])
+    expect(seen('check:end')[0].payload.ok).toBe(false)
+    for (const a of ['start', 'tap', 'stop']) expect((await post(a, { id: 'page-three-3' }, user)).status).toBe(403)
+    expect((await request(app).get('/api/downloads/check').set(user)).status).toBe(403)
+    await query(`DELETE FROM downloads WHERE title LIKE 'Verif %'`)
+    emitted.length = 0
+  })
 })
 
 describe('Downloads: access', () => {

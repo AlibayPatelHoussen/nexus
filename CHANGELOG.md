@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — scan-manga: Cloudflare's check passed from the phone
+- When Cloudflare wants a person, scan-manga's downloads wait (no more failures) and the admins get a notification; « Vérifier » in Téléchargements shows the server's Chrome, their tap ticks the box, the chapters go on
+
 ### Changed — scan-manga: sturdier
 - A profile left locked by a killed run is freed; Chrome does without shared memory where there is little; the session got with a chapter is kept even when the chapter fails; pages named 001, 002…
 

@@ -5,7 +5,20 @@ ID = 'scanmanga:manga:11446~Warning-Beware-of-the-Dog'
 def out(**o): print(json.dumps(o, ensure_ascii=False), flush=True)
 def arg(k): return args[args.index(k) + 1] if k in args else None
 
-if '--search' in args:
+# « --verify »: a window with a box; the tap put on it (around the middle) passes the check, another one does not
+WINDOW = '/tmp/nexus-e2e/check.jpg'
+if '--verify' in args:
+    import base64
+    try: image = base64.b64encode(open(WINDOW, 'rb').read()).decode()
+    except OSError: image = ''
+    out(type='screen', image=image, width=500, height=533)
+    for line in sys.stdin:
+        tap = json.loads(line)
+        if abs(tap['x'] - 0.5) < 0.1 and abs(tap['y'] - 0.5) < 0.1:
+            open('/tmp/nexus-e2e/check.passed', 'w').close()
+            out(type='done')
+            sys.exit(0)
+elif '--search' in args:
     time.sleep(0.5)
     if 'beware' in arg('--search').lower():
         out(type='result', id=ID, source='scanmanga', kind='manga', title='Warning! Beware of the Dog', langs=['VF'],
@@ -15,6 +28,9 @@ elif '--details' in args:
     out(type='details', id=ID, kind='manga', title='Warning! Beware of the Dog', langs=[{'lang': 'VF', 'label': 'VF', 'chapters': [
         {'n': n, 'pages': None, 'label': f'Chapitre {n}', 'downloaded': n == 1} for n in (1, 2, 2.5, 3)]}])
     out(type='done')
+elif '--download' in args and arg('--chapters') == '3' and not os.path.exists('/tmp/nexus-e2e/check.passed'):
+    out(type='error', message='Cloudflare demande une vérification', fatal=True, check=True)
+    sys.exit(1)
 elif '--download' in args:
     item = f"Chapitre {arg('--chapters')}"
     out(type='item_start', name=item, index=1, total=1)

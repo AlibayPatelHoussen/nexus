@@ -144,16 +144,21 @@ export function onScriptEnd(source: ScriptName, fn: () => void) {
   endListeners.set(source, [...(endListeners.get(source) ?? []), fn])
 }
 
-/** Starts a script with --json and calls onEvent for each JSON line. */
-export function runScript(source: ScriptName, args: string[], onEvent: (e: ScriptEvent) => void, timeoutMs = 0): RunHandle {
+// Called when a script says its site wants a person (« check » on its error: scan-manga's Cloudflare box)
+const checkListeners: Array<() => void> = []
+export function onCheckNeeded(fn: () => void) { checkListeners.push(fn) }
+
+/** Starts a script with --json and calls onEvent for each JSON line. `input`: it reads its stdin (scanmanga --verify). */
+export function runScript(source: ScriptName, args: string[], onEvent: (e: ScriptEvent) => void, timeoutMs = 0, { input = false } = {}): RunHandle {
   const file = path.join(scriptsDir(), SCRIPT_FILE[source])
   const child = spawn(python(), [file, '--json', ...args], {
     cwd: scriptsDir(),
     env: scriptEnv(source),
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     detached: true,   // own process group: kill() also stops ffmpeg / chromium
   })
   live.add(child)
+  child.stdin?.on('error', () => { /* it ended while being written to */ })
   const log: string[] = []
   const keepLog = (line: string) => { log.push(line); if (log.length > 200) log.shift() }
 
@@ -161,7 +166,9 @@ export function runScript(source: ScriptName, args: string[], onEvent: (e: Scrip
     if (!line.trim()) return
     try {
       const ev = JSON.parse(line) as ScriptEvent
-      if (ev && typeof ev.type === 'string') onEvent(ev)
+      if (!ev || typeof ev.type !== 'string') return
+      onEvent(ev)
+      if (ev.type === 'error' && ev.check === true && !input) for (const fn of checkListeners) fn()
     } catch {
       keepLog(line)
     }

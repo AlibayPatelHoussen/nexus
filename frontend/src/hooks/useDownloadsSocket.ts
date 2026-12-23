@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import { useQueryClient } from '@tanstack/react-query'
 import { getFreshAccessToken } from '@/services/api'
-import type { Download, DownloadProgress } from '@/services/downloadsService'
+import type { CheckInfo, Download, DownloadProgress } from '@/services/downloadsService'
 
 /**
  * One shared connection to the /downloads namespace (search results, live
@@ -46,10 +46,13 @@ export function useDownloadsSocket(): Socket | null {
     const onRemoved = ({ id }: { id: string }) => {
       qc.setQueryData<Download[]>(['downloads'], (list) => list?.filter((d) => d.id !== id))
     }
+    const onCheck = (info: CheckInfo) => { qc.setQueryData(['downloads', 'check'], info) }
+    sock.on('check:info', onCheck)
     sock.on('download:status', onStatus)
     sock.on('download:progress', onProgress)
     sock.on('download:removed', onRemoved)
     return () => {
+      sock.off('check:info', onCheck)
       sock.off('download:status', onStatus)
       sock.off('download:progress', onProgress)
       sock.off('download:removed', onRemoved)

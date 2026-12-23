@@ -116,6 +116,7 @@ def parser(description: str) -> argparse.ArgumentParser:
     g.add_argument("--refresh-catalogue", action="store_true", help="anisama: rebuild catalogue.json")
     g.add_argument("--site", action="store_true", help="films / movix: where the site is now (Nexus checks it now and then)")
     g.add_argument("--latest", action="store_true", help="anisama, comicstracker, scanmanga: what the site just added")
+    g.add_argument("--verify", action="store_true", help="scanmanga: Cloudflare's check, shown to a person in Nexus")
     p.add_argument("--episodes", metavar="1-12")
     p.add_argument("--chapters", metavar="1-50")
     p.add_argument("--season")

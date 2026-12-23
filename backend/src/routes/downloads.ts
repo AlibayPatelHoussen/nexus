@@ -10,6 +10,7 @@ import { ValidationError } from '../utils/errors'
 import { catalogueInfo, refreshCatalogue } from '../services/catalogue'
 import { SITE_NAMES, setSite, siteInfo } from '../services/sites'
 import { checkDueFollows, followTarget, getFollow, listFollows, setFollow, type FollowInput } from '../services/follows'
+import { checkInfo, startCheck, stopCheck, tapCheck } from '../services/siteCheck'
 import { libraryTarget } from '../services/libraryDownload'
 
 // « Téléchargements »: every account searches and downloads; a « user » account sees and
@@ -62,6 +63,23 @@ for (const name of SITE_NAMES) {
     res.json({ success: true, data: await setSite(name, req.body?.url) })
   }))
 }
+
+// scan-manga's Cloudflare check, passed by an admin on the server's browser shown in Nexus
+router.get('/check', requireAdmin, asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ success: true, data: await checkInfo() })
+}))
+router.post('/check/start', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  await startCheck(req.user!.userId, req.body?.id)
+  res.status(202).json({ success: true })
+}))
+router.post('/check/tap', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  tapCheck(req.user!.userId, req.body?.x, req.body?.y)
+  res.json({ success: true })
+}))
+router.post('/check/stop', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  stopCheck(req.user!.userId, req.body?.id)
+  res.json({ success: true })
+}))
 
 // How many downloads run at once (admins, Réglages › Bibliothèque)
 router.get('/settings', requireAdmin, asyncHandler(async (_req: Request, res: Response) => {

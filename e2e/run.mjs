@@ -2419,6 +2419,37 @@ test('downloads: scan-manga — found by the search, one chapter queued, no auto
   eq([job?.status, job?.selection?.chapters], ['done', [2.5]], 'downloaded')
 })
 
+test('downloads: scan-manga — Cloudflare’s check: the chapter waits, the box is ticked on the phone, it goes on', async () => {
+  // What the server's Chrome shows
+  const shown = await newPage(admin, { width: 500, height: 533 })
+  await shown.setContent('<body style="margin:0;background:#fff;font:20px sans-serif;height:100vh;display:grid;place-content:center"><div style="border:1px solid #aaa;padding:20px 60px">☐ Je suis une personne</div></body>')
+  await shown.screenshot({ path: '/tmp/nexus-e2e/check.jpg', type: 'jpeg', quality: 60 })
+  await shown.context().close()
+  fs.rmSync('/tmp/nexus-e2e/check.passed', { force: true })
+  const made = await api('/api/downloads', { method: 'POST', token: admin.accessToken,
+    body: { id: 'scanmanga:manga:11446~Warning-Beware-of-the-Dog', title: 'Warning! Beware of the Dog', lang: 'VF', chapters: [3], force: true } })
+  const job = async () => (await api('/api/downloads', { token: admin.accessToken })).json.data.find((d) => d.id === made.json.data.id)
+  for (let i = 0; i < 40 && (await job()).status !== 'paused'; i++) await sleep(250)
+  eq((await job()).status, 'paused', 'waits')
+  const page = await newPage(admin)
+  await page.goto(`${B}/downloads?tab=queue`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('text=En attente de la vérification Cloudflare')
+  await page.screenshot({ path: `${SHOTS}/check-banner.png` })
+  await page.click('button:has-text("Vérifier")')
+  const view = page.locator('button[aria-label^="Navigateur du serveur"]')
+  await view.waitFor({ timeout: 10000 })
+  await sleep(600)
+  await page.screenshot({ path: `${SHOTS}/check-sheet.png` })
+  const box = await view.boundingBox()
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await page.waitForSelector('text=Vérification réussie')
+  await view.waitFor({ state: 'detached' })
+  eq(await page.locator('text=Vérifier scan-manga').count(), 0, 'no banner any more')
+  await page.context().close()
+  for (let i = 0; i < 40 && (await job()).status !== 'done'; i++) await sleep(250)
+  eq((await job()).status, 'done', 'went on by itself')
+})
+
 test('downloads: one search over the six scripts, choose chapters, queue runs with live progress', async () => {
   const page = await newPage(admin, { width: 1280, height: 800 })
   await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })

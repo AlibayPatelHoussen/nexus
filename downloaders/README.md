@@ -119,8 +119,10 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   per page whose picture has no address (`blob:`; `_read_boxes`: its bytes as they are, in order, a page that does not come = a failure), else any
   reader scrolled (`_read_pages`: the pictures of the biggest folder); fewer
   than the reader's page list says = a failure, never a short chapter. Saved as `<Titre>/VF/Chapitre N.cbz`.
-  Chapters are behind a check that wants a person (December 2026): the script does not tick it. Once, from a computer with a
-  screen: `ssh -X <server>`, `python3 downloaders/scanmanga.py`, a chapter, tick the box (5 minutes, `SCANMANGA_WAIT`), as the account
+  Chapters are behind a check that wants a person (December 2026): the script does not tick it. The error says `check: true`, the page
+  is kept in `data/scanmanga_check.json`, and `--json --verify` shows Chrome's window on it (`screen` lines: JPEG in base64, about two a second when it
+  changes) and passes on the taps read on stdin (`{"x": 0.5, "y": 0.5}`, from 0 to 1; 5 minutes): Nexus' « Vérifier » (Téléchargements, admins).
+  Or from a computer with a screen: `ssh -X <server>`, `python3 downloaders/scanmanga.py`, a chapter, tick the box (5 minutes, `SCANMANGA_WAIT`), as the account
   that runs Nexus (its profile and session are in `data/`); the
   session is then used by the other runs until Cloudflare ends it. `SCANMANGA_CHROME` names another browser.
 - `films.py`: the site moves from one domain to another. The address that works is kept in

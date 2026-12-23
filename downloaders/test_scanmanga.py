@@ -85,13 +85,17 @@ def png(n):
 # Cloudflare's page: a script sets the cookie, then the page is asked again
 CHECK = "<title>Un instant…</title><script>setTimeout(() => { document.cookie = 'cf_clearance=%s;path=/'; location.reload() }, 300)</script>"
 
+# The same, when it wants a person: only a click on its box, at (40..80, 100..140), lets through
+BOX = "<title>Un instant…</title><button style='position:absolute;left:40px;top:100px;width:40px;height:40px' " \
+      "onclick=\"document.cookie='cf_clearance=%s;path=/';location.reload()\"></button>"
+
 
 @unittest.skipIf(sm is None, "curl_cffi / bs4 missing")
 class ScanManga(unittest.TestCase):
 
     def setUp(self):
         self.good, self.asked, self.opened, self.reader_pages, self.refuse, self.closed = "s1", [], [], 4, None, False
-        self.stuck = 0
+        self.stuck, self.box = 0, False
         outer = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -113,7 +117,7 @@ class ScanManga(unittest.TestCase):
                     outer.refuse = None
                     outer.good = "s2"
                 if outer.closed or f"cf_clearance={outer.good}" not in self.headers.get("Cookie", ""):
-                    return self.send(403, CHECK % outer.good)
+                    return self.send(403, (BOX if outer.box else CHECK) % outer.good)
                 # The site answers 500 when the client hints are not the User-Agent's
                 if "X11; Linux" not in self.headers["User-Agent"] or self.headers.get("sec-ch-ua-mobile") != "?0" or "Chromium" not in self.headers.get("sec-ch-ua", ""):
                     return self.send(500, "")
@@ -145,7 +149,7 @@ class ScanManga(unittest.TestCase):
         self.real_browse = sm._browse
         base = f"http://127.0.0.1:{srv.server_port}"
         for k, v in (("SITE", base), ("SEARCH_URL", base + "/search"), ("DATA", data), ("PROFILE", data / "profile"),
-                     ("SESSION_FILE", data / "session.json"), ("LOCK_FILE", data / "lock"), ("SESSION", sm.Session()),
+                     ("SESSION_FILE", data / "session.json"), ("LOCK_FILE", data / "lock"), ("CHECK_FILE", data / "check.json"), ("SESSION", sm.Session()),
                      ("_browse", browse), ("JSON_MODE", True)):
             self.addCleanup(setattr, sm, k, getattr(sm, k))
             setattr(sm, k, v)
@@ -382,6 +386,40 @@ class ScanManga(unittest.TestCase):
         self.assertIn("La page 3 sur 4", self.lines("error")[0]["message"])
         self.assertEqual(sm.SESSION.saved()["cookies"]["cf_clearance"], "s1")      # the session got is kept
         self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_a_check_stops_the_job(self):
+        """Cloudflare wants a person: said once, with `check`, and the page is kept for `--verify`."""
+        async def browse(url, read=None):
+            raise sm.CheckNeeded("à cocher")
+        sm._browse = browse
+        with self.assertRaises(sm.CheckNeeded):
+            self.download("1-3")
+        self.assertEqual(json.loads(sm.CHECK_FILE.read_text())["url"], sm.SITE + "/")
+
+    @unittest.skipIf(CHROME is None, "nodriver, Chrome or a DISPLAY missing")
+    def test_a_person_ticks_the_box(self):
+        """The window is shown, nothing is clicked until they tap, their tap lands where they put it."""
+        sm._browse, self.box = self.real_browse, True
+        sm.DATA.mkdir(parents=True)
+        sm.CHECK_FILE.write_text(json.dumps({"url": sm.SITE + "/"}))
+        seen = []
+
+        def taps():
+            end = sm.time.monotonic() + 40
+            while not self.lines("screen") and sm.time.monotonic() < end:
+                sm.time.sleep(0.1)
+            yield "nonsense"
+            yield json.dumps({"x": 5, "y": 0.5})
+            yield json.dumps({"x": 0.9, "y": 0.9})      # beside the box
+            sm.time.sleep(2)
+            seen.append(sm.SESSION_FILE.exists())
+            s = self.lines("screen")[-1]
+            yield json.dumps({"x": 60 / s["width"], "y": 120 / s["height"]})
+        sm.json_verify(taps())
+        self.assertEqual(seen, [False])
+        self.assertEqual(sm.SESSION.saved()["cookies"]["cf_clearance"], "s1")
+        self.assertFalse(sm.CHECK_FILE.exists())
+        self.assertLess(self.lines("screen")[0]["width"], 600)
 
 
 if __name__ == "__main__":
