@@ -122,6 +122,8 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   Chapters are behind a check that wants a person (December 2026): the script does not tick it. The error says `check: true`, the page
   is kept in `data/scanmanga_check.json`, and `--json --verify` shows Chrome's window on it (`screen` lines: JPEG in base64, about two a second when it
   changes) and passes on the taps read on stdin (`{"x": 0.5, "y": 0.5}`, from 0 to 1; 5 minutes): Nexus' « Vérifier » (Téléchargements, admins).
+  Once passed (`passed` line), the chapters the job still had to get are read in that window (10 minutes; `data/scanmanga_read/`, each used once by its
+  download): opened again, Chrome is asked for the box even with the session that passed, which curl_cffi goes on using.
   Or from a computer with a screen: `ssh -X <server>`, `python3 downloaders/scanmanga.py`, a chapter, tick the box (5 minutes, `SCANMANGA_WAIT`), as the account
   that runs Nexus (its profile and session are in `data/`); the
   session is then used by the other runs until Cloudflare ends it. `SCANMANGA_CHROME` names another browser.

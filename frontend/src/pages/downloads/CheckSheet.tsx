@@ -30,7 +30,7 @@ function Window({ socket, onPassed }: { socket: Socket; onPassed: () => void }) 
     const onScreen = (s: Screen) => { if (s.id === id) setScreen(s) }
     const onEnd = ({ id: of, ok, error: why }: { id: string; ok: boolean; error: string | null }) => {
       if (of !== id) return
-      if (ok) { toast.success('Vérification réussie : les chapitres reprennent'); onPassed() }
+      if (ok) { toast.success('Vérification réussie : le chapitre arrive dans quelques minutes'); onPassed() }
       else { setScreen(null); setError(why ?? 'La vérification s’est arrêtée.') }
     }
     socket.on('check:screen', onScreen)

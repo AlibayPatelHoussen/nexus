@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — scan-manga: the check asked again just after it was passed
+- The chapters of the download that waited are read in the very window the check was passed in: one tap for them all (Cloudflare refuses the same session in a Chrome opened again)
+
 ### Changed — Updates: a file changed on the server no longer blocks them
 - It is copied to `logs/local-changes/<date>/`, then the update goes on; the admins get a notification, and one when an update could not be installed (tests red, version that does not start, three failures)
 

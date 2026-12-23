@@ -142,7 +142,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   follows): starts Xvfb itself while Chrome runs (`screen`) — nodriver's Chrome gets the session, curl_cffi uses it (same User-Agent + client hints, Chrome's own: never disguised, Cloudflare then refuses the owner's tick), a chapter's human check is never ticked by it.
   Its human check is passed by an admin from Nexus (`services/siteCheck.ts`, `/api/downloads/check…`, `CheckBanner` / `CheckSheet`): an error with
   `check: true` pauses the scan-manga jobs (`progress.check`, `holdForCheck` / `resumeAfterCheck`), tells the admins once (`app_settings('scanmanga_check')`);
-  `scanmanga.py --verify` sends Chrome's window (`check:screen`) and gets the person's taps on stdin — only theirs, never one made by the code.
+  `scanmanga.py --verify` sends Chrome's window (`check:screen`) and gets the person's taps on stdin — only theirs, never one made by the code;
+  once passed (`passed`), it reads the job's chapters left in the same window (`READ_DIR`, taken by their download; Chrome opened again is refused), then the jobs go on.
   Torrents (aria2): `oxtorrent.py` (OxTorrent) is also the engine of `torrent911.py` (Torrent911, same torrent pages: `use_site`
   gives the site's ids `torrent911:<kind>:<n>-<name>`, address, kept address `data/torrent911.json`; its result cards have no size /
   seeds, the matching ones' pages are read, `fill_cards`). The backend treats both alike (`isTorrent`, `TORRENT_SOURCES`): one job per

@@ -149,7 +149,7 @@ class ScanManga(unittest.TestCase):
         self.real_browse = sm._browse
         base = f"http://127.0.0.1:{srv.server_port}"
         for k, v in (("SITE", base), ("SEARCH_URL", base + "/search"), ("DATA", data), ("PROFILE", data / "profile"),
-                     ("SESSION_FILE", data / "session.json"), ("LOCK_FILE", data / "lock"), ("CHECK_FILE", data / "check.json"), ("SESSION", sm.Session()),
+                     ("SESSION_FILE", data / "session.json"), ("LOCK_FILE", data / "lock"), ("CHECK_FILE", data / "check.json"), ("READ_DIR", data / "read"), ("SESSION", sm.Session()),
                      ("_browse", browse), ("JSON_MODE", True)):
             self.addCleanup(setattr, sm, k, getattr(sm, k))
             setattr(sm, k, v)
@@ -420,6 +420,50 @@ class ScanManga(unittest.TestCase):
         self.assertEqual(sm.SESSION.saved()["cookies"]["cf_clearance"], "s1")
         self.assertFalse(sm.CHECK_FILE.exists())
         self.assertLess(self.lines("screen")[0]["width"], 600)
+
+    @unittest.skipIf(CHROME is None, "nodriver, Chrome or a DISPLAY missing")
+    def test_the_chapters_are_read_in_the_window_that_passed(self):
+        """One tick for all those that waited: their download opens no Chrome, which would be asked again (here the
+        cookie goes when it closes, as if the site refused it)."""
+        sm._browse, self.box = self.real_browse, True
+        sm.DATA.mkdir(parents=True)
+        pages = ["/lecture-en-ligne/Dog-Chapitre-2-FR_3.html", "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html"]
+        sm.CHECK_FILE.write_text(json.dumps({"url": sm.SITE + pages[0], "next": [sm.SITE + pages[1]]}))
+
+        def taps():
+            while not self.lines("screen"):
+                sm.time.sleep(0.1)
+            sm.time.sleep(1)
+            s = self.lines("screen")[-1]
+            yield json.dumps({"x": 60 / s["width"], "y": 120 / s["height"]})
+        sm.json_verify(taps())
+        self.assertEqual(len(self.lines("passed")), 1)
+        sm.SESSION, self.asked[:] = sm.Session(), []
+        self.assertEqual(self.download("2,3"), 0, self.out.getvalue())
+        self.assertFalse(set(pages) & {p for p, _ in self.asked})
+        self.assertEqual(list(sm.READ_DIR.iterdir()), [])
+        for n in (2, 3):
+            with zipfile.ZipFile(self.dest / "Beware of the Dog!" / "VF" / f"Chapitre {n}.cbz") as z:
+                self.assertEqual(len(z.namelist()), 4)
+
+    def test_a_chapter_read_is_taken_once(self):
+        a, b = (f"{sm.SITE}/lecture-en-ligne/x_{n}.html" for n in (1, 2))
+        sm.keep_read(a, [b"x", "https://e/1.jpg"])
+        self.assertIsNone(sm.take_read(b))
+        self.assertEqual(sm.take_read(a), [b"x", "https://e/1.jpg"])
+        self.assertIsNone(sm.take_read(a))
+
+    def test_a_check_on_a_chapter_keeps_those_left(self):
+        async def browse(url, read=None):
+            if read and "Chapitre-2" in url:
+                raise sm.CheckNeeded("à cocher")
+            return await self.fake_browse(url, read)
+        self.fake_browse, sm._browse = sm._browse, browse
+        with self.assertRaises(sm.CheckNeeded):
+            self.download("1-3")
+        d = json.loads(sm.CHECK_FILE.read_text())
+        self.assertIn("Chapitre-2", d["url"])
+        self.assertEqual([u.rpartition("/")[2] for u in d["next"]], ["Dog-Chapitre-2-5-FR_4.html", "Dog-Chapitre-3-FR_5.html"])
 
 
 if __name__ == "__main__":
