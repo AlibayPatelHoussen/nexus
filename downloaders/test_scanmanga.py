@@ -5,11 +5,13 @@ import http.server
 import io
 import json
 import os
+import struct
 import sys
 import tempfile
 import threading
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -64,6 +66,21 @@ LAZY_READER = "<img src='/logo.png'>" + "".join(f'<img src="data:image/gif;base6
 SCRIPT_READER = """<select><option>Page 1</option><option>Page 2</option><option>Page 3</option><option>Page 4</option></select><div id="r"></div>
 <script>let n = 0; const add = () => { if (n < %d) { const i = new Image(); i.dataset.src = '/scans/2/' + (++n) + '.jpg'; i.style = 'display:block;height:2500px'
   document.getElementById('r').append(i) } }; add(); addEventListener('scroll', add)</script>"""
+# As the site's own: a box per page, its picture made in the page when it comes near (blob:), the second let go once shown
+BLOB_READER = """<div id="r"></div><script>
+for (let n = 1; n <= 4; n++) { const b = document.createElement('div'); b.className = 'image-container strip'; b.style = 'height:3000px'; r.append(b)
+  new IntersectionObserver(async ([e], o) => { if (!e.isIntersecting || n === %d) return; o.disconnect()
+    const blob = await (await fetch('/real/' + n + '.png')).blob(); const i = new Image(); i.src = URL.createObjectURL(blob)
+    if (n === 2) i.onload = () => URL.revokeObjectURL(i.src); b.append(i) }).observe(b) }
+</script>"""
+
+
+def png(n):
+    """A real picture, 2 px wide and n + 1 px high."""
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, n + 1, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress((b"\0" + bytes(6)) * (n + 1))) + chunk(b"IEND", b"")
+
+
 # Cloudflare's page: a script sets the cookie, then the page is asked again
 CHECK = "<title>Un instant…</title><script>setTimeout(() => { document.cookie = 'cf_clearance=%s;path=/'; location.reload() }, 300)</script>"
 
@@ -73,6 +90,7 @@ class ScanManga(unittest.TestCase):
 
     def setUp(self):
         self.good, self.asked, self.opened, self.reader_pages, self.refuse, self.closed = "s1", [], [], 4, None, False
+        self.stuck = 0
         outer = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -102,9 +120,12 @@ class ScanManga(unittest.TestCase):
                     if self.headers.get("Referer") != sm.SITE + "/" and "/lecture-en-ligne/" not in self.headers.get("Referer", ""):
                         return self.send(404, "")
                     return self.send(200, JPEG + path.encode(), "image/jpeg")
+                if path.startswith("/real/"):
+                    return self.send(200, png(int(path[6])), "image/png")
                 body = {"/": HOME, "/11446/Beware-of-the-Dog.html": TITLE_PAGE, "/search": json.dumps(SEARCH),
                         "/lecture-en-ligne/Dog-Chapitre-1-FR_1.html": LAZY_READER,
-                        "/lecture-en-ligne/Dog-Chapitre-2-FR_3.html": SCRIPT_READER % outer.reader_pages}.get(path)
+                        "/lecture-en-ligne/Dog-Chapitre-2-FR_3.html": SCRIPT_READER % outer.reader_pages,
+                        "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html": BLOB_READER % outer.stuck}.get(path)
                 self.send(200 if body else 404, body or "")
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -321,6 +342,26 @@ class ScanManga(unittest.TestCase):
         self.assertEqual(self.download("2"), 0, self.out.getvalue())
         with zipfile.ZipFile(self.dest / "Beware of the Dog!" / "VF" / "Chapitre 2.cbz") as z:
             self.assertEqual([z.read(n) for n in z.namelist()], [JPEG + f"/scans/2/{n}.jpg".encode() for n in (1, 2, 3, 4)])
+
+    @unittest.skipIf(CHROME is None, "nodriver, Chrome or a DISPLAY missing")
+    def test_the_sites_reader(self):
+        """Pictures without an address: read in Chrome, in order, as the site made them (drawn again when let go)."""
+        sm._browse = self.real_browse
+        self.assertEqual(self.download("3"), 0, self.out.getvalue())
+        with zipfile.ZipFile(self.dest / "Beware of the Dog!" / "VF" / "Chapitre 3.cbz") as z:
+            pages = [z.read(n) for n in z.namelist()]
+        self.assertEqual([struct.unpack(">I", p[20:24])[0] for p in pages], [2, 3, 4, 5])
+        self.assertEqual([pages[0], pages[2], pages[3]], [png(1), png(3), png(4)])
+        self.assertEqual(self.lines("progress")[-1]["pages_total"], 4)
+
+    @unittest.skipIf(CHROME is None, "nodriver, Chrome or a DISPLAY missing")
+    def test_a_page_that_does_not_come_fails_the_chapter(self):
+        sm._browse, self.stuck = self.real_browse, 3
+        self.addCleanup(setattr, sm, "PAGE_WAIT", sm.PAGE_WAIT)
+        sm.PAGE_WAIT = 2
+        self.assertEqual(self.download("3"), 2)
+        self.assertIn("La page 3 sur 4", self.lines("error")[0]["message"])
+        self.assertEqual(list(self.dest.iterdir()), [])
 
 
 if __name__ == "__main__":

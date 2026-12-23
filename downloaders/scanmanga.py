@@ -37,6 +37,7 @@ import nexus_cli
 JSON_MODE = nexus_cli.early_json()
 
 import asyncio
+import base64
 import fcntl
 import ipaddress
 import json
@@ -343,7 +344,7 @@ class Session:
                 try:
                     with screen():
                         self.data, extra = asyncio.run(_browse(url, read))
-                except SiteError:
+                except (SiteError, LookupError):
                     raise
                 except ImportError:
                     raise SiteError("nodriver n'est pas installé (pip install nodriver)")
@@ -574,6 +575,52 @@ def static_pages(html, base):
     return pick_pages([{"urls": [i.get(a) for a in LAZY if i.get(a)]} for i in soup(html).find_all("img")], base)
 
 
+# The site's reader (December 2026): a box per page, its picture made in the page (blob:, no address to ask) as one comes near.
+# → {data} its bytes as the site made them, {png} drawn again if the page let them go, {url} an ordinary picture, else {none}
+BOXES = ".image-container"
+BOX_PAGE = """(async () => {
+  const box = document.querySelectorAll(%s)[%d]
+  let img = null
+  for (let i = 0; i < %d; i++) {
+    if (i %% 8 === 0) box.scrollIntoView()
+    img = [...box.querySelectorAll('img')].find((x) => /^(blob|https?):/.test(x.src) && x.complete && x.naturalWidth > 1)
+    if (img) break
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  if (!img) return JSON.stringify({none: box.outerHTML.slice(0, 200)})
+  if (!img.src.startsWith('blob:')) return JSON.stringify({url: img.src})
+  const text = (blob) => new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(blob) })
+  try { return JSON.stringify({data: await text(await (await fetch(img.src)).blob())}) } catch { /* let go by the page once shown */ }
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight
+  c.getContext('2d').drawImage(img, 0, 0)
+  return JSON.stringify({png: await text(await new Promise((ok) => c.toBlob(ok, 'image/png')))})
+})()"""
+PAGE_WAIT = 40              # seconds a page of the reader has to show
+
+
+async def _read_boxes(tab, progress=None):
+    """In Chrome, on a chapter: each page of the site's reader, in order → [bytes or address]; [] for another reader.
+    One that does not come fails the chapter: never one cut short."""
+    count, pages = 0, []
+    for _ in range(20):         # the reader is made just after the page
+        count = await tab.evaluate(f"document.querySelectorAll({json.dumps(BOXES)}).length")
+        if count:
+            break
+        await asyncio.sleep(0.5)
+    while len(pages) < count:
+        n = len(pages)
+        got = json.loads(await tab.evaluate(BOX_PAGE % (json.dumps(BOXES), n, PAGE_WAIT * 4), await_promise=True))
+        page = got.get("url") or base64.b64decode(got.get("data") or got.get("png") or "")
+        if not page or (isinstance(page, bytes) and not image_ext(page)):
+            raise LookupError(f"La page {n + 1} sur {count} ne s'affiche pas dans le lecteur du site")
+        pages.append(page)
+        # Read again: a reader may add boxes as one goes down
+        count = max(count, await tab.evaluate(f"document.querySelectorAll({json.dumps(BOXES)}).length"))
+        if progress:
+            progress(len(pages), count)
+    return pages
+
+
 # What a reader whose pages are not found is made of: said in the error, to see what the site changed
 SEEN = """(() => {
   const n = {}
@@ -599,8 +646,9 @@ async def _read_pages(tab):
     return pages, count, await tab.evaluate(SEEN)
 
 
-def chapter_pages(url):
-    """The addresses of a chapter's pages, in order: in the page as it is, else from its reader run by Chrome."""
+def chapter_pages(url, progress=None):
+    """A chapter's pages, in order: their addresses when the page gives them, else what its reader shows in Chrome
+    (bytes: `_read_boxes`)."""
     session = SESSION.current()
     try:
         r = SESSION.get(url, session)
@@ -610,7 +658,10 @@ def chapter_pages(url):
         pages = []
     if len(pages) > 1:
         return pages
-    pages, count, seen = SESSION.browse(url, _read_pages)
+    async def read(tab):
+        boxes = await _read_boxes(tab, progress)
+        return (boxes, len(boxes), "") if boxes else await _read_pages(tab)
+    pages, count, seen = SESSION.browse(url, read)
     if not pages:
         raise LookupError(f"Pages introuvables dans le lecteur du site (images : {seen})")
     # Never a chapter cut short taken for a whole one
@@ -664,7 +715,12 @@ def download_chapter(chapter, folder, index, total):
         return "skipped"
     emit("item_start", name=item, index=index, total=total)
     try:
-        urls = chapter_pages(chapter["url"])
+        throttle = nexus_cli.Throttle(0.4)
+
+        def told(page, pages):
+            if throttle.ready(page == pages):
+                emit("progress", item=item, chapter=index, chapters_total=total, page=page, pages_total=pages)
+        urls = chapter_pages(chapter["url"], told)
     except LookupError as e:
         emit("error", message=str(e), item=item, fatal=False)
         return "failed"
@@ -676,14 +732,16 @@ def download_chapter(chapter, folder, index, total):
     final = Path(folder) / f"{item}.cbz"
     work = final.with_name(".part-" + final.stem)
     work.mkdir(parents=True, exist_ok=True)
-    throttle = nexus_cli.Throttle(0.4)
 
     def one(args):
         i, url = args
+        # Read in Chrome: already here, and never mixed with the pages of an earlier try
         for old in work.glob(f"{i:04d}.*"):
-            if old.stat().st_size > 0:
+            if isinstance(url, bytes):
+                old.unlink()
+            elif old.stat().st_size > 0:
                 return old
-        got = fetch_page(url, chapter["url"])
+        got = (url, image_ext(url)) if isinstance(url, bytes) else fetch_page(url, chapter["url"])
         if not got:
             return None
         dest = work / f"{i:04d}.{got[1]}"
@@ -697,8 +755,7 @@ def download_chapter(chapter, folder, index, total):
         try:
             for got in pool.map(one, list(enumerate(urls, 1))):
                 pages.append(got)
-                if throttle.ready(len(pages) == len(urls)):
-                    emit("progress", item=item, chapter=index, chapters_total=total, page=len(pages), pages_total=len(urls))
+                told(len(pages), len(urls))
         except SiteError as e:
             pool.shutdown(wait=False, cancel_futures=True)
             emit("error", message=str(e), item=item, fatal=False)

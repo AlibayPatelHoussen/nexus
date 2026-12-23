@@ -6,6 +6,7 @@ All notable changes to Nexus will be documented here.
 
 ### Fixed — scan-manga: Cloudflare's box came back after each tick
 - Chrome says what it is, a computer's, and the script reads www.scan-manga.com: shown as a phone, the owner's tick was refused
+- A chapter's pages are read in the site's own reader, which gives them no address; a page that does not come fails the chapter
 
 ### Fixed — scan-manga: Chrome did not start on the server
 - It gets 25 s to start (3 before, too short while every site is searched), does without its sandbox only where the system refuses it (Ubuntu 24.04), Ubuntu's snap is left aside, and the error says what Chrome said
