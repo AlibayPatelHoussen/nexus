@@ -344,7 +344,18 @@ function launch(job: TranscodeJob, segment: number) {
   job.restartedAt = Date.now()
   job.done = false
   job.failed = null
-  if (job.vod && job.cuts) { void launchRemux(job, segment); return }
+  if (job.vod && job.cuts) {
+    const run = launchRemux(job, segment)
+    const { gen } = job
+    // The temporary disk full, or no longer there: this conversion fails, not the whole server
+    run.catch((err: Error) => {
+      if (gen !== job.gen) return
+      job.failed = err.message
+      job.done = true
+      logger.error(`Transcode ${job.id} failed: ${err.message}`)
+    })
+    return
+  }
   const from = job.vod ? segment * SEGMENT_SECONDS : job.start
   spawnJob(job, ffmpegArgs(job.filePath, job.mode, from, job.dir, job.vod ? segment : undefined, job.audioCopy, job.audio))
 }

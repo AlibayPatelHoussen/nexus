@@ -1,7 +1,7 @@
 import { api } from './api'
 import { getStreamToken, withStreamToken } from './streamToken'
 import {
-  PAGE_WIDTH, available, deleteChapter, deleteKey, getJson, getPage, putJson, putPage, putPdf,
+  PAGE_WIDTH, available, deleteChapter, deleteKey, getJson, getPage, putJson, putPage, putPdf, storedNames,
 } from './readerCache'
 import { clearIndex, keptMediaIds, readIndex, writeIndex, type OfflineCount, type OfflineIndex } from './offlineIndex'
 import { chapterVersions } from '@/components/media/chapterVersions'
@@ -13,6 +13,9 @@ import type { Chapter, MediaItem } from '@/types'
  * then opens offline too: service worker). Chapters already read leave on their own.
  *
  * Pages are the reader's (readerCache, same keys): a kept chapter opens instantly online too.
+ *
+ * A chapter is said to be on the device only when every page of it really is: when there is no
+ * room left the download stops and says so; pages the system took back are downloaded again.
  */
 
 export type OfflineMedia = MediaItem & { chapters?: Chapter[] }
@@ -175,6 +178,14 @@ export function noteRead(mediaId: string, chapterId: string, version?: string | 
 }
 
 // ─── Downloads: one title, one chapter at a time ─────────────────────────────
+/** The device refuses to keep more */
+class DeviceFullError extends Error {
+  constructor() { super('Plus de place sur cet appareil') }
+}
+const stored = (ok: boolean) => { if (!ok) throw new DeviceFullError() }
+/** The server answers, but not with the page (≠ no connection: « En attente de connexion ») */
+class ServerError extends Error {}
+
 const aborts = new Map<string, AbortController>()
 const queue = new Set<string>()
 let running: Promise<void> | null = null
@@ -207,12 +218,10 @@ async function syncTitle(mediaId: string) {
   }
   try {
     // The chapters as the server has them now (else as kept: the removals still happen)
-    let media: OfflineMedia | null = null
-    try {
-      media = (await api.get<{ data: OfflineMedia }>(`/media/${mediaId}`, { signal: ctrl.signal, timeout: 15_000 })).data.data
-      await putJson(mediaKey(mediaId), media)
-    } catch { media = await offlineMedia(mediaId) }
+    const now = await api.get<{ data: OfflineMedia }>(`/media/${mediaId}`, { signal: ctrl.signal, timeout: 15_000 }).then((r) => r.data.data, () => null)
+    const media = now ?? await offlineMedia(mediaId)
     if (!media || ctrl.signal.aborted) { done(null); return }
+    if (now) stored(await putJson(mediaKey(mediaId), now))
 
     // The switch's chapters (from the one read last), then the ones chosen by hand
     const index = readIndex()
@@ -232,7 +241,11 @@ async function syncTitle(mediaId: string) {
       if (ctrl.signal.aborted) break
       if (readIndex().chapters[ch.id] || !stillWanted(ch.id)) continue
       if (!navigator.onLine) { done('En attente de connexion'); return }
-      const { bytes, pages } = await downloadChapter(mediaId, ch.id, ctrl.signal)
+      const { bytes, pages } = await downloadChapter(mediaId, ch.id, ctrl.signal).catch(async (err) => {
+        // Half a chapter is of no use: its room is given back
+        if (err instanceof DeviceFullError) await deleteChapter(ch.id)
+        throw err
+      })
       if (ctrl.signal.aborted || !stillWanted(ch.id)) { await deleteChapter(ch.id); continue }
       writeIndex((i) => { i.chapters[ch.id] = { mediaId, bytes, pages, at: Date.now() } })
       refreshIndex()
@@ -241,7 +254,7 @@ async function syncTitle(mediaId: string) {
   } catch (err) {
     if (ctrl.signal.aborted) { done(null); return }
     const e = err as { response?: unknown; message?: string }
-    done(e.response ? (e.message || 'Erreur du serveur') : 'En attente de connexion')
+    done(err instanceof DeviceFullError || err instanceof ServerError || e.response ? (e.message || 'Erreur du serveur') : 'En attente de connexion')
   } finally {
     if (aborts.get(mediaId) === ctrl) aborts.delete(mediaId)
   }
@@ -256,10 +269,10 @@ async function downloadChapter(mediaId: string, chapterId: string, signal: Abort
   if (data.type === 'pdf' && data.pdfUrl) {
     progress(0, 1)
     const res = await fetch(withStreamToken(data.pdfUrl, token), { signal })
-    if (!res.ok) throw new Error(`PDF : erreur ${res.status}`)
+    if (!res.ok) throw new ServerError(`PDF : erreur ${res.status}`)
     const blob = await res.blob()
-    await putPdf(chapterId, blob)
-    await putJson(manifestKey(chapterId), { type: 'pdf', pages: [] } satisfies ChapterManifest)
+    stored(await putPdf(chapterId, blob))
+    stored(await putJson(manifestKey(chapterId), { type: 'pdf', pages: [] } satisfies ChapterManifest))
     progress(1, 1)
     return { bytes: blob.size, pages: 0 }
   }
@@ -269,25 +282,47 @@ async function downloadChapter(mediaId: string, chapterId: string, signal: Abort
   let done = 0
   progress(0, pages.length)
   let next = 0
+  let failed = false
   const worker = async () => {
-    while (next < pages.length && !signal.aborted) {
+    while (next < pages.length && !signal.aborted && !failed) {
       const n = ++next
       const p = pages[n - 1]
       const hit = await getPage(chapterId, n)
       let blob = hit
       if (!blob) {
         const res = await fetch(withStreamToken(`${p.url}${p.url.includes('?') ? '&' : '?'}w=${PAGE_WIDTH}`, token), { signal })
-        if (!res.ok) throw new Error(`page ${n} : erreur ${res.status}`)
+        if (!res.ok) throw new ServerError(`Page ${n} : erreur ${res.status}`)
         blob = await res.blob()
-        await putPage(chapterId, n, blob)
+        stored(await putPage(chapterId, n, blob))
       }
       bytes += blob.size
       progress(++done, pages.length)
     }
   }
-  await Promise.all([worker(), worker(), worker()])
-  await putJson(manifestKey(chapterId), { type: 'images', pages: pages.map((p) => ({ name: p.name })) } satisfies ChapterManifest)
+  // (all three ended before going on: none writes a page after the chapter was removed)
+  const ends = await Promise.allSettled([worker(), worker(), worker()].map((w) => w.catch((err) => { failed = true; throw err })))
+  const error = ends.find((e) => e.status === 'rejected')
+  if (error) throw error.reason
+  stored(await putJson(manifestKey(chapterId), { type: 'images', pages: pages.map((p) => ({ name: p.name })) } satisfies ChapterManifest))
   return { bytes, pages: pages.length }
+}
+
+/** Chapters said to be on the device that no longer are, whole (the system took the room back): to download again */
+async function checkKept() {
+  const ids = Object.keys(readIndex().chapters)
+  if (!ids.length) return
+  const there = await storedNames()
+  if (!there) return
+  const gone: string[] = []
+  for (const id of ids) {
+    const manifest = await offlineManifest(id)
+    const whole = manifest?.type === 'pdf' ? there.has(`${id}/pdf`)
+      : !!manifest && manifest.pages.every((_, i) => there.has(`${id}/page/${i + 1}`))
+    if (!whole) gone.push(id)
+  }
+  if (!gone.length) return
+  writeIndex((i) => { for (const id of gone) delete i.chapters[id] })
+  refreshIndex()
 }
 
 /** On start and when the connection comes back: what was left to download */
@@ -297,5 +332,5 @@ export function startOfflineSync() {
   started = true
   window.addEventListener('online', () => { void syncOffline() })
   tellServiceWorker()
-  if (keptMediaIds().length) void syncOffline()
+  if (keptMediaIds().length) void checkKept().then(() => syncOffline())
 }

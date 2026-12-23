@@ -75,7 +75,7 @@ See [`backend/.env.example`](backend/.env.example) for all required variables.
 
 Key variables:
 - `JWT_SECRET` — minimum 64 characters, random string (`JWT_REFRESH_SECRET` recommended too)
-- `MEDIA_ROOT` — non-admin users can only stream files inside this directory
+- `FILMS_PATH`, `SERIES_PATH`, `ANIMES_PATH`, `MANGA_PATH`, `YOUTUBE_PATH` — the library folders: non-admin users can only read files inside them
 - `TMDB_API_KEY` — get one free at [themoviedb.org](https://www.themoviedb.org/settings/api)
 - `DB_*` — PostgreSQL connection details
 
@@ -156,7 +156,7 @@ POST   /api/media/:id/episodes/watched   ({ episodeIds, watched }: séries / ani
 GET    /api/media/:id/reading            (this account's progress in a manga)
 POST   /api/media/:id/reading            ({ chapterIds, read }: « Marquer comme lu / non lu »)
 POST   /api/media/chapters/:id/reading   ({ page, total }: the reader, 0-based page)
-POST   /api/media/scan
+POST   /api/media/scan                       (admins)
 
 GET    /api/services
 PATCH  /api/services/:name/toggle

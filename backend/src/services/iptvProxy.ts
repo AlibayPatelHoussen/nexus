@@ -16,9 +16,10 @@ import { iptvFetch } from './iptvVpn'
  *
  * Safety (no open proxy):
  * - the entry point is a catalogue stream (channel id + stream index), never a URL from the client;
- * - every address inside a relayed playlist (variants, segments, keys, subtitles) is rewritten
- *   to /seg with an HMAC signature of (channel, stream, url): only addresses the playlists
- *   themselves gave can be fetched;
+ * - every address inside a relayed playlist (variants, segments, keys, subtitles) is given to the
+ *   player encrypted (/seg?a=…), bound to its channel and stream: only addresses the playlists
+ *   themselves gave can be fetched, and none is shown. A paid subscription puts its name and
+ *   password in them (« …/live/name/password/123.ts »): not for the browser, nor for the access log;
  * - local / private addresses are refused (except IPTV_ALLOW_PRIVATE=1, for tests);
  * - timeouts, a size limit on playlists, the upstream request is aborted when the player leaves.
  */
@@ -28,13 +29,37 @@ const HEADER_TIMEOUT = 20_000
 const MAX_PLAYLIST = 2 * 1024 * 1024
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
-const key = () => `iptv:${process.env.JWT_SECRET ?? ''}`
-export const signUrl = (id: string, s: number, url: string) =>
-  crypto.createHmac('sha256', key()).update(`${id}|${s}|${url}`).digest('base64url').slice(0, 24)
-export function validUrlSignature(id: string, s: number, url: string, sig: unknown): boolean {
-  if (typeof sig !== 'string') return false
-  const a = Buffer.from(signUrl(id, s, url)), b = Buffer.from(sig)
-  return a.length === b.length && crypto.timingSafeEqual(a, b)
+// ─── Addresses given to the player (AES-256-GCM: unreadable and unforgeable) ──────────────
+const IV = 12
+const TAG = 16
+let keys: { secret: string; address: Buffer; nonce: Buffer } | null = null
+function sealKeys() {
+  const secret = process.env.JWT_SECRET ?? ''
+  if (keys?.secret !== secret) {
+    const derive = (use: string) => Buffer.from(crypto.hkdfSync('sha256', secret, '', `nexus iptv ${use}`, 32))
+    keys = { secret, address: derive('address'), nonce: derive('nonce') }
+  }
+  return keys
+}
+
+/** The address as the player gets it. The nonce is drawn from the address: the same segment keeps
+ *  the same one each time a live playlist is read again. */
+export function sealUrl(id: string, s: number, url: string): string {
+  const { address, nonce } = sealKeys()
+  const iv = crypto.createHmac('sha256', nonce).update(`${id}|${s}|${url}`).digest().subarray(0, IV)
+  const c = crypto.createCipheriv('aes-256-gcm', address, iv, { authTagLength: TAG }).setAAD(Buffer.from(`${id}|${s}`))
+  return Buffer.concat([iv, c.update(url, 'utf8'), c.final(), c.getAuthTag()]).toString('base64url')
+}
+
+/** The address back; null when it was not given by Nexus for this very stream. */
+export function openUrl(id: string, s: number, sealed: unknown): string | null {
+  if (typeof sealed !== 'string' || !/^[\w-]{40,6000}$/.test(sealed)) return null
+  const data = Buffer.from(sealed, 'base64url')
+  try {
+    const d = crypto.createDecipheriv('aes-256-gcm', sealKeys().address, data.subarray(0, IV), { authTagLength: TAG })
+      .setAAD(Buffer.from(`${id}|${s}`)).setAuthTag(data.subarray(-TAG))
+    return Buffer.concat([d.update(data.subarray(IV, -TAG)), d.final()]).toString('utf8')
+  } catch { return null }
 }
 
 function privateIp(ip: string): boolean {
@@ -82,22 +107,24 @@ async function upstream(url: string, stream: IptvStream, req: Request, signal: A
 
 const isPlaylistType = (type: string | null) => !!type && /mpegurl|m3u/i.test(type)
 
-/** Rewrites every URI of an HLS playlist to the signed relay. */
+/** Rewrites every URI of an HLS playlist to the relay. No address of the source is left in it. */
 export function rewritePlaylist(text: string, base: string, toRelay: (absolute: string) => string): string {
   const abs = (u: string) => { try { return new URL(u.trim(), base).toString() } catch { return null } }
   return text.split(/\r?\n/).map((line) => {
     const t = line.trim()
     if (!t) return line
     if (t.startsWith('#')) {
-      // URI="…" in #EXT-X-KEY, #EXT-X-MAP, #EXT-X-MEDIA, #EXT-X-I-FRAME-STREAM-INF, #EXT-X-SESSION-KEY…
-      return line.replace(/URI="([^"]+)"/g, (m, u: string) => {
+      // URI="…" in #EXT-X-KEY, #EXT-X-MAP, #EXT-X-MEDIA, #EXT-X-I-FRAME-STREAM-INF, #EXT-X-SESSION-KEY…;
+      // an address anywhere else in a tag (the guide's, an advertiser's list) is of no use to the player
+      return line.replace(/URI="([^"]+)"|https?:\/\/[^\s"',]+/gi, (m, u?: string) => {
+        if (u === undefined) return ''
         if (u.startsWith('data:') || u.startsWith('skd:')) return m
         const a = abs(u)
-        return a ? `URI="${toRelay(a)}"` : m
+        return a ? `URI="${toRelay(a)}"` : 'URI=""'
       })
     }
     const a = abs(t)
-    return a ? toRelay(a) : line
+    return a ? toRelay(a) : ''
   }).join('\n')
 }
 

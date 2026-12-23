@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS media_items (
   tmdb_id         INTEGER,
   tmdb_kind       VARCHAR(5),      -- 'movie' | 'tv': TMDB catalogue of tmdb_id (NULL: by type; an anime film is 'movie')
   anilist_id      INTEGER,
-  meta_checked_at TIMESTAMPTZ,     -- anime: last AniList / TMDB match by the scanner (NULL: to look up again)
+  meta_checked_at TIMESTAMPTZ,     -- anime: last AniList / TMDB match by the scanner (NULL: to look up again);
+                                   -- film, series: its match was checked against its file name (NULL: not yet)
   mangadex_id     VARCHAR(100),
   match_manual    BOOLEAN NOT NULL DEFAULT FALSE,   -- manga: the work chosen by an admin (« Pas le bon titre ? »), never looked up again
   origin          VARCHAR(10),     -- manga: 'manga' | 'manhwa' | 'manhua' | 'comics' (NULL: not looked up yet)

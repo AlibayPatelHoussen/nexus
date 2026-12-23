@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { randomUUID } from 'crypto'
 import { query } from '../config/database'
-import { UnauthorizedError, ConflictError, NotFoundError } from '../utils/errors'
+import { UnauthorizedError, ConflictError, NotFoundError, WrongPasswordError } from '../utils/errors'
 import { secretFor, verifyToken } from '../middleware/auth'
 import type { JwtPayload, TokenType } from '../middleware/auth'
 import { AccountExpiredError, forgetSessions, isExpired } from './sessions'
@@ -285,7 +285,7 @@ export class AuthService {
 
     const user = result.rows[0]
     const isValid = await bcrypt.compare(currentPassword, user.password)
-    if (!isValid) throw new UnauthorizedError('Current password is incorrect')
+    if (!isValid) throw new WrongPasswordError()
 
     const hashed = await bcrypt.hash(newPassword, SALT_ROUNDS)
     const { rows } = await query<{ session_version: number }>(
@@ -324,7 +324,7 @@ export class AuthService {
     const result = await query<User>('SELECT * FROM users WHERE id = $1', [userId])
     if (result.rows.length === 0) throw new NotFoundError('User')
     const user = result.rows[0]
-    if (!await bcrypt.compare(currentPassword, user.password)) throw new UnauthorizedError('Current password is incorrect')
+    if (!await bcrypt.compare(currentPassword, user.password)) throw new WrongPasswordError()
 
     // Unique without regard to case, and never someone else's e-mail (login takes both)
     const taken = await query(

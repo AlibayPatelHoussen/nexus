@@ -209,7 +209,8 @@ export async function convertStream(id: string, s: number, token: string, launch
   try {
     content = await probe(id, s, token)
   } catch (err) {
-    logger.debug(`IPTV conversion ${id}|${s}: stream not read (${(err as Error).message.split('\n')[0]})`)
+    const said = String((err as { stderr?: string }).stderr ?? '').trim().split('\n').pop()
+    logger.debug(`IPTV conversion ${id}|${s}: stream not read (${said || (err as Error).message.split('\n')[0]})`)
     return { ...unknown, convert: false, reason: 'unreadable' }
   }
   const found = { video: content.video, audio: content.audio, interlaced: content.interlaced, plain: content.plain }

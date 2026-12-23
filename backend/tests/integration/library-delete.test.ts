@@ -47,6 +47,29 @@ describe('DELETE /api/media/:id — deleted everywhere', () => {
     expect(await exists('episodes', epRow.rows[0].id)).toBe(false)
   })
 
+  it('a folder’s name is taken letter by letter: « Labo_Serie » never takes « Labo Serie » with it', async () => {
+    const names = ['Labo_Serie', 'Labo Serie', 'Labo-Serie', 'Labo%', 'Labo_Serie 2']
+    const show: Record<string, { id: string; episode: string }> = {}
+    for (const name of names) {
+      const dir = path.join(ROOT, 'series', name)
+      const ep = path.join(dir, 'E01.mp4')
+      write(ep)
+      const id = await media('serie', dir, name)
+      const { rows } = await query<{ id: string }>(
+        `INSERT INTO episodes (media_item_id, season, episode_number, file_path) VALUES ($1, 1, 1, $2) RETURNING id`, [id, ep])
+      show[name] = { id, episode: rows[0].id }
+    }
+    const left = async () => {
+      const there: string[] = []
+      for (const n of names) if (await exists('media_items', show[n].id) && await exists('episodes', show[n].episode)) there.push(n)
+      return there
+    }
+    expect((await request(app).delete(`/api/media/${show['Labo_Serie'].id}`).set(admin)).status).toBe(200)
+    expect(await left()).toEqual(['Labo Serie', 'Labo-Serie', 'Labo%', 'Labo_Serie 2'])
+    expect((await request(app).delete(`/api/media/${show['Labo%'].id}`).set(admin)).status).toBe(200)
+    expect(await left()).toEqual(['Labo Serie', 'Labo-Serie', 'Labo_Serie 2'])
+  })
+
   it('a film alone in its folder: the whole folder', async () => {
     const film = path.join(ROOT, 'films', 'Film (2024)', 'Film.2024.1080p.mkv')
     write(film)

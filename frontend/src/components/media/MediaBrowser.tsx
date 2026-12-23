@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, LayoutGrid, List, MoreHorizontal, RotateCw, Search, WifiOff } from 'lucide-react'
-import toast from 'react-hot-toast'
 import { mediaService } from '@/services/mediaService'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useAuthStore } from '@/stores/authStore'
@@ -26,6 +25,7 @@ import { VIDEO_SECTIONS, SectionMenu, SearchButton, SearchBarOpen } from './Phon
 import { useContextMenu } from '@/components/ui/useContextMenu'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useAutoScan } from '@/hooks/useAutoScan'
+import { useLibraryScan } from '@/hooks/useLibraryScan'
 import { offlineTitles } from '@/services/offlineManga'
 
 export interface BrowserTab {
@@ -88,7 +88,6 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
   const [genre,    setGenre]    = useState('')
   const [year,     setYear]     = useState('')
   const [page,     setPage]     = useState(1)
-  const [scanning, setScanning] = useState(false)
   const [view,     setViewRaw]  = useState<View>(readView)
   const [filters,  setFilters]  = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -164,15 +163,8 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
     { title: 'Webtoons', items: items.filter((i) => i.webtoon) },
   ].filter((r) => r.items.length > 0), [items, books])
 
-  async function scan() {
-    setScanning(true)
-    try {
-      await mediaService.scan(tab.scanType)
-      toast.success('Analyse lancée : les nouveaux titres apparaissent dans quelques instants.')
-      setTimeout(() => qc.invalidateQueries({ queryKey: ['media'] }), 4000)
-    } catch { toast.error('L’analyse n’a pas pu démarrer.') }
-    finally { setScanning(false) }
-  }
+  const { scanning, scan: scanLibrary } = useLibraryScan(() => void qc.invalidateQueries({ queryKey: ['media'] }))
+  const scan = () => void scanLibrary(tab.scanType)
   const showGenre = (g: string) => { setGenre(g); setPage(1); document.getElementById('main')?.scrollTo?.({ top: 0 }); window.scrollTo?.({ top: 0 }) }
 
   /* ── Chrome ─────────────────────────────────────────────────────────── */

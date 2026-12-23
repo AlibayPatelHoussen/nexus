@@ -11,10 +11,12 @@ import { authenticate, authenticateStream, requireAdmin, requireMedia } from '..
 import { forgetPaths } from '../services/libraryDelete'
 import { sudoLimiter } from '../middleware/rateLimit'
 import { elevatedDelete } from '../services/elevatedDelete'
-import { FilesService, assertAllowed, isInsideDir, sanitizePath, secretReason } from '../services/files'
+import { FilesService, assertAllowed, sanitizePath, secretReason } from '../services/files'
 import { DLNA_STREAM_HEADERS } from '../services/cast'
 import { planZip, sendZip, zipName } from '../services/zipDownload'
 import { contentDisposition } from '../utils/contentDisposition'
+import { isLibraryFile } from '../utils/libraryFolders'
+import { openToRead, send } from '../utils/sendFile'
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 import { query } from '../config/database'
 import { archivePages, chapterKind } from '../services/chapters'
@@ -23,8 +25,6 @@ import {
   decide, getJob, hasFfmpeg, jobStatus, probe, rewritePlaylist, segmentFile, startJob, stopJob,
   vodPlaylist, waitForPlaylist, type ClientCaps,
 } from '../services/transcode'
-
-const MEDIA_ROOT = process.env.MEDIA_ROOT || '/media'
 
 /** Upload into a folder Nexus cannot write to: received in `tmp`, moved with sudo */
 interface SudoUploadRequest extends Request {
@@ -66,14 +66,14 @@ export function parseRange(header: string, size: number): { start: number; end: 
 
 /**
  * Resolve a requested path for read-only media access.
- * Admins can read anything; other users are confined to MEDIA_ROOT.
+ * Admins can read anything; other users only the library's files.
  */
 async function resolveReadable(req: Request): Promise<string> {
   const raw = req.query.path
   if (typeof raw !== 'string' || !raw) throw new ValidationError('path is required')
   const filePath = sanitizePath(raw)
 
-  if (req.user!.role !== 'admin' && !(await isInsideDir(MEDIA_ROOT, filePath))) {
+  if (req.user!.role !== 'admin' && !(await isLibraryFile(filePath))) {
     throw new ForbiddenError('Access outside the media library is not allowed')
   }
   // Secrets (.env, keys…) are never sent, even to an admin
@@ -81,21 +81,15 @@ async function resolveReadable(req: Request): Promise<string> {
   return filePath
 }
 
-async function statFile(filePath: string): Promise<fs.Stats> {
-  try {
-    const stat = await fs.promises.stat(filePath)
-    if (!stat.isFile()) throw new ValidationError('Not a file')
-    return stat
-  } catch (err) {
-    if (err instanceof AppError) throw err
-    throw new NotFoundError('File')
-  }
+/** The file is there and Nexus may read it (else 404 / 403, before anything is started on it). */
+async function readable(filePath: string): Promise<void> {
+  await (await openToRead(filePath)).handle.close()
 }
 
 // ─── STREAM (video, PDF, images) — used by players & manga reader ──────────
 router.get('/stream', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
-  const { size } = await statFile(filePath)
+  const { handle, size } = await openToRead(filePath)
   const ext = path.extname(filePath).toLowerCase()
   const contentType = MIME[ext] || 'application/octet-stream'
   const isPdf = ext === '.pdf'
@@ -108,6 +102,7 @@ router.get('/stream', authenticateStream, requireMedia, asyncHandler(async (req:
   if (rangeHeader) {
     const range = parseRange(rangeHeader, size)
     if (!range) {
+      await handle.close()
       res.writeHead(416, { 'Content-Range': `bytes */${size}` })
       res.end()
       return
@@ -119,7 +114,7 @@ router.get('/stream', authenticateStream, requireMedia, asyncHandler(async (req:
       'Content-Type':   contentType,
       ...(isPdf ? { 'Content-Disposition': 'inline' } : {}),
     })
-    fs.createReadStream(filePath, range).pipe(res)
+    await send(req, res, handle, range)
     return
   }
 
@@ -130,7 +125,7 @@ router.get('/stream', authenticateStream, requireMedia, asyncHandler(async (req:
   }
   if (isPdf) headers['Content-Disposition'] = 'inline'
   res.writeHead(200, headers)
-  fs.createReadStream(filePath).pipe(res)
+  await send(req, res, handle)
 }))
 
 // ─── PLAYBACK: direct when the browser can read the file, HLS conversion otherwise ──
@@ -139,7 +134,7 @@ const capsFrom = (req: Request): ClientCaps => ({ webm: req.query.webm === '1' }
 /** How the player should read this video: direct stream, or converted (remux/transcode). */
 router.get('/play-info', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
-  await statFile(filePath)
+  await readable(filePath)
   if (!(await hasFfmpeg())) {
     res.json({ success: true, data: { mode: 'direct', duration: null, video: null, audio: null, reason: 'ffmpeg not installed', ffmpeg: false, audioTracks: [] } })
     return
@@ -158,14 +153,14 @@ router.get('/play-info', authenticateStream, requireMedia, asyncHandler(async (r
 // ─── SUBTITLES: files next to the video and text tracks inside it, as WebVTT ──
 router.get('/subtitles', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
-  await statFile(filePath)
+  await readable(filePath)
   res.json({ success: true, data: await listSubtitles(filePath) })
 }))
 
 /** One subtitle (`track` from /subtitles), its cues `offset` s earlier (converted stream starting there) */
 router.get('/subtitle', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
-  await statFile(filePath)
+  await readable(filePath)
   const track = typeof req.query.track === 'string' ? req.query.track : ''
   if (!/^(f:[^/\\\0]{1,255}|e:\d{1,3})$/.test(track)) throw new ValidationError('track is invalid')
   if (track.startsWith('f:')) await assertAllowed(path.join(path.dirname(filePath), track.slice(2)), 'read')
@@ -185,7 +180,7 @@ router.get('/subtitle', authenticateStream, requireMedia, asyncHandler(async (re
 /** Start a conversion at `start` seconds (`audio`: the sound track kept); returns the HLS playlist URL. */
 router.post('/transcode', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
-  await statFile(filePath)
+  await readable(filePath)
   if (!(await hasFfmpeg())) throw new AppError('ffmpeg is not installed on the server', 501)
 
   const info = await probe(filePath)
@@ -248,9 +243,10 @@ router.get('/transcode/:id/:segment', authenticateStream, requireMedia, asyncHan
   const job = ownJob(req)
   const file = await segmentFile(job, Number(m[1]))
   if (!file) throw new NotFoundError('Segment')
+  const { handle } = await openToRead(file)
   res.setHeader('Content-Type', 'video/mp2t')
   res.setHeader('Cache-Control', 'no-cache')
-  fs.createReadStream(file).pipe(res)
+  await send(req, res, handle)
 }))
 
 /** Player closed / seeked elsewhere: stop ffmpeg right away. */
@@ -265,7 +261,7 @@ router.get('/archive-page', authenticateStream, requireMedia, asyncHandler(async
   const { rows } = await query('SELECT folder_path FROM chapters WHERE id = $1', [String(req.query.chapter ?? '')])
   const file = rows[0]?.folder_path as string | undefined
   if (!file || chapterKind(file) !== 'archive') throw new NotFoundError('Chapter')
-  if (req.user!.role !== 'admin' && !(await isInsideDir(MEDIA_ROOT, file))) throw new ForbiddenError('Outside the media library')
+  if (req.user!.role !== 'admin' && !(await isLibraryFile(file))) throw new ForbiddenError('Outside the media library')
 
   const { zip, pages } = await archivePages(file)
   const name = pages[Number(req.query.page)]
@@ -280,7 +276,7 @@ router.get('/archive-page', authenticateStream, requireMedia, asyncHandler(async
 // ─── DOWNLOAD ───────────────────────────────────────────────────────────────
 router.get('/download', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
-  await statFile(filePath)
+  await readable(filePath)
   // The name whole in every browser, accents included (Express alone gives Chrome « _pisode.mkv »)
   res.setHeader('Content-Disposition', contentDisposition(path.basename(filePath)))
   res.sendFile(filePath, { dotfiles: 'allow' })

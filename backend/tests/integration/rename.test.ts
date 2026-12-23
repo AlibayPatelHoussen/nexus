@@ -8,6 +8,7 @@ import { query } from '../../src/config/database'
 import {
   applyRenames, episodeName, planRenames, renameAfterDownload, safeName, setRenameSettings, titleFolder, undoRenames, versionOf,
 } from '../../src/services/renamer'
+import { MediaScanner } from '../../src/services/scanner'
 import { FIXTURES, makeToken } from '../helpers'
 
 const admin = { Authorization: `Bearer ${makeToken('admin')}` }
@@ -240,6 +241,34 @@ describe('Undo, new downloads, the API', () => {
     await renameAfterDownload([a])
     expect(has(path.join(FILMS, 'Downloaded (2022) [tmdbid-1]', 'Downloaded (2022).mkv'))).toBe(true)
     expect(has(b)).toBe(true)                                              // not this download's
+  })
+
+  it('a match a scan has put right: renamed again under the right name, and the id Nexus wrote beside it follows', async () => {
+    const film = path.join(FILMS, 'Men (2022) [tmdbid-900001]', 'Men (2022).mkv')
+    const show = path.join(SERIES, '1-1 (2005) [tmdbid-900002]')
+    const known = path.join(SERIES, 'Suits (2005) [tmdbid-900003]')
+    write(film)
+    for (const [dir, source, id] of [[show, 'nexus', 900002], [known, 'movix', 34524]] as const) {
+      write(path.join(dir, 'Season 01', 'Titre S01E01.mkv'))
+      write(path.join(dir, '.nexus.json'), JSON.stringify({ source, tmdb_id: id, title: 'Titre' }))
+    }
+    const ids = [
+      await item('film', film, 'X-Men', 2000, 36657), await item('serie', show, '9-1-1', 2018, 75219), await item('serie', known, 'Suits', 2011, 34524),
+    ]
+    await episode(ids[1], path.join(show, 'Season 01', 'Titre S01E01.mkv'), 1, 1)
+    await episode(ids[2], path.join(known, 'Season 01', 'Titre S01E01.mkv'), 1, 1)
+    await MediaScanner.exclusive('films', async () => { MediaScanner.corrected.push(...ids) })
+    for (let i = 0; i < 100 && !(await pathOf('media_items', ids[2])).startsWith(path.join(SERIES, 'Suits (2011)')); i++) await new Promise((r) => setTimeout(r, 50))
+    expect(await Promise.all(ids.map((id) => pathOf('media_items', id)))).toEqual([
+      path.join(FILMS, 'X-Men (2000) [tmdbid-36657]', 'X-Men (2000).mkv'), path.join(SERIES, '9-1-1 (2018) [tmdbid-75219]'), path.join(SERIES, 'Suits (2011) [tmdbid-34524]'),
+    ])
+    expect([has(film), has(path.dirname(film)), has(show)]).toEqual([false, false, false])
+    const hint = async (dir: string) => {
+      for (let i = 0; i < 100 && !has(path.join(dir, '.nexus.json')); i++) await new Promise((r) => setTimeout(r, 50))
+      return JSON.parse(fs.readFileSync(path.join(dir, '.nexus.json'), 'utf8')) as unknown
+    }
+    expect(await hint(path.join(SERIES, '9-1-1 (2018) [tmdbid-75219]'))).toEqual({ source: 'nexus', tmdb_id: 75219, title: '9-1-1' })
+    expect(await hint(path.join(SERIES, 'Suits (2011) [tmdbid-34524]'))).toEqual({ source: 'movix', tmdb_id: 34524, title: 'Titre' })
   })
 
   it('after a download: the other title of the same show (its own folder) joins, its progress and its hint with it', async () => {

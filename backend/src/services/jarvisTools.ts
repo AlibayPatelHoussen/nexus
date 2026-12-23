@@ -266,7 +266,7 @@ const TOOLS: ToolDef[] = [
   // ── Library ──
   {
     name: 'nexus_bibliotheque',
-    description: 'Fait le point sur la bibliothèque multimédia de Nexus : nombre de films, séries, animes, mangas, vidéos YouTube, épisodes et chapitres, titres sans affiche ou non reconnus, derniers ajouts, espace disque. Pour « analyse ma bibliothèque », appelle d’abord nexus_analyser_bibliotheque puis cet outil.',
+    description: 'Fait le point sur la bibliothèque multimédia de Nexus : nombre de films, séries, animes, mangas, vidéos YouTube, épisodes et chapitres, titres sans affiche ou non reconnus, derniers ajouts, espace disque. Pour « analyse ma bibliothèque », appelle d’abord nexus_analyser_bibliotheque (si tu l’as) puis cet outil.',
     parameters: { type: 'object', properties: {
       type: { type: 'string', description: 'Bibliothèque à détailler (films, series, animes, manga, youtube). Vide = toutes.', enum: TYPE_ENUM },
     }, required: [] },
@@ -350,6 +350,7 @@ const TOOLS: ToolDef[] = [
     parameters: { type: 'object', properties: {
       type: { type: 'string', description: 'Bibliothèque (films, series, animes, manga, youtube). Vide = toutes.', enum: TYPE_ENUM },
     }, required: [] },
+    adminOnly: true,
     run: async (args) => {
       const running = MediaScanner.isRunning()
       if (running) return `Une analyse est déjà en cours (${running}). Réessaie dans quelques minutes.`
@@ -357,7 +358,15 @@ const TOOLS: ToolDef[] = [
       const types = type ? [type] : (Object.keys(LIBRARY_TYPES) as LibraryType[])
       const scan = (async () => {
         const done: string[] = []
-        for (const t of types) done.push(`${LIBRARY_NAMES[t]} : ${await scanLibrary(t)} titre(s)`)
+        for (const t of types) {
+          const r = await scanLibrary(t)
+          const issues = [
+            r.unreachable.length && 'dossier introuvable ou vide, aucun titre retiré : le disque est peut-être débranché',
+            !r.unreachable.length && r.kept && `${r.kept} titre(s) introuvables sur le disque, gardés : s’ils ont vraiment été supprimés, « Nettoyer la bibliothèque » dans les réglages les retire`,
+            r.failed.length && `${r.failed.length} dossier(s) ou fichier(s) illisibles`,
+          ].filter(Boolean)
+          done.push(`${LIBRARY_NAMES[t]} : ${r.scanned} titre(s)${issues.length ? ` (${issues.join(' ; ')})` : ''}`)
+        }
         return done
       })()
       // A big library can take minutes: answer after 90 s at most, the scan goes on

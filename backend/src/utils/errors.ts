@@ -25,6 +25,13 @@ export class UnauthorizedError extends AppError {
   }
 }
 
+/** The password typed inside a session is wrong: the session itself is fine */
+export class WrongPasswordError extends AppError {
+  constructor() {
+    super('Current password is incorrect', 401, true, 'WRONG_PASSWORD')
+  }
+}
+
 export class ForbiddenError extends AppError {
   constructor(message = 'Forbidden', code?: string) {
     super(message, 403, true, code)

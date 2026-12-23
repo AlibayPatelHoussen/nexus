@@ -1,6 +1,6 @@
 import { enrichNewTitles, syncImdb } from './imdb'
 import { indexLibrarySoon } from './keyframeIndexer'
-import { MediaScanner } from './scanner'
+import { MediaScanner, type ScanReport } from './scanner'
 import { logger } from '../utils/logger'
 
 /** Library names used by the API and the UI → media_items.type */
@@ -21,15 +21,19 @@ export function isLibraryType(type: unknown): type is LibraryType {
   return typeof type === 'string' && Object.prototype.hasOwnProperty.call(LIBRARY_TYPES, type)
 }
 
+/** A scan someone asked for: what it found, and what it could not do (nothing hidden behind a « success »). */
+export interface ScanResult extends ScanReport { scanned: number }
+
 /**
  * Full scan of one library (the « Analyser » button, Jarvis): forgets titles whose files
  * are gone, scans the folder, then enriches new titles in the background.
  * Throws ConflictError while another scan runs.
  */
-export async function scanLibrary(type: LibraryType): Promise<number> {
-  const count = await MediaScanner.exclusive(type, async () => {
+export async function scanLibrary(type: LibraryType): Promise<ScanResult> {
+  const result = await MediaScanner.exclusive(type, async () => {
     await MediaScanner.pruneDeleted(LIBRARY_TYPES[type])
-    return SCANS[type]()
+    const scanned = await SCANS[type]()
+    return { scanned, ...MediaScanner.report }
   })
   const video = type === 'films' || type === 'series' || type === 'animes'
   // New titles get their IMDb rating and artwork in the background
@@ -38,7 +42,7 @@ export async function scanLibrary(type: LibraryType): Promise<number> {
   }
   // MKV films / episodes get their keyframe index (start at once, whole film) in the background
   if (video) indexLibrarySoon()
-  return count
+  return result
 }
 
 /**

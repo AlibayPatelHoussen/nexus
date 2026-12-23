@@ -89,7 +89,9 @@ function checkPath(p: string) {
 export async function forgetPaths(paths: string[]): Promise<{ media: number; downloads: number; follows: number }> {
   const list = [...new Set(paths.map((p) => path.resolve(p)))]
   if (!list.length) return { media: 0, downloads: 0, follows: 0 }
-  const under = (col: string) => `EXISTS (SELECT 1 FROM unnest($1::text[]) d WHERE ${col} = d OR ${col} LIKE d || '/%')`
+  // starts_with, never LIKE: « _ » and « % » are ordinary letters of a folder's name (with LIKE,
+  // « Labo_Serie » also took « Labo Serie » and « Labo-Serie », their episodes and their progress)
+  const under = (col: string) => `EXISTS (SELECT 1 FROM unnest($1::text[]) d WHERE ${col} = d OR starts_with(${col}, d || '/'))`
 
   for (const job of listJobs()) if (list.some((p) => inside(path.resolve(job.filePath), p))) stopJob(job.id, 'file deleted')
 

@@ -9,6 +9,8 @@ import { forgetDevices, parseDescription, parseSsdp, probeLocation } from '../..
 
 const user = { Authorization: `Bearer ${makeToken('user')}` }
 const FILE = path.join(process.env.MEDIA_ROOT!, 'cast', 'Film (2020).mkv')
+// (the accounts other than admins read the library's folders only)
+process.env.FILMS_PATH = path.dirname(FILE)
 
 /** A fake TV: answers its description and records the commands it gets. */
 function fakeTv(description: (base: string) => string, answer: (req: http.IncomingMessage, body: string) => string = () => '') {

@@ -35,6 +35,15 @@ export function fsError(err: unknown, target?: string): AppError | null {
   }
 }
 
+/**
+ * The system says there is nothing at that path. Any other error (no right to look, a disk in
+ * error, a share that does not answer) says nothing about the file.
+ */
+export function isGone(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
 /** Name of a local user id (from /etc/passwd), or the numeric id. */
 function userName(uid: number): string {
   try {

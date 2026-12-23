@@ -47,6 +47,17 @@ it('renamed, then the episode gone from the library: still the title it was rena
   expect(res.body.data).toEqual({ mediaId, reader: 'player' })
 })
 
+it('a title whose folder only looks like the download’s is not it (« _ » is a letter like another)', async () => {
+  const near = (await query<{ id: string }>(
+    `INSERT INTO media_items (type, title, file_path) VALUES ('serie', 'Near', $1) RETURNING id`, [`${ROOT}/Ma_Serie`])).rows[0].id
+  const files = (file: string) => query(`UPDATE downloads SET progress = $2::jsonb WHERE id = $1`, [downloadId, JSON.stringify({ files: [file] })])
+  await files(`${ROOT}/Ma Serie/E1.mkv`)
+  expect((await request(app).get(`/api/downloads/${downloadId}/open`).set(admin)).status).toBe(404)
+  await files(`${ROOT}/Ma_Serie/E1.mkv`)
+  expect((await request(app).get(`/api/downloads/${downloadId}/open`).set(admin)).body.data).toEqual({ mediaId: near, reader: 'player' })
+  await query('DELETE FROM media_items WHERE id = $1', [near])
+})
+
 it('nothing of it in the library: « pas encore dans la bibliothèque »', async () => {
   await query(`UPDATE downloads SET progress = $2::jsonb WHERE id = $1`, [downloadId, JSON.stringify({ files: [`${ROOT}/Other/E1.mkv`] })])
   expect((await request(app).get(`/api/downloads/${downloadId}/open`).set(admin)).status).toBe(404)

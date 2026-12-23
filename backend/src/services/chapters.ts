@@ -1,6 +1,7 @@
 import fs from 'fs/promises'
 import path from 'path'
 import AdmZip from 'adm-zip'
+import { isGone } from '../utils/fsErrors'
 
 export const IMAGE_EXTS   = ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif']
 export const ARCHIVE_EXTS = ['.cbz', '.zip']
@@ -28,13 +29,14 @@ export function chapterKind(p: string): ChapterKind {
  * - a folder containing images (at any depth, max 4 levels),
  * - a .pdf file, a .cbz / .zip archive (anywhere in the tree),
  * - images directly in the manga folder (one-shot) → a single chapter.
+ * `unread` gets the folders that could not be read: what they hold is unknown, not gone.
  */
-export async function findChapters(root: string): Promise<FoundChapter[]> {
+export async function findChapters(root: string, unread: string[] = []): Promise<FoundChapter[]> {
   const out: FoundChapter[] = []
 
   async function walk(dir: string, depth: number) {
     let entries: import('fs').Dirent[]
-    try { entries = await fs.readdir(dir, { withFileTypes: true }) } catch { return }
+    try { entries = await fs.readdir(dir, { withFileTypes: true }) } catch (err) { if (!isGone(err)) unread.push(dir); return }
     entries = entries.filter((e) => !e.name.startsWith('.'))
 
     const images = entries.filter((e) => e.isFile() && isImage(e.name))

@@ -2,6 +2,9 @@ import fs from 'fs/promises'
 import path from 'path'
 import { query, withTransaction } from '../config/database'
 import { ConflictError } from '../utils/errors'
+import { isGone } from '../utils/fsErrors'
+import { rootOf, TITLE_KINDS, type TitleKind } from '../utils/libraryFolders'
+import { normTitle, sameTitle, titleGuesses, type TitleGuess } from '../utils/titleGuesses'
 import { chapterVersion, findChapters } from './chapters'
 import { comicsHint, type ComicsHint } from './comics'
 import { enrichComicsSoon } from './comicsInfo'
@@ -10,6 +13,7 @@ import axios from 'axios'
 import { catalogueSynopsis, tagFr } from './frenchMeta'
 import { groupFilmVersions, handOverVersions, languagesInName } from './filmVersions'
 import { groupEpisodeVersions, handOverEpisodes } from './episodeVersions'
+import { missingTitles } from './missingTitles'
 
 /** No online lookup may hold a scan (and every scan waiting behind it) longer than this. */
 const HTTP_TIMEOUT = 20_000
@@ -101,46 +105,6 @@ export function chapterTitle(name: string): string | null {
   return /^(tome|numéro|numero|one-shot|intégrale|integrale)\b/i.test(name.trim()) ? name.trim().slice(0, 100) : null
 }
 
-// ─── Parse filename ──────────────────────────────────
-export function parseFilename(filename: string): { title: string; year?: number } {
-  let name = path.basename(filename, path.extname(filename))
-
-  // Remove content in square brackets e.g. [FR-EN], [OxTorrent.com]
-  name = name.replace(/\[.*?\]/g, '')
-
-  // Series folders often carry season / episode info: "Show S02E12-22 FINAL",
-  // "Show.S01.1080p", "Show - Saison 2", "Show Complete Series" → keep the show name only
-  // (only after a separator, so titles like "Final Destination" are kept)
-  name = name
-    .replace(
-      /[\s._-]+(?:S\d{1,2}(?:[\s._-]*E\d{1,3}(?:[-–]E?\d{1,3})?)?|(?:saison|season|staffel)[\s._-]*\d+|int[ée]grale|complete|compl[eè]te?|the[\s._-]+complete[\s._-]+series)(?=$|[\s._-]).*$/i,
-      '',
-    )
-    .replace(/[\s._-]+final$/i, '')
-    .replace(/[\s._-]+$/, '')
-
-  // Extract year (handles year at end of string too)
-  const yearMatch = name.match(/(?:[^0-9]|^)(\d{4})(?:[^0-9]|$)/)
-  const year = yearMatch ? parseInt(yearMatch[1]) : undefined
-
-  // Remove year and everything after (handles year at end of string too)
-  name = name.replace(/[(_. ]\d{4}([)_. ].*|$)/, '')
-
-  // Remove common quality/source tags
-  name = name.replace(/\b(TRUEFRENCH|FRENCH|VOSTFR|MULTI|BluRay|BDRip|WEBRip|WEB[-.]DL|HDLight|HDLIGHT|720p|1080p|2160p|4K|x264|x265|HEVC|DTS|AC3|AAC|VFF|VFQ|VOA|HDR|SDR|EXTENDED|REPACK|PROPER|REMUX)\b.*/i, '')
-
-  // Replace dots and underscores with spaces
-  name = name.replace(/[._]/g, ' ')
-
-  // Remove leading junk like "Dromoy - " or "SiteName - " or leading dashes/spaces
-  name = name.replace(/^[A-Za-z0-9]+\s*-\s*/, '').replace(/^[\s-]+/, '').trim()
-
-  // Collapse multiple spaces
-  name = name.replace(/\s+/g, ' ').trim()
-
-  return { title: name, year }
-}
-
 // ─── TMDB search ─────────────────────────────────────
 let warnedNoTmdbKey = false
 
@@ -149,21 +113,91 @@ export function hasTmdbKey(): boolean {
   return !!TMDB_KEY && !/your_|_here|changeme|^x+$/i.test(TMDB_KEY)
 }
 
-async function searchTMDB(title: string, year?: number, type: 'movie' | 'tv' = 'movie'): Promise<TmdbResult | null> {
+/** This film or series is called that (its French title or its original one). */
+const named = (r: TmdbResult, title: string) => [r.title, r.name, r.original_title, r.original_name].some((t) => sameTitle(t, title))
+const yearOf = (r: TmdbResult) => parseInt((r.first_air_date ?? r.release_date ?? '').slice(0, 4)) || null
+
+/**
+ * The film or the series a name stands for (`titleGuesses`). Each reading is asked in turn, and the
+ * first title called exactly that wins; without one, TMDB's best answer to the likeliest reading.
+ * null: TMDB knows none; undefined: it did not answer (or there is no key).
+ */
+export async function searchTMDB(guesses: TitleGuess[], type: TmdbKind = 'movie'): Promise<TmdbResult | null | undefined> {
   if (!hasTmdbKey()) {
     if (!warnedNoTmdbKey) { logger.warn('TMDB_API_KEY missing: posters and synopsis cannot be fetched'); warnedNoTmdbKey = true }
-    return null
+    return undefined
+  }
+  const ask = async (title: string, year?: number) => {
+    const params: Record<string, string | number> = { api_key: TMDB_KEY!, query: title.replace(/\s+[-–—:]\s+/g, ' '), language: 'fr-FR' }
+    if (year) params[type === 'tv' ? 'first_air_date_year' : 'year'] = year
+    const { data } = await axios.get(`${TMDB_BASE}/search/${type}`, { params, timeout: HTTP_TIMEOUT })
+    return (data.results ?? []) as TmdbResult[]
   }
   try {
-    const params: Record<string, string | number> = { api_key: TMDB_KEY!, query: title, language: 'fr-FR' }
-    if (year) params.year = year
-    const { data } = await axios.get(`${TMDB_BASE}/search/${type}`, { params, timeout: HTTP_TIMEOUT })
-    return (data.results?.[0] as TmdbResult) || null
-  } catch (err) {
-    logger.warn(`TMDB search failed for "${title}": ${err}`)
+    let best: TmdbResult | undefined
+    for (const g of guesses) {
+      const results = await ask(g.title, g.year)
+      const same = results.find((r) => named(r, g.title))
+      if (same) return same
+      // One word left by another reading (« The », « Les ») says nothing; the year of a series'
+      // folder may be a season's
+      const telling = g.title === guesses[0].title || g.title.includes(' ')
+      if (telling && !(type === 'tv' && g.year)) best ??= results[0]
+    }
+    if (best || type === 'tv') return best ?? null
+    // Released a year or two later elsewhere: that very title, about that year
+    for (const { title, year } of guesses) {
+      const near = year && (await ask(title)).find((r) => named(r, title) && Math.abs((yearOf(r) ?? 0) - year) <= 2)
+      if (near) return near
+    }
     return null
+  } catch (err) {
+    logger.warn(`TMDB search failed for "${guesses[0].title}": ${err}`)
+    return undefined
   }
 }
+
+/** A row matched by name shows the title its file says (in French or in the original language). */
+const fits = (guesses: TitleGuess[], row: { title?: string | null; original_title?: string | null; name?: string; original_name?: string }) =>
+  guesses.some((g) => [row.title, row.name, row.original_title, row.original_name].some((t) => sameTitle(t, g.title)))
+
+/** « Titre (Année) [tmdbid-N] » (Jellyfin's names, given by the renamer, or by hand): that very title */
+const idInName = (name: string) => {
+  const id = Number(name.match(/\[tmdbid-(\d+)\]/i)?.[1])
+  return id ? { tmdb_id: id } : null
+}
+
+/**
+ * Where titles were before Nexus renamed them (services/renamer.ts), by their path now. « Men (2022)
+ * [tmdbid-N] » only repeats what had been found for « X-Men 2000 »: the first name says which film it is.
+ */
+async function firstPaths(type: 'film' | 'serie' | 'anime'): Promise<Map<string, string>> {
+  const { rows } = await query<{ file_path: string; from_path: string }>(
+    `SELECT DISTINCT ON (m.id) m.file_path, r.from_path
+       FROM media_items m JOIN media_renames r ON r.media_item_id = m.id AND r.undone_at IS NULL
+      WHERE m.type = $1::text
+        -- (of a show: its folder, not its episodes)
+        AND ($1::text = 'film' OR regexp_replace(r.from_path, '/[^/]*$', '') = regexp_replace(m.file_path, '/[^/]*$', ''))
+      ORDER BY m.id, r.created_at, r.seq`, [type])
+  return new Map(rows.map((r) => [r.file_path, r.from_path]))
+}
+
+/** The names a film's path gives it, the likeliest first: its own folder's, when it has one, then its file's */
+const filmNames = (file: string, root: string): string[] => {
+  const folder = path.dirname(file)
+  return folder === path.resolve(root) || LANG_FOLDER.test(path.basename(folder)) ? [path.basename(file)] : [path.basename(folder), path.basename(file)]
+}
+
+/** A title turns out to be another film or series: nothing of the wrong one stays (pictures, IMDb rating, episodes' titles…). */
+async function forgetMatch(id: string): Promise<void> {
+  await query(
+    `UPDATE media_items SET tmdb_id = NULL, imdb_id = NULL, original_title = NULL, overview = NULL, poster_path = NULL, backdrop_path = NULL,
+       key_art_path = NULL, logo_path = NULL, hero_backdrop_path = NULL, artwork_checked_at = NULL, genres = NULL, year = NULL,
+       rating = NULL, vote_count = NULL, imdb_rating = NULL, imdb_votes = NULL, imdb_checked_at = NULL, status = NULL, language = NULL
+     WHERE id = $1`, [id])
+  await query('UPDATE episodes SET title = NULL, overview = NULL, thumbnail_path = NULL, air_date = NULL WHERE media_item_id = $1', [id])
+}
+const nameChecked = (id: string) => query('UPDATE media_items SET meta_checked_at = NOW() WHERE id = $1', [id])
 
 const TMDB_ANIMATION = 16
 
@@ -175,7 +209,6 @@ const TMDB_ANIMATION = 16
 export function pickAnimeResult(results: TmdbResult[], year?: number | null): TmdbResult | null {
   const animated = results.filter((r) => r.genre_ids?.includes(TMDB_ANIMATION))
   if (!animated.length) return null
-  const yearOf = (r: TmdbResult) => parseInt((r.first_air_date ?? r.release_date ?? '').slice(0, 4)) || null
   const close = year ? animated.filter((r) => { const y = yearOf(r); return y != null && Math.abs(y - year) <= 1 }) : []
   const pool = close.length ? close : animated
   const known = (r: TmdbResult) => (r.vote_count ?? 0) * 1000 + (r.popularity ?? 0)
@@ -243,8 +276,8 @@ export async function linkAnimesToTmdb(limit = 100): Promise<number> {
       WHERE type = 'anime' AND tmdb_id IS NULL AND meta_checked_at IS NOT NULL ORDER BY created_at DESC LIMIT $1`, [limit])
   let linked = 0
   for (const r of rows) {
-    const folder = parseFilename(path.basename(r.file_path)).title
-    const tmdb = await findAnimeOnTMDB([folder, r.title], r.year, r.tmdb_kind === 'movie' ? 'movie' : 'tv')
+    const folder = titleGuesses(path.basename(r.file_path)).map((g) => g.title)
+    const tmdb = await findAnimeOnTMDB([...folder, r.title], r.year, r.tmdb_kind === 'movie' ? 'movie' : 'tv')
     if (!tmdb?.id) continue
     await query(
       `UPDATE media_items SET tmdb_id = $2,
@@ -313,7 +346,6 @@ export function parseEpisodeInfo(fileName: string, folders: string[] = []): Epis
   return { season, episode: bare.length ? bare[bare.length - 1] : null }
 }
 
-/** Recursively list video files under `root` (max depth 4, hidden folders / samples skipped). */
 /**
  * A yt-dlp intermediate file, not a video: the separate video / audio streams
  * (« Titre [id].f251.webm ») and the file being merged (« Titre [id].temp.mp4 »).
@@ -321,15 +353,19 @@ export function parseEpisodeInfo(fileName: string, folders: string[] = []): Epis
 export const isPartialDownload = (name: string) =>
   /\.f\d+(-[a-z0-9]+)?\.[a-z0-9]+$/i.test(name) || /\.temp\.[a-z0-9]+$/i.test(name) || /\.(part|ytdl)$/i.test(name)
 
-async function listVideoFiles(root: string, depth = 0): Promise<string[]> {
+/**
+ * Recursively list video files under `root` (max depth 4, hidden folders / samples skipped).
+ * `unread` gets the folders that could not be read: what they hold is unknown, not gone.
+ */
+async function listVideoFiles(root: string, unread: string[], depth = 0): Promise<string[]> {
   if (depth > 4) return []
   const out: string[] = []
   let entries: import('fs').Dirent[]
-  try { entries = await fs.readdir(root, { withFileTypes: true }) } catch { return out }
+  try { entries = await fs.readdir(root, { withFileTypes: true }) } catch (err) { if (!isGone(err)) unread.push(root); return out }
   for (const e of entries) {
     if (e.name.startsWith('.')) continue
     const full = path.join(root, e.name)
-    if (e.isDirectory()) out.push(...await listVideoFiles(full, depth + 1))
+    if (e.isDirectory()) out.push(...await listVideoFiles(full, unread, depth + 1))
     else if (e.isFile() && VIDEO_EXTS.includes(path.extname(e.name).toLowerCase())
       && !/(^|[^a-z])sample([^a-z]|$)/i.test(e.name) && !isPartialDownload(e.name)) out.push(full)
   }
@@ -418,13 +454,16 @@ export async function fillEpisodesFromTmdb(mediaItemId: string, tmdbId: number, 
 /**
  * Index every episode file of a show (series or anime). Existing episodes keep
  * their id (upsert on file_path) so watch progress survives rescans; episodes
- * whose file disappeared are removed. With a TMDB id, titles, synopsis,
+ * whose file disappeared are removed, unless their folder could not be read or the
+ * library's disk looks absent (`keep`). With a TMDB id, titles, synopsis,
  * thumbnails, air dates and runtimes are filled in per season.
  */
 export async function scanShowEpisodes(
-  showPath: string, mediaItemId: string, tmdbId?: number | null, opts: TmdbFillOptions = {},
+  showPath: string, mediaItemId: string, tmdbId?: number | null, opts: TmdbFillOptions & { keep?: boolean } = {},
 ): Promise<number> {
-  const files = (await listVideoFiles(showPath)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  const unread: string[] = []
+  const files = (await listVideoFiles(showPath, unread)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+  for (const dir of unread) MediaScanner.skipped(dir)
 
   const parsed = files.map((file) => {
     const folders = path.relative(showPath, path.dirname(file)).split(path.sep).filter((f) => f && f !== '.')
@@ -464,12 +503,13 @@ export async function scanShowEpisodes(
       )
     }
     // An episode whose file went: its other version (VF / VOSTFR) keeps the users' progress
-    const gone = await client.query<{ id: string }>(
-      'SELECT id FROM episodes WHERE media_item_id = $1 AND NOT (file_path = ANY($2::text[]))',
-      [mediaItemId, parsed.map((p) => p.file)],
-    )
-    await handOverEpisodes(gone.rows.map((r) => r.id), client)
-    await client.query('DELETE FROM episodes WHERE id = ANY($1::uuid[])', [gone.rows.map((r) => r.id)])
+    const gone = opts.keep ? [] : (await client.query<{ id: string }>(
+      `SELECT id FROM episodes WHERE media_item_id = $1 AND NOT (file_path = ANY($2::text[]))
+          AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS dir WHERE starts_with(file_path, dir || '/'))`,
+      [mediaItemId, parsed.map((p) => p.file), unread],
+    )).rows.map((r) => r.id)
+    await handOverEpisodes(gone, client)
+    await client.query('DELETE FROM episodes WHERE id = ANY($1::uuid[])', [gone])
     // Same season and number in VF and in VOSTFR: one episode, two versions
     await groupEpisodeVersions(mediaItemId, client)
   })
@@ -496,7 +536,8 @@ export function pickAniListResult(results: AniListResult[], search: string): Ani
   return exact.reduce((a, b) => ((b.popularity ?? 0) > (a.popularity ?? 0) ? b : a))
 }
 
-async function searchAniList(title: string, type: 'ANIME' | 'MANGA' = 'ANIME'): Promise<AniListResult | null> {
+/** null: AniList knows none; undefined: it did not answer */
+async function searchAniList(title: string, type: 'ANIME' | 'MANGA' = 'ANIME'): Promise<AniListResult | null | undefined> {
   const query_gql = `
     query ($search: String, $type: MediaType) {
       Page(perPage: 10) {
@@ -516,7 +557,7 @@ async function searchAniList(title: string, type: 'ANIME' | 'MANGA' = 'ANIME'): 
     }, { timeout: HTTP_TIMEOUT })
     return pickAniListResult((data.data?.Page?.media ?? []) as AniListResult[], title)
   } catch {
-    return null
+    return undefined
   }
 }
 
@@ -565,10 +606,6 @@ export function cleanMangaDexText(text: string | null | undefined): string | nul
     .trim()
   return body || null
 }
-
-/** "One Piece: Ace's Story—The Manga" → "one piece aces story the manga" */
-const normTitle = (t: string) => t.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['’`]/g, '')
-  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
 /**
  * How well a MangaDex entry matches the folder name (0–100), using its
@@ -728,7 +765,7 @@ async function searchMangaDex(title: string, lastLocal = 0, names: string[] = []
 export async function mangaFields(mdx: MangaDexResult | null, folderTitle: string) {
   // Manga, manhwa or manhua; webtoon or not. AniList is only asked when MangaDex does not say.
   let kind = mangaKind(mdx)
-  if (!kind.origin) kind = { ...kind, origin: mangaKind(mdx, await searchAniList(folderTitle, 'MANGA')).origin }
+  if (!kind.origin) kind = { ...kind, origin: mangaKind(mdx, await searchAniList(folderTitle, 'MANGA') ?? null).origin }
   const a = mdx?.attributes
   const frTitle = a?.title?.fr || a?.altTitles?.find((t) => t.fr)?.fr
   const frOverview = cleanMangaDexText(a?.description?.fr)
@@ -778,10 +815,11 @@ const EXTRA_VIDEO = /(?:^|[\s._-])(?:sample|trailer|teaser|bande[\s._-]?annonce|
  * name and confused with another title (the 2023 series).
  *   series: <series folder>/.nexus.json   film: <folder>/.<file>.nexus.json
  */
-async function readHint(file: string): Promise<{ tmdb_id?: number } | null> {
+async function readHint(file: string): Promise<{ tmdb_id: number; own: boolean } | null> {
   try {
-    const h = JSON.parse(await fs.readFile(file, 'utf8')) as { tmdb_id?: unknown }
-    return typeof h.tmdb_id === 'number' && h.tmdb_id > 0 ? { tmdb_id: h.tmdb_id } : null
+    const h = JSON.parse(await fs.readFile(file, 'utf8')) as { tmdb_id?: unknown; source?: unknown }
+    // `own`: written by Nexus when it renamed the folder (what it had found itself), not by a download
+    return typeof h.tmdb_id === 'number' && h.tmdb_id > 0 ? { tmdb_id: h.tmdb_id, own: h.source === 'nexus' } : null
   } catch { return null }
 }
 export const hintFor = {
@@ -789,8 +827,39 @@ export const hintFor = {
   film: (videoPath: string) => path.join(path.dirname(videoPath), `.${path.basename(videoPath)}.nexus.json`),
 }
 
+/** What the scan in progress (else the last one) met, told to whoever asked for it. */
+export interface ScanReport {
+  /** Titles whose file is not found, kept because the disk looks absent */
+  kept: number
+  /** Libraries with titles whose folder is missing, empty or unreadable */
+  unreachable: TitleKind[]
+  /** Folders and files that could not be read */
+  failed: string[]
+}
+const newReport = (): ScanReport => ({ kept: 0, unreachable: [], failed: [] })
+
 export class MediaScanner {
   private static running: string | null = null
+
+  static report = newReport()
+
+  /** Titles Nexus had renamed after a wrong match, put right by the scan: the renamer gives them their right name next. */
+  static corrected: string[] = []
+  private static afterCorrection: ((ids: string[]) => void) | null = null
+  static onCorrected(fn: (ids: string[]) => void) { this.afterCorrection = fn }
+
+  /** A folder or file the scan had to leave out. */
+  static skipped(target: string, err?: unknown) {
+    this.report.failed.push(target)
+    logger.warn(`Scan: ${target} left out${err ? ` (${(err as Error).message})` : ': it could not be read'}`)
+  }
+
+  /** Runs `one` for each entry: one that fails (a folder Nexus may not read…) never stops the others. */
+  private static async each<T>(entries: T[], pathOf: (entry: T) => string, one: (entry: T) => Promise<void>): Promise<void> {
+    for (const entry of entries) {
+      try { await one(entry) } catch (err) { this.skipped(pathOf(entry), err) }
+    }
+  }
 
   static isRunning(): string | null {
     return this.running
@@ -800,11 +869,14 @@ export class MediaScanner {
   static async exclusive<T>(label: string, fn: () => Promise<T>): Promise<T> {
     if (this.running) throw new ConflictError(`A scan is already running (${this.running})`)
     this.running = label
+    this.report = newReport()
+    this.corrected = []
     try {
       return await fn()
     } finally {
       this.running = null
       this.lastDone.set(label, Date.now())
+      if (this.corrected.length) this.afterCorrection?.(this.corrected)
     }
   }
 
@@ -826,13 +898,13 @@ export class MediaScanner {
     })
   }
 
-
   static async scanFilms(): Promise<number> {
-    const dir = process.env.FILMS_PATH || '/media/films'
+    const dir = rootOf('film')
     let count = 0
 
     try {
       const top = await fs.readdir(dir, { withFileTypes: true })
+      const first = await firstPaths('film')
       // Language folders (/media/films/VF/Titre_2020.mp4, as movix.py saves them):
       // every video inside is its own film, the folder is not a title
       const entries: { name: string; fullPath: string; file: boolean; dir: boolean }[] = []
@@ -840,7 +912,8 @@ export class MediaScanner {
         if (e.name.startsWith('.')) continue
         const full = path.join(dir, e.name)
         if (e.isDirectory() && LANG_FOLDER.test(e.name)) {
-          for (const sub of await fs.readdir(full, { withFileTypes: true }).catch(() => [])) {
+          const inside = await fs.readdir(full, { withFileTypes: true }).catch((err: unknown) => { MediaScanner.skipped(full, err); return [] })
+          for (const sub of inside) {
             if (!sub.name.startsWith('.')) entries.push({ name: sub.name, fullPath: path.join(full, sub.name), file: sub.isFile(), dir: sub.isDirectory() })
           }
         } else {
@@ -848,13 +921,13 @@ export class MediaScanner {
         }
       }
 
-      for (const entry of entries) {
+      await MediaScanner.each(entries, (e) => e.fullPath, async (entry) => {
         const fullPath = entry.fullPath
 
         const isVideoFile = entry.file && VIDEO_EXTS.includes(path.extname(entry.name).toLowerCase())
         const isDir       = entry.dir
 
-        if (!isVideoFile && !isDir) continue
+        if (!isVideoFile && !isDir) return
 
         // A folder: every video in it (the versions of a film, « Titre (Année) - VF.mkv » beside
         // « Titre (Année) - 4K.mkv »), samples and trailers aside
@@ -865,34 +938,48 @@ export class MediaScanner {
             .sort()
           const films = all.filter((f) => !EXTRA_VIDEO.test(f))
           videos = (films.length ? films : all).map((f) => path.join(fullPath, f))
-          if (!videos.length) continue
+          if (!videos.length) return
         }
-        const folder = isDir ? parseFilename(entry.name) : null
-        // « Titre (Année) [tmdbid-N] » (Jellyfin's names, given by the renamer): that very film
-        const folderTmdb = isDir ? Number(entry.name.match(/\[tmdbid-(\d+)\]/i)?.[1]) || null : null
+        const folder = isDir ? titleGuesses(entry.name, 'film') : null
 
         for (const videoPath of videos) {
           // One video: the folder's name (a release folder names the film better than its file);
           // several: each file's own name, unless it is the folder's film (its versions)
-          const own = parseFilename(path.basename(videoPath, path.extname(videoPath)))
-          const sameFilm = !!folder && (videos.length === 1 || !own.title || own.title.toLowerCase() === folder.title.toLowerCase())
-          const { title, year } = sameFilm && folder ? folder : { title: own.title, year: own.year ?? folder?.year }
+          const own = titleGuesses(path.basename(videoPath), 'film')
+          const sameFilm = !!folder && (videos.length === 1 || own.some((o) => sameTitle(o.title, folder[0].title)
+            && !(o.year && folder[0].year && Math.abs(o.year - folder[0].year) > 2)))
+          const folderYear = folder?.[0].year
+          // Renamed by Nexus: what it was called before
+          const before = first.get(videoPath)
+          const names = before ? filmNames(before, dir) : [path.basename(videoPath), ...(sameFilm ? [entry.name] : [])]
+          const guesses = before ? names.flatMap((n) => titleGuesses(n, 'film'))
+            : sameFilm && folder ? folder
+              : folderYear && !own.some((o) => o.year) ? [...own.map((o) => ({ ...o, year: folderYear })), ...own] : own
+          const { title, year } = guesses[0]
 
           // Already indexed with metadata: only refresh size / scan date (no TMDB call)
-          const existing = await query<{ id: string; poster_path: string | null; title: string; tmdb_id: number | null }>(
-            'SELECT id, poster_path, title, tmdb_id FROM media_items WHERE file_path = $1', [videoPath],
+          const existing = await query<{ id: string; poster_path: string | null; title: string; original_title: string | null; tmdb_id: number | null; meta_checked_at: Date | null }>(
+            'SELECT id, poster_path, title, original_title, tmdb_id, meta_checked_at FROM media_items WHERE file_path = $1', [videoPath],
           )
-          const hint = (await readHint(hintFor.film(videoPath))) ?? (sameFilm && folderTmdb ? { tmdb_id: folderTmdb } : null)
-          const hintDiffers = !!hint?.tmdb_id && existing.rows[0]?.tmdb_id !== hint.tmdb_id
-          // (a row titled "VF" / "VOSTFR" comes from the old scan of a language folder: look it up again)
-          if (existing.rows[0]?.poster_path && !LANG_FOLDER.test(existing.rows[0].title) && !hintDiffers) {
-            await query('UPDATE media_items SET file_size = $1, last_scanned = NOW() WHERE id = $2',
-              [await getFileSize(videoPath), existing.rows[0].id])
+          const row = existing.rows[0]
+          const hint = (await readHint(hintFor.film(videoPath))) ?? names.map(idInName).find(Boolean) ?? null
+          const hintDiffers = !!hint?.tmdb_id && row?.tmdb_id !== hint.tmdb_id
+          // Found by an earlier, poorer reading of its name (« X-Men » was looked up as « Men ») and it
+          // shows: looked up again, once
+          const doubtful = !!row?.poster_path && !hint && !row.meta_checked_at && !fits(guesses, row)
+          const refresh = async () => {
+            await query('UPDATE media_items SET file_size = $1, last_scanned = NOW() WHERE id = $2', [await getFileSize(videoPath), row.id])
             count++
-            continue
           }
+          // (a row titled "VF" / "VOSTFR" comes from the old scan of a language folder: look it up again)
+          if (row?.poster_path && !LANG_FOLDER.test(row.title) && !hintDiffers && !doubtful) { await refresh(); continue }
 
-          const tmdb = hint?.tmdb_id ? null : await searchTMDB(title, year, 'movie')
+          const tmdb = hint?.tmdb_id ? null : await searchTMDB(guesses, 'movie')
+          if (doubtful) {
+            // Only for a film called exactly like the file: else what is there stays
+            if (tmdb !== undefined) await nameChecked(row.id)
+            if (!tmdb || tmdb.id === row.tmdb_id || !fits(guesses, tmdb)) { await refresh(); continue }
+          }
 
           let details: TmdbResult | null = null
           const tmdbId = hint?.tmdb_id ?? tmdb?.id
@@ -901,10 +988,15 @@ export class MediaScanner {
           const item = details || tmdb
 
           // Lookup failed (no key, network, rate limit): never overwrite existing data
-          if (existing.rows[0] && !item) {
-            await query('UPDATE media_items SET last_scanned = NOW() WHERE id = $1', [existing.rows[0].id])
+          if (row && !item) {
+            await query('UPDATE media_items SET last_scanned = NOW() WHERE id = $1', [row.id])
             count++
             continue
+          }
+          if (row?.tmdb_id && row.tmdb_id !== tmdbId) {
+            await forgetMatch(row.id)
+            if (before) MediaScanner.corrected.push(row.id)
+            logger.info(`Film « ${row.title} » is « ${item?.title ?? title} » (${videoPath})`)
           }
 
           await query(
@@ -950,9 +1042,9 @@ export class MediaScanner {
           count++
           logger.info(`Scanned film: ${title}`)
         }
-      }
+      })
     } catch (err) {
-      logger.error(`Film scan error: ${err}`)
+      MediaScanner.skipped(dir, err)
     }
     // The files of one film (same TMDB id) are one title with its versions
     await groupFilmVersions().catch((err: Error) => logger.error(`Film versions: ${err.message}`))
@@ -961,31 +1053,50 @@ export class MediaScanner {
   }
 
   static async scanSeries(): Promise<number> {
-    const dir = process.env.SERIES_PATH || '/media/series'
+    const dir = rootOf('serie')
     let count = 0
 
     try {
       const series = await fs.readdir(dir, { withFileTypes: true })
+      const { absent: keep } = await missingTitles('serie')
+      const first = await firstPaths('serie')
 
-      for (const serieDir of series.filter((e) => e.isDirectory())) {
+      await MediaScanner.each(series.filter((e) => e.isDirectory()), (e) => path.join(dir, e.name), async (serieDir) => {
         const seriePath = path.join(dir, serieDir.name)
-        const { title } = parseFilename(serieDir.name)
+        // (renamed by Nexus: what its folder was called before)
+        const firstPath = first.get(seriePath)
+        const name = path.basename(firstPath ?? seriePath)
+        const guesses = titleGuesses(name)
+        const { title } = guesses[0]
 
         // Already indexed: keep metadata, but always refresh its episodes
-        const existing = await query<{ id: string; tmdb_id: number | null; poster_path: string | null }>(
-          'SELECT id, tmdb_id, poster_path FROM media_items WHERE file_path = $1', [seriePath],
+        const existing = await query<{ id: string; title: string; original_title: string | null; tmdb_id: number | null; poster_path: string | null; meta_checked_at: Date | null }>(
+          'SELECT id, title, original_title, tmdb_id, poster_path, meta_checked_at FROM media_items WHERE file_path = $1', [seriePath],
         )
-        const hint = await readHint(hintFor.serie(seriePath))
-        // Downloaded by Nexus with a known TMDB id that differs from what was guessed by name: fix the title
-        if (existing.rows[0] && hint?.tmdb_id && existing.rows[0].tmdb_id !== hint.tmdb_id) {
-          const meta = await getTMDBDetails(hint.tmdb_id, 'tv')
+        const said = await readHint(hintFor.serie(seriePath))
+        const hint = said && !(firstPath && said.own) ? said : idInName(name)
+        // Downloaded by Nexus (or named) with a TMDB id that differs from what was guessed by name: fix the title
+        let right = existing.rows[0] && hint?.tmdb_id && existing.rows[0].tmdb_id !== hint.tmdb_id ? hint.tmdb_id : null
+        // Found by an earlier, poorer reading of its name (« 9-1-1 » was looked up as « 1-1 ») and it
+        // shows: looked up again, once, for a series called exactly like the folder
+        const before = existing.rows[0]
+        if (before?.poster_path && !hint && !before.meta_checked_at && !fits(guesses, before)) {
+          const found = await searchTMDB(guesses, 'tv')
+          if (found !== undefined) await nameChecked(before.id)
+          if (found?.id && found.id !== before.tmdb_id && fits(guesses, found)) right = found.id
+        }
+        if (right) {
+          const meta = await getTMDBDetails(right, 'tv')
           if (meta) {
+            // (its pictures, its IMDb rating and its episodes' titles came from the wrong one)
+            await forgetMatch(existing.rows[0].id)
+            if (firstPath) MediaScanner.corrected.push(existing.rows[0].id)
             await query(
               `UPDATE media_items SET title = $2, original_title = $3, tmdb_id = $4, overview = $5, poster_path = $6,
                  backdrop_path = $7, genres = $8, year = $9, rating = $10, vote_count = $11, status = $12, language = $13
                WHERE id = $1`,
               [
-                existing.rows[0].id, meta.name || title, meta.original_name || null, hint.tmdb_id, meta.overview || null,
+                existing.rows[0].id, meta.name || title, meta.original_name || null, right, meta.overview || null,
                 meta.poster_path ? `${TMDB_IMG}/w500${meta.poster_path}` : null,
                 meta.backdrop_path ? `${TMDB_IMG}/w1280${meta.backdrop_path}` : null,
                 meta.genres?.map((g) => g.name) || [],
@@ -993,9 +1104,8 @@ export class MediaScanner {
                 meta.vote_average || null, meta.vote_count || null, meta.status || null, meta.original_language || null,
               ],
             )
-            // Episode titles / stills came from the wrong title: take them again
-            await query('UPDATE episodes SET title = NULL, overview = NULL, thumbnail_path = NULL, air_date = NULL WHERE media_item_id = $1', [existing.rows[0].id])
-            existing.rows[0].tmdb_id = hint.tmdb_id
+            existing.rows[0].tmdb_id = right
+            existing.rows[0].poster_path = meta.poster_path ?? null
           }
         }
         if (existing.rows[0]) {
@@ -1003,7 +1113,7 @@ export class MediaScanner {
           let tmdbId = row.tmdb_id
           // Metadata missing (e.g. an earlier lookup failed): try TMDB again, fill only what is empty
           if (!row.poster_path) {
-            const found   = await searchTMDB(title, undefined, 'tv')
+            const found   = await searchTMDB(guesses, 'tv')
             const details = found?.id ? await getTMDBDetails(found.id, 'tv') : null
             const meta    = details || found
             if (meta) {
@@ -1036,11 +1146,11 @@ export class MediaScanner {
             }
           }
           await query('UPDATE media_items SET last_scanned = NOW() WHERE id = $1', [row.id])
-          await scanShowEpisodes(seriePath, row.id, tmdbId, { onlyMissing: MediaScanner.quick })
-          continue
+          await scanShowEpisodes(seriePath, row.id, tmdbId, { onlyMissing: MediaScanner.quick, keep })
+          return
         }
 
-        const tmdb    = hint?.tmdb_id ? null : await searchTMDB(title, undefined, 'tv')
+        const tmdb    = hint?.tmdb_id ? null : await searchTMDB(guesses, 'tv')
         const tvId    = hint?.tmdb_id ?? tmdb?.id
         const details = tvId ? await getTMDBDetails(tvId, 'tv') : null
         const item    = details || tmdb
@@ -1064,56 +1174,60 @@ export class MediaScanner {
         )
 
         const mediaId = rows[0]?.id as string | undefined
-        if (!mediaId) continue
+        if (!mediaId) return
 
         await scanShowEpisodes(seriePath, mediaId, item?.id ?? null)
         count++
-      }
+      })
     } catch (err) {
-      logger.error(`Series scan error: ${err}`)
+      MediaScanner.skipped(dir, err)
     }
 
     return count
   }
 
   static async scanAnimes(): Promise<number> {
-    const dir = process.env.ANIMES_PATH || '/media/animes'
+    const dir = rootOf('anime')
     let count = 0
 
     try {
       const entries = await fs.readdir(dir, { withFileTypes: true })
+      const { absent: keep } = await missingTitles('anime')
+      const first = await firstPaths('anime')
 
-      for (const entry of entries.filter((e) => e.isDirectory())) {
+      await MediaScanner.each(entries.filter((e) => e.isDirectory()), (e) => path.join(dir, e.name), async (entry) => {
         const animePath = path.join(dir, entry.name)
-        const { title } = parseFilename(entry.name)
+        // (renamed by Nexus: what its folder was called before)
+        const firstPath = first.get(animePath)
+        const names = [...new Set(titleGuesses(path.basename(firstPath ?? animePath)).map((g) => g.title))]
+        const [title] = names
 
-        if (MediaScanner.quick) {
-          const known = await query<{ id: string; meta_checked_at: Date | null; tmdb_id: number | null; tmdb_kind: string | null }>(
-            'SELECT id, meta_checked_at, tmdb_id, tmdb_kind FROM media_items WHERE file_path = $1', [animePath])
-          // A title not matched by the current AniList / TMDB look-up yet (migration 016) is looked up again, once
-          if (known.rows[0]?.meta_checked_at) {
-            const row = known.rows[0]
-            await scanShowEpisodes(animePath, row.id, animeSeries(row), { onlyMissing: true, absolute: true })
-            count++
-            continue
-          }
+        const known = (await query<{ id: string; meta_checked_at: Date | null; tmdb_id: number | null; tmdb_kind: string | null }>(
+          'SELECT id, meta_checked_at, tmdb_id, tmdb_kind FROM media_items WHERE file_path = $1', [animePath])).rows[0]
+        // A title not matched by the current AniList / TMDB look-up yet (migrations 016, 030) is looked up again, once
+        if (MediaScanner.quick && known?.meta_checked_at) {
+          await scanShowEpisodes(animePath, known.id, animeSeries(known), { onlyMissing: true, absolute: true, keep })
+          count++
+          return
         }
 
-        const anilist = await searchAniList(title, 'ANIME')
+        let anilist: AniListResult | null | undefined
+        for (const name of names) if ((anilist = await searchAniList(name, 'ANIME')) !== null) break
         // An anime film (« Your Name ») is looked up among TMDB films, a series among series
         const kind: TmdbKind = anilist?.format === 'MOVIE' || await isFilmFolder(animePath) ? 'movie' : 'tv'
-        // The TMDB series / film (poster with the title, logo, key art), looked up once
-        const known = await query<{ tmdb_id: number | null; tmdb_kind: string | null }>('SELECT tmdb_id, tmdb_kind FROM media_items WHERE file_path = $1', [animePath])
-        // The folder name first (AniList may have matched a movie / OVA / one season of it)
-        const tmdb = known.rows[0]?.tmdb_id ? null
-          : await findAnimeOnTMDB([title, anilist?.title?.english, anilist?.title?.romaji], anilist?.startDate?.year, kind)
+        // The TMDB series / film (poster with the title, logo, key art), looked up once: the folder
+        // name first (AniList may have matched a movie / OVA / one season of it)
+        const tmdb = known?.tmdb_id ? null
+          : await findAnimeOnTMDB([...names, anilist?.title?.english, anilist?.title?.romaji], anilist?.startDate?.year, kind)
         // French first: TMDB's French synopsis (asked in fr-FR, empty when it has none), else
         // anime-sama's, else AniList's English one
-        const tmdbFr = tmdb ?? (known.rows[0]?.tmdb_id
-          ? await getTMDBDetails(known.rows[0].tmdb_id, known.rows[0].tmdb_kind === 'movie' ? 'movie' : 'tv') : null)
+        const tmdbFr = tmdb ?? (known?.tmdb_id
+          ? await getTMDBDetails(known.tmdb_id, known.tmdb_kind === 'movie' ? 'movie' : 'tv') : null)
         const frOverview = tmdbFr?.overview?.trim()
           || await catalogueSynopsis(title, anilist?.title?.romaji, anilist?.title?.english)
         const overview = frOverview || anilist?.description?.replace(/<[^>]*>/g, '').trim() || null
+        // Looked up again and found: its title, year… replace the old ones, all of them
+        const renewed = !!known && !known.meta_checked_at && !!(anilist || tmdb)
 
         const { rows } = await query(
           `INSERT INTO media_items
@@ -1121,30 +1235,29 @@ export class MediaScanner {
             poster_path, backdrop_path, genres, year, rating, status, tmdb_id, tmdb_kind, meta_checked_at, last_scanned)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$16,NOW(),NOW())
            ON CONFLICT (file_path) DO UPDATE SET
-             -- First look-up since migration 016 (better AniList match): its title, year… replace the old ones
-             title          = CASE WHEN media_items.meta_checked_at IS NULL AND EXCLUDED.anilist_id IS NOT NULL THEN EXCLUDED.title ELSE media_items.title END,
-             original_title = CASE WHEN media_items.meta_checked_at IS NULL AND EXCLUDED.anilist_id IS NOT NULL THEN EXCLUDED.original_title ELSE media_items.original_title END,
-             anilist_id     = CASE WHEN media_items.meta_checked_at IS NULL THEN COALESCE(EXCLUDED.anilist_id, media_items.anilist_id)
-                                   ELSE COALESCE(media_items.anilist_id, EXCLUDED.anilist_id) END,
+             title          = CASE WHEN $17::boolean THEN EXCLUDED.title ELSE media_items.title END,
+             original_title = CASE WHEN $17::boolean THEN EXCLUDED.original_title ELSE media_items.original_title END,
+             anilist_id     = CASE WHEN $17::boolean THEN EXCLUDED.anilist_id ELSE COALESCE(media_items.anilist_id, EXCLUDED.anilist_id) END,
              tmdb_id       = COALESCE(media_items.tmdb_id,       EXCLUDED.tmdb_id),
              tmdb_kind     = CASE WHEN media_items.tmdb_id IS NULL THEN EXCLUDED.tmdb_kind ELSE media_items.tmdb_kind END,
-             meta_checked_at = NOW(),
+             -- (AniList did not answer: a title to look up again stays so)
+             meta_checked_at = CASE WHEN $18::boolean OR media_items.meta_checked_at IS NOT NULL THEN NOW() END,
              -- a French synopsis replaces the English one stored by earlier scans
              overview      = CASE WHEN $15::boolean AND EXCLUDED.overview IS NOT NULL THEN EXCLUDED.overview
                                   ELSE COALESCE(media_items.overview, EXCLUDED.overview) END,
              -- A TMDB poster (with the title) replaces an AniList cover (textless)
              -- (a new match: its pictures replace those of the old one)
-             poster_path   = CASE WHEN media_items.meta_checked_at IS NULL AND EXCLUDED.poster_path IS NOT NULL THEN EXCLUDED.poster_path
+             poster_path   = CASE WHEN $17::boolean AND EXCLUDED.poster_path IS NOT NULL THEN EXCLUDED.poster_path
                                   WHEN EXCLUDED.poster_path LIKE $14 || '%' AND COALESCE(media_items.poster_path, '') NOT LIKE $14 || '%'
                                   THEN EXCLUDED.poster_path ELSE COALESCE(media_items.poster_path, EXCLUDED.poster_path) END,
-             backdrop_path = CASE WHEN media_items.meta_checked_at IS NULL AND EXCLUDED.backdrop_path IS NOT NULL THEN EXCLUDED.backdrop_path
+             backdrop_path = CASE WHEN $17::boolean AND EXCLUDED.backdrop_path IS NOT NULL THEN EXCLUDED.backdrop_path
                                   WHEN EXCLUDED.backdrop_path LIKE $14 || '%' AND COALESCE(media_items.backdrop_path, '') NOT LIKE $14 || '%'
                                   THEN EXCLUDED.backdrop_path ELSE COALESCE(media_items.backdrop_path, EXCLUDED.backdrop_path) END,
              -- genres come from AniList (now in French): taken again when it answers
              genres        = CASE WHEN cardinality(EXCLUDED.genres) > 0 THEN EXCLUDED.genres ELSE media_items.genres END,
-             year          = CASE WHEN media_items.meta_checked_at IS NULL AND EXCLUDED.anilist_id IS NOT NULL THEN EXCLUDED.year   ELSE COALESCE(media_items.year,   EXCLUDED.year)   END,
-             rating        = CASE WHEN media_items.meta_checked_at IS NULL AND EXCLUDED.anilist_id IS NOT NULL THEN EXCLUDED.rating ELSE COALESCE(media_items.rating, EXCLUDED.rating) END,
-             status        = CASE WHEN media_items.meta_checked_at IS NULL AND EXCLUDED.anilist_id IS NOT NULL THEN EXCLUDED.status ELSE COALESCE(media_items.status, EXCLUDED.status) END,
+             year          = CASE WHEN $17::boolean THEN EXCLUDED.year ELSE COALESCE(media_items.year, EXCLUDED.year) END,
+             rating        = CASE WHEN $17::boolean THEN EXCLUDED.rating ELSE COALESCE(media_items.rating, EXCLUDED.rating) END,
+             status        = CASE WHEN $17::boolean THEN EXCLUDED.status ELSE COALESCE(media_items.status, EXCLUDED.status) END,
              last_scanned  = NOW()
            RETURNING id, tmdb_id, tmdb_kind`,
           [
@@ -1157,40 +1270,44 @@ export class MediaScanner {
             tmdb?.poster_path ? `${TMDB_IMG}/w500${tmdb.poster_path}` : anilist?.coverImage?.extraLarge || anilist?.coverImage?.large || null,
             tmdb?.backdrop_path ? `${TMDB_IMG}/w1280${tmdb.backdrop_path}` : anilist?.bannerImage || null,
             anilist?.genres?.map(tagFr) || [],
-            anilist?.startDate?.year || null,
+            anilist?.startDate?.year || (tmdb && yearOf(tmdb)) || null,
             anilist?.averageScore ? anilist.averageScore / 10 : null,
             anilist?.status || null,
             tmdb?.id || null,
             TMDB_IMG,
             !!frOverview,
             (tmdb?.id || kind === 'movie') ? kind : null,
+            renewed,
+            anilist !== undefined,
           ],
         )
 
         const mediaId = rows[0]?.id as string | undefined
+        if (mediaId && firstPath && renewed) MediaScanner.corrected.push(mediaId)
         // Its TMDB series gives the episodes their titles and pictures, like a series'
-        if (mediaId) await scanShowEpisodes(animePath, mediaId, animeSeries(rows[0]), { absolute: true })
+        if (mediaId) await scanShowEpisodes(animePath, mediaId, animeSeries(rows[0]), { absolute: true, keep })
         count++
-      }
+      })
     } catch (err) {
-      logger.error(`Anime scan error: ${err}`)
+      MediaScanner.skipped(dir, err)
     }
 
     return count
   }
 
   static async scanManga(): Promise<number> {
-    const dir = process.env.MANGA_PATH || '/media/scans'
+    const dir = rootOf('manga')
     let count = 0
 
     try {
       const entries = await fs.readdir(dir, { withFileTypes: true })
+      const { absent: keep } = await missingTitles('manga')
 
-      for (const entry of entries.filter((e) => e.isDirectory() && !e.name.startsWith('.'))) {
+      const folders = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+      await MediaScanner.each(folders, (e) => path.join(dir, e.name), async (entry) => {
         const mangaPath = path.join(dir, entry.name)
-        const { title } = parseFilename(entry.name)
-        // One unreadable manga must not stop the scan of the others
-        try {
+        const names = [...new Set(titleGuesses(entry.name).map((g) => g.title))]
+        const [title] = names
 
         const known = await query<{ origin: string | null; match_manual: boolean }>(
           'SELECT origin, match_manual FROM media_items WHERE file_path = $1', [mangaPath])
@@ -1201,10 +1318,10 @@ export class MediaScanner {
           const again = known.rows[0] && !known.rows[0].match_manual && known.rows[0].origin == null
             && Date.now() - (originTried.get(mangaPath) ?? 0) > 6 * 3_600_000
           if (known.rows[0] && !again) {
-            await MediaScanner.scanChapters(mangaPath, entry.name)
+            await MediaScanner.scanChapters(mangaPath, entry.name, keep)
             await query('UPDATE media_items SET file_size = $1, last_scanned = NOW() WHERE file_path = $2', [await getDirSize(mangaPath), mangaPath])
             count++
-            continue
+            return
           }
         }
 
@@ -1212,14 +1329,16 @@ export class MediaScanner {
         const comic = await comicsHint(mangaPath)
         if (comic) {
           await MediaScanner.saveComic(mangaPath, comic)
-          await MediaScanner.scanChapters(mangaPath, entry.name)
+          await MediaScanner.scanChapters(mangaPath, entry.name, keep)
           await query('UPDATE media_items SET file_size = $1 WHERE file_path = $2', [await getDirSize(mangaPath), mangaPath])
           count++
-          continue
+          return
         }
 
         originTried.set(mangaPath, Date.now())
-        const mdx = await searchMangaDex(title, await lastLocalChapter(mangaPath), await sourceNames(mangaPath))
+        const [last, others] = [await lastLocalChapter(mangaPath), await sourceNames(mangaPath)]
+        let mdx: MangaDexResult | null = null
+        for (const name of names) if ((mdx = await searchMangaDex(name, last, others))) break
         const f = await mangaFields(mdx, title)
 
         await query(
@@ -1250,17 +1369,14 @@ export class MediaScanner {
         )
 
         // Scan chapters then update total file_size from all images
-        await MediaScanner.scanChapters(mangaPath, entry.name)
+        await MediaScanner.scanChapters(mangaPath, entry.name, keep)
         const totalSize = await getDirSize(mangaPath)
         await query('UPDATE media_items SET file_size = $1 WHERE file_path = $2', [totalSize, mangaPath])
 
         count++
-        } catch (err) {
-          logger.error(`Manga scan error for ${mangaPath}: ${err}`)
-        }
-      }
+      })
     } catch (err) {
-      logger.error(`Manga scan error: ${err}`)
+      MediaScanner.skipped(dir, err)
     }
     // Comics: their synopsis (Google Books) and genres (Grand Comics Database) in the background, gently
     enrichComicsSoon()
@@ -1282,7 +1398,8 @@ export class MediaScanner {
     )
   }
 
-  static async scanChapters(mangaPath: string, _mangaName: string): Promise<void> {
+  /** `keep`: the library's disk looks absent, no chapter is forgotten */
+  static async scanChapters(mangaPath: string, _mangaName: string, keep = false): Promise<void> {
     const { rows } = await query(
       'SELECT id FROM media_items WHERE file_path = $1',
       [mangaPath],
@@ -1293,7 +1410,9 @@ export class MediaScanner {
     }
     const mediaId = rows[0].id
 
-    const found = await findChapters(mangaPath)
+    const unread: string[] = []
+    const found = await findChapters(mangaPath, unread)
+    for (const dir of unread) MediaScanner.skipped(dir)
     const chapterRows = found.map((c, i) => {
       const n = parseChapterNumber(c.name)
       // No number in the name ("Prologue", "Oneshot"…): keep the folder order
@@ -1318,31 +1437,39 @@ export class MediaScanner {
           [mediaId, chapNum, chapPath, pageCount, version, title],
         )
       }
-      await client.query(
-        'DELETE FROM chapters WHERE media_item_id = $1 AND NOT (folder_path = ANY($2::text[]))',
-        [mediaId, chapterRows.map((r) => r.chapPath)],
+      // (a folder that could not be read: its chapters are unknown, not gone)
+      if (!keep) await client.query(
+        `DELETE FROM chapters WHERE media_item_id = $1 AND NOT (folder_path = ANY($2::text[]))
+            AND NOT EXISTS (SELECT 1 FROM unnest($3::text[]) AS dir WHERE folder_path = dir OR starts_with(folder_path, dir || '/'))`,
+        [mediaId, chapterRows.map((r) => r.chapPath), unread],
       )
     })
 
     logger.info(`scanChapters: ${chapterRows.length} chapters for ${mangaPath}`)
   }
 
-  static async pruneDeleted(type?: string): Promise<number> {
-    const { rows } = type
-      ? await query('SELECT id, file_path, type FROM media_items WHERE type = $1', [type])
-      : await query('SELECT id, file_path, type FROM media_items')
+  /**
+   * Forgets the titles whose file is gone (of one library, else of all). None when the disk looks
+   * absent (services/missingTitles.ts), unless `confirmed` (« Nettoyer »: an admin was told).
+   */
+  static async pruneDeleted(kind?: TitleKind, confirmed = false): Promise<number> {
     let removed = 0
-
-    for (const row of rows as { id: string; file_path: string; type: string }[]) {
-      try {
-        await fs.access(row.file_path)
-      } catch {
-        // A film's version that stays becomes the title (progress, « Ma liste »)
-        await handOverVersions([row.id])
-        await query('DELETE FROM media_items WHERE id = $1', [row.id])
-        logger.info(`Pruned missing ${row.type}: ${row.file_path}`)
-        removed++
+    for (const k of kind ? [kind] : TITLE_KINDS) {
+      const { gone, doubtful, total, unreachable } = await missingTitles(k)
+      if (unreachable && total) this.report.unreachable.push(k)
+      if (confirmed) gone.push(...doubtful)
+      else if (doubtful.length) {
+        this.report.kept += doubtful.length
+        logger.warn(`Library (${k}): ${doubtful.length} of ${total} title(s) not found on the disk, kept (${unreachable
+          ? 'its folder is missing or empty' : 'a large part of it at once'}: disk not mounted?); « Nettoyer » in the settings forgets them`)
       }
+      if (!gone.length) continue
+      const ids = gone.map((r) => r.id)
+      // A film's version that stays becomes the title (progress, « Ma liste »)
+      await handOverVersions(ids)
+      await query('DELETE FROM media_items WHERE id = ANY($1::uuid[])', [ids])
+      for (const r of gone) logger.info(`Pruned missing ${k}: ${r.file_path}`)
+      removed += gone.length
     }
 
     if (removed > 0) logger.info(`Pruned ${removed} missing media item(s) from DB`)
@@ -1355,11 +1482,11 @@ export class MediaScanner {
    * by yt-dlp, thumbnail = the .jpg with the same name. No internet lookup.
    */
   static async scanYoutube(): Promise<number> {
-    const dir = process.env.YOUTUBE_PATH || '/media/youtube'
+    const dir = rootOf('youtube')
     const videos: string[] = []
     const walk = async (d: string, depth: number) => {
       let entries: import('fs').Dirent[]
-      try { entries = await fs.readdir(d, { withFileTypes: true }) } catch { return }
+      try { entries = await fs.readdir(d, { withFileTypes: true }) } catch (err) { if (!isGone(err)) MediaScanner.skipped(d, err); return }
       for (const e of entries) {
         if (e.name.startsWith('.')) continue          // .part- files being downloaded
         const full = path.join(d, e.name)
@@ -1407,7 +1534,7 @@ export class MediaScanner {
         )
         count++
       } catch (err) {
-        logger.warn(`YouTube scan: ${video}: ${(err as Error).message}`)
+        MediaScanner.skipped(video, err)
       }
     }
     return count

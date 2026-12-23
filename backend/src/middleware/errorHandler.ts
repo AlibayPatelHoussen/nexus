@@ -3,12 +3,22 @@ import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
 import { fsError } from '../utils/fsErrors'
 
+/** PostgreSQL: not a uuid / a number, out of range, LIMIT or OFFSET below zero */
+const BAD_VALUE = ['22P02', '22003', '2201W', '2201X']
+
 export function errorHandler(
   err: Error,
   _req: Request,
   res: Response,
   _next: NextFunction,
 ): void {
+  // The answer has begun: nothing more can be said, it is cut (the browser sees it incomplete)
+  if (res.headersSent) {
+    logger.error(`Error in the middle of an answer: ${err.stack ?? err.message}`)
+    res.destroy()
+    return
+  }
+
   // File-system errors (EACCES, ENOENT…) become clear messages instead of a bare 500
   const fsErr = !(err instanceof AppError) ? fsError(err) : null
   if (fsErr) {
@@ -36,6 +46,12 @@ export function errorHandler(
       success: false,
       error: tooBig ? 'Fichier trop gros (5 Go au plus)' : code === 'LIMIT_FILE_COUNT' ? 'Trop de fichiers à la fois (500 au plus)' : 'Envoi refusé',
     })
+    return
+  }
+
+  // A value the database cannot read (an id that is not one, a page number below zero): the request's fault
+  if (BAD_VALUE.includes(String((err as { code?: unknown }).code))) {
+    res.status(400).json({ success: false, error: 'Requête invalide' })
     return
   }
 

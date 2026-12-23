@@ -228,7 +228,7 @@ export async function followTarget(mediaId: string): Promise<FollowTarget> {
   const dl = await query<{ source_id: string; options: { lang?: string; season?: string }; title: string; poster_url: string | null }>(
     `SELECT source_id, options, title, poster_url FROM downloads
      WHERE kind = $1 AND source_script IN ('anisama', 'comics', 'movix') AND EXISTS (
-       SELECT 1 FROM jsonb_array_elements_text(COALESCE(progress->'files', '[]'::jsonb)) f WHERE f LIKE $2 || '/%')
+       SELECT 1 FROM jsonb_array_elements_text(COALESCE(progress->'files', '[]'::jsonb)) f WHERE starts_with(f, $2 || '/'))
      ORDER BY created_at DESC LIMIT 1`, [kind, media.file_path])
   const comic = kind === 'manga' ? await comicsHint(media.file_path) : null
   if (dl.rows[0]) {

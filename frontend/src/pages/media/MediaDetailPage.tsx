@@ -1,6 +1,7 @@
 import FollowGroup from '@/components/downloads/FollowGroup'
 import { useSection } from '@/components/shell/sectionStore'
 import { scanTypeOf, useAutoScan } from '@/hooks/useAutoScan'
+import { useLibraryScan } from '@/hooks/useLibraryScan'
 import LibraryDownloadSheet from '@/pages/downloads/LibraryDownloadSheet'
 import { downloadKind } from '@/hooks/useDownloadTarget'
 import { useEffect, useState } from 'react'
@@ -60,7 +61,6 @@ export default function MediaDetailPage() {
   const phone = device === 'phone'
   const isAdmin = useAuthStore((st) => st.user?.role === 'admin')
   const [activeSeason, setActiveSeason] = useState<number | null>(null)
-  const [scanning, setScanning] = useState(false)
   // « Télécharger »: the episodes / chapters of this title on a download site (by default the one its files came from)
   const [dlOpen, setDlOpen] = useState(false)
   // « Pas le bon titre ? » (mangas, admins)
@@ -130,17 +130,8 @@ export default function MediaDetailPage() {
   })
   const similar = (similarData?.items ?? []).filter((m) => m.id !== id).slice(0, 20)
 
-
-  async function scan() {
-    setScanning(true)
-    try {
-      const scanType = media?.type === 'serie' ? 'series' : media?.type === 'anime' ? 'animes' : 'manga'
-      await mediaService.scan(scanType)
-      toast.success('Analyse lancée : la page se met à jour dans quelques secondes.')
-      setTimeout(() => qc.invalidateQueries({ queryKey: ['media', id] }), 4000)
-    } catch { toast.error('L’analyse n’a pas pu démarrer.') }
-    finally { setScanning(false) }
-  }
+  const { scanning, scan: scanLibrary } = useLibraryScan(() => void qc.invalidateQueries({ queryKey: ['media', id] }))
+  const scan = () => void scanLibrary(scanTypeOf(media?.type) ?? 'manga')
 
   if (isLoading) {
     return (
@@ -252,12 +243,12 @@ export default function MediaDetailPage() {
       const target = chapterId ? { id: chapterId, version, page } : continueTo
         ? { id: continueTo.chapter.id, version: continueTo.chapter.language ?? undefined, page: continueTo.page }
         : null
-      if (!target) { toast.error('Aucun chapitre : lance une analyse.'); return }
+      if (!target) { toast.error(isAdmin ? 'Aucun chapitre : lance une analyse.' : 'Aucun chapitre pour le moment.'); return }
       navigate(`/reader/${id}?ch=${target.id}${target.version ? `&lang=${encodeURIComponent(target.version)}` : ''}${target.page ? `&page=${target.page}` : ''}`)
     } else if (isShow) {
       // A series is never played as a whole: always open a specific episode
       const epId = episodeId || resumeEpisode?.id || episodes[0]?.id
-      if (!epId) { toast.error('Aucun épisode : lance une analyse.'); return }
+      if (!epId) { toast.error(isAdmin ? 'Aucun épisode : lance une analyse.' : 'Aucun épisode pour le moment.'); return }
       navigate(`/player/${id}?ep=${epId}${version ? `&v=${version}` : ''}`)
     } else {
       navigate(`/player/${media!.id}${currentVersion ? `?v=${currentVersion.id}` : ''}`)
@@ -427,8 +418,10 @@ export default function MediaDetailPage() {
           <EmptyState
             icon={<Tv strokeWidth={1.25} />}
             title="Aucun épisode trouvé"
-            message={<>Range les vidéos dans le dossier de la série (par exemple <span className="font-mono">Saison 1/S01E01.mkv</span>), puis lance une analyse.</>}
-            action={<Button variant="primary" icon={<RotateCw size={14} strokeWidth={1.75} />} loading={scanning} onClick={scan}>Analyser les épisodes</Button>}
+            message={isAdmin
+              ? <>Range les vidéos dans le dossier de la série (par exemple <span className="font-mono">Saison 1/S01E01.mkv</span>), puis lance une analyse.</>
+              : 'Les épisodes apparaîtront ici dès qu’ils seront dans la bibliothèque.'}
+            action={isAdmin && <Button variant="primary" icon={<RotateCw size={14} strokeWidth={1.75} />} loading={scanning} onClick={scan}>Analyser les épisodes</Button>}
           />
         </section>
       )}
@@ -436,7 +429,7 @@ export default function MediaDetailPage() {
       {/* Chapters (manga / webtoon) */}
       {isReading && !isPlaceholderData && (
         <ChaptersSection media={media} chapters={chapters} reading={reading} onMark={markChapters}
-          onRead={(chapterId, version, page) => play(undefined, chapterId, version, page)} onScan={scan} scanning={scanning} />
+          onRead={(chapterId, version, page) => play(undefined, chapterId, version, page)} onScan={isAdmin ? scan : undefined} scanning={scanning} />
       )}
 
       {/* Automatic downloads of what comes next (off unless switched on) */}

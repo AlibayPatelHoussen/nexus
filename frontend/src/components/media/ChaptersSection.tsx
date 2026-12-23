@@ -33,7 +33,8 @@ interface Props {
   onRead:    (chapterId: string, version?: string, page?: number) => void
   /** « Marquer comme lu / non lu » */
   onMark:    (chapterIds: string[], read: boolean) => Promise<void>
-  onScan:    () => void
+  /** « Analyser les chapitres » (admins) */
+  onScan?:   () => void
   scanning:  boolean
 }
 
@@ -131,8 +132,10 @@ export default function ChaptersSection({ media, chapters, reading, onRead, onMa
         <EmptyState
           icon={<BookOpen strokeWidth={1.25} />}
           title="Aucun chapitre trouvé"
-          message={<>Range les chapitres dans le dossier du manga : un dossier d’images par chapitre, ou des fichiers <span className="font-mono">.pdf</span> / <span className="font-mono">.cbz</span>. Lance ensuite une analyse.</>}
-          action={<Button variant="primary" icon={<RotateCw size={14} strokeWidth={1.75} />} loading={scanning} onClick={onScan}>Analyser les chapitres</Button>}
+          message={onScan
+            ? <>Range les chapitres dans le dossier du manga : un dossier d’images par chapitre, ou des fichiers <span className="font-mono">.pdf</span> / <span className="font-mono">.cbz</span>. Lance ensuite une analyse.</>
+            : 'Les chapitres apparaîtront ici dès qu’ils seront dans la bibliothèque.'}
+          action={onScan && <Button variant="primary" icon={<RotateCw size={14} strokeWidth={1.75} />} loading={scanning} onClick={onScan}>Analyser les chapitres</Button>}
         />
       </section>
     )

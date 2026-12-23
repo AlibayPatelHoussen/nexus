@@ -113,9 +113,10 @@ app.use(express.urlencoded({ extended: true, limit: '100kb' }))
 // Express 5 leaves req.body undefined when nothing was parsed (a POST without a body): an empty
 // object, as before, so a handler reading one of its fields never throws
 app.use((req, _res, next) => { req.body ??= {}; next() })
-// Never write tokens passed in query strings (media URLs) to the logs
+// (tokens passed in query strings are taken out by the logger; the encrypted addresses of the IPTV
+// relay are long, one per segment, and say nothing)
 morgan.token('safe-url', (req) =>
-  ((req as express.Request).originalUrl || req.url || '').replace(/([?&]token=)[^&]*/gi, '$1[REDACTED]'))
+  ((req as express.Request).originalUrl || req.url || '').replace(/([?&]a=)[\w-]{40,}/g, '$1…'))
 app.use(morgan(
   ':remote-addr - :remote-user [:date[clf]] ":method :safe-url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent"',
   { stream: { write: (msg) => logger.info(msg.trim()) } },
@@ -185,6 +186,10 @@ app.use(notFound)
 app.use(errorHandler)
 
 if (require.main === module) {
+  // A failed promise nobody waited for stops the whole process by default, with every film being
+  // watched and every download: it is an error in the log, and Nexus goes on
+  process.on('unhandledRejection', (reason) => { logger.error('Unhandled rejection', { err: reason }) })
+
   // Sessions are signed with JWT_SECRET: never start with none (or a guessable one)
   const jwtSecret = process.env.JWT_SECRET ?? ''
   if (!jwtSecret) {

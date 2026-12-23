@@ -9,7 +9,7 @@ import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { makeToken } from '../helpers'
 import { checkChannel, checkDueChannels, importCatalogue, refreshCatalogue, sourcesChanged } from '../../src/services/iptv'
-import { dropSoundOnlyVariants, rewritePlaylist } from '../../src/services/iptvProxy'
+import { dropSoundOnlyVariants, openUrl, rewritePlaylist } from '../../src/services/iptvProxy'
 import { convertJobs, stopConversions } from '../../src/services/iptvConvert'
 import net from 'net'
 
@@ -39,6 +39,9 @@ const server = http.createServer((req, res) => {
   if (u === '/live/master.m3u8') return send(200, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow/index.m3u8\n#EXT-X-MEDIA:TYPE=SUBTITLES,URI="subs/fr.m3u8"\n')
   if (u === '/live/low/index.m3u8') return send(200, '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="../key.bin"\n#EXTINF:6,\nseg1.ts\n#EXTINF:6,\nhttps://cdn.example/abs.ts\n')
   if (u === '/live/low/seg1.ts') return send(200, Buffer.alloc(376, 0x47), 'video/mp2t')
+  // A paid subscription: its name and password are in every address
+  if (u === '/paid/bob/s3cret-pass/index.m3u8') return send(200, `#EXTM3U x-tvg-url="${base}/xmltv.php?username=bob&password=s3cret-pass"\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n/paid/bob/s3cret-pass/hd.m3u8\n`)
+  if (u === '/paid/bob/s3cret-pass/hd.m3u8') return send(200, '#EXTM3U\n#EXTINF:6,\n1.ts\n')
   if (u === '/redirect.m3u8') { res.writeHead(302, { Location: '/live/master.m3u8' }); return res.end() }
   // A sound-only variant listed first, as many broadcasters do for slow networks
   if (u === '/live/sound-first.m3u8') return send(200, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS="mp4a.40.2"\naudio/index.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nlow/index.m3u8\n')
@@ -211,33 +214,67 @@ describe('IPTV settings', () => {
 
 describe('IPTV relay (player)', () => {
   const token = () => makeToken('user', 'stream')
+  /** Where the addresses of a relayed playlist lead (the player only sees them encrypted) */
+  const leads = (text: string, id: string, s: number) =>
+    [...text.matchAll(/\/api\/iptv\/play\/[^/]+\/\d+\/seg\?a=([\w-]+)&token=/g)].map((m) => openUrl(id, s, m[1]))
 
-  it('rewrites playlists to signed relay addresses, then serves variants, keys and segments', async () => {
+  it('rewrites playlists to encrypted relay addresses, then serves variants, keys and segments', async () => {
     const master = await request(app).get(`/api/iptv/play/TF1.fr/0/index.m3u8?token=${token()}`)
     expect(master.status).toBe(200)
     expect(master.headers['content-type']).toMatch(/mpegurl/)
     const lines = master.text.split('\n')
-    expect(lines[2]).toMatch(/^\/api\/iptv\/play\/TF1\.fr\/0\/seg\?u=.+&k=[\w-]{24}&token=/)
-    expect(master.text).toMatch(/URI="\/api\/iptv\/play\/TF1\.fr\/0\/seg\?u=[^"]+subs%2Ffr\.m3u8/)
+    expect(lines[2]).toMatch(/^\/api\/iptv\/play\/TF1\.fr\/0\/seg\?a=[\w-]+&token=/)
+    expect(master.text).toMatch(/URI="\/api\/iptv\/play\/TF1\.fr\/0\/seg\?a=/)
+    expect(leads(master.text, 'TF1.fr', 0)).toEqual([`${base}/live/low/index.m3u8`, `${base}/live/subs/fr.m3u8`])
     const variant = await request(app).get(lines[2])
     expect(variant.status).toBe(200)
-    expect(variant.text).toMatch(/URI="\/api\/iptv\/play\/TF1\.fr\/0\/seg\?u=[^"]*key\.bin/)
-    const segLine = variant.text.split('\n').find((l) => l.includes('seg1.ts'))!
-    const seg = await request(app).get(segLine).buffer(true)
+    // An absolute URL of the playlist is relayed too
+    expect(leads(variant.text, 'TF1.fr', 0)).toEqual([`${base}/live/key.bin`, `${base}/live/low/seg1.ts`, 'https://cdn.example/abs.ts'])
+    // The same segment keeps the same address when a live playlist is read again
+    const again = await request(app).get(lines[2])
+    expect(again.text).toBe(variant.text)
+    const seg = await request(app).get(variant.text.split('\n').filter((l) => l.startsWith('/api/'))[0]).buffer(true)
     expect(seg.status).toBe(200)
     expect(seg.headers['content-type']).toBe('video/mp2t')
     expect(seg.body.length).toBe(376)
-    // An absolute URL of the playlist is relayed too
-    expect(variant.text).toContain(encodeURIComponent('https://cdn.example/abs.ts'))
   })
 
-  it('never an open proxy: unsigned or tampered addresses, other channels, no token', async () => {
-    const u = encodeURIComponent(`${base}/live/low/seg1.ts`)
-    expect((await request(app).get(`/api/iptv/play/TF1.fr/0/seg?u=${u}&k=AAAAAAAAAAAAAAAAAAAAAAAA&token=${token()}`)).status).toBe(403)
+  it('a subscription’s name and password are nowhere in what the player gets', async () => {
+    await query(`INSERT INTO iptv_channels (id, name, streams) VALUES ('Paid.fr', 'Paid TV', $1)`,
+      [JSON.stringify([{ url: `${base}/paid/bob/s3cret-pass/index.m3u8`, title: 'Paid TV', quality: null, labels: [] }])])
+    hits.length = 0
+    const master = await request(app).get(`/api/iptv/play/Paid.fr/0/index.m3u8?token=${token()}`)
+    expect(master.status).toBe(200)
+    const variant = await request(app).get(master.text.split('\n').find((l) => l.startsWith('/api/'))!)
+    expect(variant.status).toBe(200)
+    expect(leads(variant.text, 'Paid.fr', 0)).toEqual([`${base}/paid/bob/s3cret-pass/1.ts`])
+    // Neither as it is, nor in base64, nor in a tag (the guide's address)
+    for (const text of [master.text, variant.text]) {
+      expect(text).not.toMatch(/s3cret-pass|bob/)
+      expect(text).not.toContain('http')
+      const sealed = [...text.matchAll(/a=([\w-]+)/g)].map((m) => Buffer.from(m[1], 'base64url').toString('latin1')).join(' ')
+      expect(sealed).not.toMatch(/s3cret-pass|bob/)
+    }
+    expect(hits.map((h) => h.path)).toEqual(['/paid/bob/s3cret-pass/index.m3u8', '/paid/bob/s3cret-pass/hd.m3u8'])
+    await query(`DELETE FROM iptv_channels WHERE id = 'Paid.fr'`)
+  })
+
+  it('never an open proxy: made-up or tampered addresses, other channels, no token', async () => {
+    const plain = encodeURIComponent(`${base}/live/low/seg1.ts`)
+    for (const q of [`u=${plain}&k=AAAAAAAAAAAAAAAAAAAAAAAA`, `a=${plain}`, `a=${'A'.repeat(80)}`, 'a=', 'a[]=x']) {
+      expect([q, (await request(app).get(`/api/iptv/play/TF1.fr/0/seg?${q}&token=${token()}`)).status]).toEqual([q, 403])
+    }
     const master = await request(app).get(`/api/iptv/play/TF1.fr/0/index.m3u8?token=${token()}`)
-    const signed = master.text.split('\n')[2]
-    expect((await request(app).get(signed.replace('/TF1.fr/', '/BBCNews.uk/'))).status).toBe(403)       // signature bound to the channel
-    expect((await request(app).get(signed.replace(/&token=[^&]+/, ''))).status).toBe(401)
+    const given = master.text.split('\n')[2]
+    // One character changed anywhere
+    const a = /a=([\w-]+)/.exec(given)![1]
+    for (const i of [0, 20, a.length - 2]) {
+      const bad = a.slice(0, i) + (a[i] === 'A' ? 'B' : 'A') + a.slice(i + 1)
+      expect((await request(app).get(given.replace(a, bad))).status).toBe(403)
+    }
+    expect((await request(app).get(given.replace('/TF1.fr/', '/BBCNews.uk/'))).status).toBe(403)       // bound to its channel
+    expect((await request(app).get(given.replace('/TF1.fr/0/', '/TF1.fr/1/'))).status).toBe(403)       // and to its stream
+    expect((await request(app).get(given.replace(/&token=[^&]+/, ''))).status).toBe(401)
     expect((await request(app).get('/api/iptv/play/TF1.fr/9/index.m3u8').query({ token: token() })).status).toBe(404)
     delete process.env.IPTV_ALLOW_PRIVATE
     const local = await request(app).get(`/api/iptv/play/TF1.fr/0/index.m3u8?token=${token()}`)
@@ -250,14 +287,14 @@ describe('IPTV relay (player)', () => {
     hits.length = 0
     const php = await request(app).get(`/api/iptv/play/Php.fr/0/index.m3u8?token=${token()}`)
     expect(php.status).toBe(200)
-    expect(php.text).toContain('/api/iptv/play/Php.fr/0/seg?u=')
+    expect(leads(php.text, 'Php.fr', 0)).toEqual([`${base}/php/seg.ts`])
     expect(hits[0]).toMatchObject({ ua: 'Agent/7', referer: 'https://ref.example/page' })
     const geo = await request(app).get(`/api/iptv/play/Geo.fr/0/index.m3u8?token=${token()}`)
     expect(geo.status).toBe(502)
     expect(geo.body.error).toMatch(/géo-bloqué/)
     const redirected = await request(app).get(`/api/iptv/play/Geo.fr/1/index.m3u8?token=${token()}`)
     expect(redirected.status).toBe(200)
-    expect(redirected.text).toContain(encodeURIComponent(`${base}/live/low/index.m3u8`))   // resolved against the final address
+    expect(leads(redirected.text, 'Geo.fr', 1)).toContain(`${base}/live/low/index.m3u8`)   // resolved against the final address
     // A .m3u8 address answering a web page (portal, block page): said so, not passed on
     const html = await request(app).get(`/api/iptv/play/Html.fr/0/index.m3u8?token=${token()}`)
     expect(html.status).toBe(502)
@@ -291,13 +328,15 @@ describe('IPTV relay (player)', () => {
     // Through the relay
     const master = await request(app).get(`/api/iptv/play/stream-abc123/1/index.m3u8?token=${token()}`)
     expect(master.status).toBe(200)
-    expect(master.text).not.toContain('audio%2Findex.m3u8')
-    expect(master.text).toContain('low%2Findex.m3u8')
+    expect(leads(master.text, 'stream-abc123', 1)).toEqual([`${base}/live/low/index.m3u8`])
   })
 
   it('rewritePlaylist keeps comments, data: keys and blank lines', () => {
     const out = rewritePlaylist('#EXTM3U\n\n#EXT-X-KEY:METHOD=AES-128,URI="data:text/plain;base64,AA"\n#EXTINF:4,\na.ts', 'https://h.example/x/i.m3u8', (a) => `R(${a})`)
     expect(out).toBe('#EXTM3U\n\n#EXT-X-KEY:METHOD=AES-128,URI="data:text/plain;base64,AA"\n#EXTINF:4,\nR(https://h.example/x/a.ts)')
+    // An address in a tag the player has no use for is taken out, never passed on
+    expect(rewritePlaylist('#EXTM3U x-tvg-url="http://h.example/xmltv.php?username=bob&password=p"\n#EXT-X-SESSION-DATA:DATA-ID="a",URI="b.json"', 'https://h.example/', (a) => `R(${a})`))
+      .toBe('#EXTM3U x-tvg-url=""\n#EXT-X-SESSION-DATA:DATA-ID="a",URI="R(https://h.example/b.json)"')
   })
 })
 
@@ -346,7 +385,7 @@ describe('IPTV through its VPN (IPTV_PROXY, scripts/iptv-vpn.sh)', () => {
     const variant = await request(app).get(master.text.split('\n')[2])
     expect(variant.status).toBe(200)
     // A video segment, streamed through the tunnel
-    const seg = await request(app).get(variant.text.split('\n').find((l) => l.includes('seg1.ts'))!).buffer(true)
+    const seg = await request(app).get(variant.text.split('\n').find((l) => l.startsWith('/api/'))!).buffer(true)
     expect(seg.status).toBe(200)
     expect(seg.body.length).toBe(376)
     expect(through.filter((t) => t === `CONNECT 127.0.0.1:${port()}`).length).toBeGreaterThanOrEqual(1)
@@ -572,7 +611,7 @@ describe('IPTV second source (Free-TV), priority countries, web pages', () => {
     hits.length = 0
     const first = await request(app).get(`/api/iptv/play/Yt.tv/1/index.m3u8?token=${token()}`)
     expect(first.status).toBe(200)
-    expect(first.text).toContain('/api/iptv/play/Yt.tv/1/seg?u=')
+    expect(first.text).toContain('/api/iptv/play/Yt.tv/1/seg?a=')
     expect(first.text).not.toContain('youtube.com')
     expect(hits[0]).toMatchObject({ path: '/live/master.m3u8', ua: 'YT/1', referer: 'https://www.youtube.com/' })
     // Variants and segments go out with the headers yt-dlp gave, without another look-up

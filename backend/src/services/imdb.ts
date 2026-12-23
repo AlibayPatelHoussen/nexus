@@ -1,7 +1,7 @@
 import axios from 'axios'
 import zlib from 'zlib'
-import readline from 'readline'
 import type { Readable } from 'stream'
+import { pipeline } from 'stream/promises'
 import { query } from '../config/database'
 import { logger } from '../utils/logger'
 import { linkArtwork } from './artwork'
@@ -49,26 +49,44 @@ export async function linkImdbIds(limit = 500): Promise<number> {
   return found
 }
 
-/** Streams the IMDb ratings dataset and stores the ratings of the library's titles. */
-export async function refreshImdbRatings(): Promise<number> {
-  const { rows } = await query<{ imdb_id: string }>('SELECT DISTINCT imdb_id FROM media_items WHERE imdb_id IS NOT NULL')
-  if (!rows.length) return 0
-  const wanted = new Set(rows.map((r) => r.imdb_id))
+/**
+ * The ratings of these titles, read in the dataset as it comes. A connection cut halfway, or silent
+ * (`maxMs`), is an error: the daily run would otherwise wait for its end forever, and no other would start.
+ */
+async function readRatings(wanted: Set<string>, maxMs: number) {
   const found = new Map<string, { rating: number; votes: number }>()
-
-  const res = await axios.get<Readable>(RATINGS_URL, { responseType: 'stream', timeout: 60_000 })
-  const lines = readline.createInterface({ input: res.data.pipe(zlib.createGunzip()), crlfDelay: Infinity })
-  for await (const line of lines) {
+  const read = (line: string) => {
     // tconst \t averageRating \t numVotes
-    const tab = line.indexOf('\t')
-    if (tab < 0) continue
-    const id = line.slice(0, tab)
-    if (!wanted.has(id)) continue
-    const [, rating, votes] = line.split('\t')
+    const [id, rating, votes] = line.split('\t')
+    if (!wanted.has(id)) return
     const r = Number(rating), v = Number(votes)
     if (Number.isFinite(r) && Number.isFinite(v)) found.set(id, { rating: r, votes: v })
-    if (found.size === wanted.size) { lines.close(); res.data.destroy(); break }
   }
+  const signal = AbortSignal.timeout(maxMs)
+  const res = await axios.get<Readable>(RATINGS_URL, { responseType: 'stream', timeout: 60_000, signal })
+  try {
+    await pipeline(res.data, zlib.createGunzip(), async (text: AsyncIterable<Buffer>) => {
+      let rest = ''
+      for await (const chunk of text) {
+        const lines = (rest + chunk.toString('latin1')).split('\n')
+        rest = lines.pop()!
+        lines.forEach(read)
+        if (found.size === wanted.size) return
+      }
+      read(rest)
+    }, { signal })
+  } catch (err) {
+    // (every title found: the rest is not read, and the download ends this way too)
+    if (found.size < wanted.size) throw err
+  }
+  return found
+}
+
+/** Reads the IMDb ratings dataset and stores the ratings of the library's titles. */
+export async function refreshImdbRatings(maxMs = 10 * 60_000): Promise<number> {
+  const { rows } = await query<{ imdb_id: string }>('SELECT DISTINCT imdb_id FROM media_items WHERE imdb_id IS NOT NULL')
+  if (!rows.length) return 0
+  const found = await readRatings(new Set(rows.map((r) => r.imdb_id)), maxMs)
 
   if (found.size) {
     const ids = [...found.keys()]
@@ -96,7 +114,7 @@ export function syncImdb() {
     // Artwork first: it is what a new title looks wrong without (poster with its text, title in plain letters)
     const artwork = await step('Artwork', () => linkArtwork())
     const linked = await step('IMDb ids', () => linkImdbIds())
-    const rated = await step('IMDb ratings', refreshImdbRatings)
+    const rated = await step('IMDb ratings', () => refreshImdbRatings())
     logger.info(`IMDb: ${linked} new ids, ${rated} ratings updated; artwork for ${artwork} titles`)
     return { linked, rated, artwork }
   })().finally(() => { running = null })

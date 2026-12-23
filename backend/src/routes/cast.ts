@@ -4,11 +4,11 @@ import fs from 'fs'
 import path from 'path'
 import { authenticate, requireMedia } from '../middleware/auth'
 import { AuthService } from '../services/auth'
-import { isInsideDir, sanitizePath } from '../services/files'
+import { sanitizePath } from '../services/files'
 import { baseUrlFor, castControl, castPlay, castStatus, discover, getDevice, listDevices } from '../services/cast'
 import { ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
+import { isLibraryFile } from '../utils/libraryFolders'
 
-const MEDIA_ROOT = process.env.MEDIA_ROOT || '/media'
 const router = Router()
 router.use(authenticate, requireMedia)
 
@@ -27,7 +27,7 @@ router.post('/play', asyncHandler(async (req: Request, res: Response) => {
   if (typeof deviceId !== 'string' || typeof raw !== 'string' || !raw) throw new ValidationError('deviceId and path are required')
   const device = getDevice(deviceId)
   const file = sanitizePath(raw)
-  if (req.user!.role !== 'admin' && !(await isInsideDir(MEDIA_ROOT, file))) throw new ForbiddenError('Access outside the media library is not allowed')
+  if (req.user!.role !== 'admin' && !(await isLibraryFile(file))) throw new ForbiddenError('Access outside the media library is not allowed')
   const stat = await fs.promises.stat(file).catch(() => null)
   if (!stat?.isFile()) throw new NotFoundError('File')
 

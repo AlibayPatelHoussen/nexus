@@ -4,6 +4,32 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — The library survives a disk that is not there
+- With the media disk absent (unplugged, not mounted after a restart), a scan — the one a library page starts by itself included — took every title off Nexus, with everyone's progress, favourites and ratings. Now a title goes only when the system says its file does not exist, and none goes when the library's folder is missing or empty, or when half of it (or 50 titles) goes at once: everything is there again with the disk
+- « Analyser » says what it could not do (folder missing, titles kept, folders or files that cannot be read); « Nettoyer la bibliothèque » first tells how many titles would go, and that the disk looks unplugged when it does
+- One folder of films that cannot be read no longer stops the scan of the others (it answered « success » all the same)
+- Deleting « Labo_Serie » no longer forgets the episodes, progress and downloads of « Labo Serie » (`_` and `%` in a folder's name were read as « any character »)
+
+### Fixed — One file no longer stops the server
+- A film that cannot be read (rights, bad sectors), a conversion's temporary disk that is full, a file removed while it is sent: the player says so, Nexus goes on — each of them stopped the whole server
+- A film left before its end is closed at once: every interrupted reading kept its file open, and a deleted film gave its room back only at the next restart
+- The player says « fichier introuvable : le disque est-il bien branché ? » instead of trying a file that is not there; a malformed id in an address is a 400, not a 500; the cause of an error is written in the logs
+
+### Fixed — Films and series recognised by their names
+- « X-Men (2000) » was looked up as « Men », « Spider-Man » as « Man », « 1917 » and « 2012 » as nothing, « Blade Runner 2049 (2017) » as « Blade Runner » in 2049, « Mr. Nobody » as « Mr », « The French Dispatch » as « The », « Dune - Deuxième partie » as « Deuxième partie ». A name is now read every way it can be, and the title called exactly that wins (`utils/titleGuesses.ts`)
+- The films, series and animes already taken for another one are looked up again once, at the next scan, and put right when the right title is found (its picture, synopsis, rating and episodes with it); « [tmdbid-N] » written by hand in a folder's or file's name always decides
+- Those Nexus had already renamed for Jellyfin after the wrong title (« X-Men » as « Men (2022) [tmdbid-…] ») too: their first name is read again, then their files take the right one (Réglages › Noms pour Jellyfin › « Annuler » still undoes it)
+
+### Security
+- IPTV: the address of a channel — with the name and password of a subscription in it — was in the playlist given to the player, and in the logs. The relay's addresses are encrypted now, and the logs hold neither them nor access tokens
+- « user » accounts read the library's folders only (they could read everything under `/media`, scripts included); full scans and the clean-up of the library are for admins
+- The current password asked again in the settings: 10 wrong ones at most per account in 15 minutes
+- `setup-server.sh`: installs before creating the admin account (it stopped there), whose password is drawn at random and shown once (« ChangeMe123! » before); the settings file is readable by its owner only; no more limit of 100 requests that a normal use reached
+
+### Fixed — Also
+- IMDb ratings: a connection cut during the daily file no longer blocks this update until the next restart
+- Mangas « Hors ligne »: a chapter is marked as on the device only when all its pages are; without room left it says so and stops; pages the phone took back are downloaded again
+
 ### Changed — One manga, one folder, and its chapters recognised
 - A manga the library already has gets its new chapters in its own folder, whatever that folder is called (put there by hand, named otherwise than on anime-sama), from everywhere: its page's « Télécharger », Téléchargements, an automatic download, Jarvis. anisama.py always made a folder of anime-sama's name, so the same manga could show twice — as for series and animes before
 - « Télécharger » on a manga: the chapters already in the library show as downloaded, whoever put them there (`.pdf`, `.cbz`, `.zip`, a folder of pages) — in the edition chosen (« VF », « VF Noir et blanc ») when the site has several; a download leaves them out instead of making a second file

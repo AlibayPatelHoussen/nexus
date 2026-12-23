@@ -1,4 +1,5 @@
 import rateLimit from 'express-rate-limit'
+import type { Request } from '../types/http'
 
 const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10) // 15 min
 
@@ -14,6 +15,17 @@ export const authLimiter = rateLimit({
   ...handler,
   limit: parseInt(process.env.AUTH_RATE_LIMIT_MAX || '10', 10),
   skipSuccessfulRequests: true,
+})
+
+/**
+ * The current password asked again inside a session (new password, new name): wrong ones are counted
+ * per account, so a device left signed in cannot be used to guess it; the other devices are not concerned.
+ */
+export const passwordLimiter = rateLimit({
+  ...handler,
+  limit: parseInt(process.env.AUTH_RATE_LIMIT_MAX || '10', 10),
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => (req as Request).user!.userId,
 })
 
 /**
