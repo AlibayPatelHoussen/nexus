@@ -138,8 +138,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   Comics: `comicstracker.py` (comics-tracker.net, source `comics`, ids `comics:manga:<series>~t|~n|~s` or `comics:manga:<edition>`,
   `.cbz` per album / issue, `.nexus.json` « comics » next to them); Scans' sites are anime-sama + scan-manga + comics-tracker, a comic's first (without scan-manga).
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.
-  `scanmanga.py` (m.scan-manga.com, ids `scanmanga:manga:<n>~<name>`, .cbz; source `scanmanga`, in the searches, not in the
-  follows): starts Xvfb itself while Chrome runs (`screen`) — nodriver's Chrome gets the session, curl_cffi uses it (same User-Agent + client hints), a chapter's human check is never ticked by it.
+  `scanmanga.py` (www.scan-manga.com, ids `scanmanga:manga:<n>~<name>`, .cbz; source `scanmanga`, in the searches, not in the
+  follows): starts Xvfb itself while Chrome runs (`screen`) — nodriver's Chrome gets the session, curl_cffi uses it (same User-Agent + client hints, Chrome's own: never disguised, Cloudflare then refuses the owner's tick), a chapter's human check is never ticked by it.
   Torrents (aria2): `oxtorrent.py` (OxTorrent) is also the engine of `torrent911.py` (Torrent911, same torrent pages: `use_site`
   gives the site's ids `torrent911:<kind>:<n>-<name>`, address, kept address `data/torrent911.json`; its result cards have no size /
   seeds, the matching ones' pages are read, `fill_cards`). The backend treats both alike (`isTorrent`, `TORRENT_SOURCES`): one job per

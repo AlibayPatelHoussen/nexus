@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-scanmanga.py — mangas, manhwas and webtoons in French from m.scan-manga.com, into the Scans library.
+scanmanga.py — mangas, manhwas and webtoons in French from www.scan-manga.com, into the Scans library.
 
     X='xvfb-run -a --server-args="-screen 0 1920x1080x24"'      (a server without a screen; without it, as Nexus
                                                                  does, the script starts Xvfb itself: `screen`)
@@ -18,8 +18,8 @@ The site is behind Cloudflare, so there are two ways to read it:
   • curl_cffi then reads pages and pictures with that session, quickly. A 403 / 503 opens Chrome again
     on the refused page and goes on with the new session (MAX_RENEWALS times a run).
 The session only holds for the browser that got it: the same User-Agent AND the same client hints
-(sec-ch-ua…, else the site answers 500), from the same address. Chrome shows itself as a phone,
-as m.scan-manga.com sends computers to the www site, whose pages are others.
+(sec-ch-ua…), from the same address. Both say what Chrome really is, a computer's: shown as a phone (for the
+m.scan-manga.com pages), Cloudflare asked its owner to tick the box again and again (December 2026).
 When Cloudflare wants a person to tick its box, this script does not do it: it leaves the window open
 for a while (SCANMANGA_WAIT seconds) and says so. Ticked once by its owner (the menu through « ssh -X »:
 downloaders/README.md), the profile and the session keep it for the next runs.
@@ -37,6 +37,7 @@ import nexus_cli
 JSON_MODE = nexus_cli.early_json()
 
 import asyncio
+import base64
 import fcntl
 import ipaddress
 import json
@@ -58,7 +59,7 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 from curl_cffi import requests
 
-SITE = "https://m.scan-manga.com"
+SITE = "https://www.scan-manga.com"
 SEARCH_URL = "https://bqj.scan-manga.com/search/quick.json"     # called by the site's own search box (js/main.js)
 IMAGES = "https://static.scan-manga.com/img/manga/"
 SITE_NAME = "scan-manga"
@@ -112,23 +113,23 @@ def chrome_path():
     return str(found[-1])
 
 
-def identity(major):
-    """What Chrome <major> says it is, on a phone: the same for the browser and for curl_cffi."""
+# What Chrome says it is, asked to itself: curl_cffi says the same
+IDENTITY = """JSON.stringify({ua: navigator.userAgent, brands: (navigator.userAgentData || {}).brands || [],
+  platform: (navigator.userAgentData || {}).platform || 'Linux'})"""
+
+
+def identity(said):
+    """The headers of that Chrome, from what IDENTITY gives."""
     return {
-        "major": str(major),
-        "User-Agent": f"Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Mobile Safari/537.36",
+        "User-Agent": said["ua"],
+        "sec-ch-ua": ", ".join(f'"{b["brand"]}";v="{b["version"]}"' for b in said["brands"]),
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": f'"{said["platform"]}"',
     }
 
 
 def session_headers(session):
-    return {
-        "User-Agent": session["ua"],
-        "sec-ch-ua": f'"Chromium";v="{session["major"]}", "Not_A Brand";v="24"',
-        "sec-ch-ua-mobile": "?1",
-        "sec-ch-ua-platform": '"Android"',
-        "Accept-Language": "fr-FR,fr;q=0.9",
-        "Referer": SITE + "/",
-    }
+    return {**session["headers"], "Accept-Language": "fr-FR,fr;q=0.9", "Referer": SITE + "/"}
 
 
 # What the page in Chrome is: 'ok', 'check' (Cloudflare's), 'blocked' (refused, no check to pass), 'error', 'loading'.
@@ -239,15 +240,7 @@ async def _browse(url, read=None):
     browser = None
     try:
         browser = await nodriver.start(config)      # host and port given: it joins that Chrome
-        major = re.search(r"/(\d+)", browser.info["Browser"]).group(1)
-        me = identity(major)
         tab = browser.main_tab
-        brand = cdp.emulation.UserAgentBrandVersion
-        await tab.send(cdp.emulation.set_user_agent_override(
-            me["User-Agent"], accept_language="fr-FR,fr",
-            user_agent_metadata=cdp.emulation.UserAgentMetadata(
-                platform="Android", platform_version="10", architecture="", model="K", mobile=True,
-                brands=[brand("Chromium", major), brand("Not_A Brand", "24")])))
         await tab.send(cdp.page.navigate(url))
         end = time.monotonic() + wait_seconds()
         state, told = "loading", False
@@ -265,7 +258,7 @@ async def _browse(url, read=None):
             if time.monotonic() > end:
                 break
         if state == "blocked":
-            raise SiteError(f"Cloudflare refuse l'adresse de ce serveur")
+            raise SiteError("Cloudflare refuse l'adresse de ce serveur")
         if state == "error":
             raise SiteError(f"{SITE_NAME} injoignable (Chrome n'ouvre pas la page)")
         if state != "ok":
@@ -279,8 +272,9 @@ async def _browse(url, read=None):
             if "cf_clearance" in cookies:
                 break
             await asyncio.sleep(0.5)
+        headers = identity(json.loads(await tab.evaluate(IDENTITY)))
         extra = await read(tab) if read else None
-        return {"ua": me["User-Agent"], "major": major, "cookies": cookies, "at": time.time()}, extra
+        return {"headers": headers, "cookies": cookies, "at": time.time()}, extra
     finally:
         try:                        # closed properly: the profile keeps its cookies
             await asyncio.wait_for(browser.connection.send(cdp.browser.close()), 3)
@@ -304,7 +298,7 @@ class Session:
     def saved(self):
         try:
             d = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
-            return d if d["ua"] and d["major"] and isinstance(d["cookies"], dict) and d["at"] else None
+            return d if d["headers"]["User-Agent"] and isinstance(d["cookies"], dict) and d["at"] else None
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
@@ -350,7 +344,7 @@ class Session:
                 try:
                     with screen():
                         self.data, extra = asyncio.run(_browse(url, read))
-                except SiteError:
+                except (SiteError, LookupError):
                     raise
                 except ImportError:
                     raise SiteError("nodriver n'est pas installé (pip install nodriver)")
@@ -423,9 +417,9 @@ def parse_id(id_):
 
 
 def chapter_number(label):
-    """« Ch. 41 » → 41, « T.10 Ch. 6.5 » → 6.5, « Ch. 4-2 » → 4.2; None for « Ch. Extra 36 »,
+    """« Chapitre 41 », « Ch. 41 » → 41, « T.10 Ch. 6.5 » → 6.5, « Ch. 4-2 » → 4.2; None for « Ch. Extra 36 »,
     and for « Ch. 4-12 »: Nexus' chapters have one decimal (4.12 is not one, and 4.10 would be 4.1)."""
-    m = re.search(r"\bCh\.?\s*(\d+)(?:[.,-](\d+))?\b", label or "", re.I)
+    m = re.search(r"\bCh(?:apitre)?\.?\s*(\d+)(?:[.,-](\d+))?\b", label or "", re.I)
     if not m:
         return 1 if re.search(r"one[\s-]?shot", label or "", re.I) else None
     if m.group(2) and len(m.group(2)) > 1:
@@ -437,8 +431,9 @@ def chapter_list(page):
     """The chapters the site itself shows: [{num, name, title, url}], first to last. A number twice: the
     newest one (the page lists them newest first)."""
     out = {}
-    for row in page.select("div.chapt_m"):
-        link = row.select_one("td.publimg a[href]") or row.select_one("a.l_read[href]")
+    for row in page.select("li.chapitre"):
+        name = row.select_one("div.chapitre_nom")
+        link = name.select_one("a[href]") if name else None
         url = urljoin(SITE + "/", link["href"]) if link else ""
         # A padlock: the link goes to the publisher's own site
         if urlparse(url).hostname != urlparse(SITE).hostname or not CHAPTER_PATH.match(urlparse(url).path):
@@ -446,7 +441,9 @@ def chapter_list(page):
         num = chapter_number(text_of(link))
         if num is None or num in out:
             continue
-        out[num] = {"num": num, "name": f"Chapitre {num}", "title": text_of(row.select_one("td.publititle")), "url": url}
+        out[num] = {"num": num, "name": f"Chapitre {num}", "url": url,
+                    # « Chapitre 1 : L'humaine exorciste », the number alone in the link
+                    "title": re.sub(r"^[\s:–-]+", "", text_of(name).removeprefix(text_of(link)))}
     return [out[n] for n in sorted(out)]
 
 
@@ -454,18 +451,23 @@ def title_info(number, slug):
     """{title, names, year, poster, description, chapters} of a title's page."""
     r = get(f"/{number}/{slug}.html")
     page = soup(r.text if r is not None else "")
-    heading = page.select_one('h1[itemprop~="name"]')
+    heading = page.select_one('[itemprop~="headline"]')
     if not heading:
         raise LookupError("Ce titre n'est plus sur le site")
     title = text_of(heading)
-    names = [title] + [text_of(n) for n in page.select('[itemprop~="alternativeHeadline"]')]
-    parts = [text_of(p) for p in page.select("div.titres_souspart")]
-    year = next((int(m.group(1)) for p in parts for m in [re.match(r"Année\D*((?:19|20)\d{2})", p)] if m), None)
-    img = page.select_one('div.full_img_serie img[itemprop~="image"]')
+    # The other names stand one inside the other (the page closes them wrong): the first text of each is its own
+    others = [str(n.find(string=True) or "") for n in page.select('[itemprop~="alternativeHeadline"]')]
+    names = [title] + [re.sub(r"\s+", " ", n).strip(" ,") for n in others]
+    facts = [text_of(li) for li in page.select(".contenu_texte_fiche_technique li")]
+    year = next((int(f) for f in facts if re.fullmatch(r"(?:19|20)\d{2}", f)), None)
+    img = page.select_one('img[itemprop~="image"]')
+    chapters = chapter_list(page)
+    links = [a["href"] for a in page.select("li.chapitre div.chapitre_nom a[href]")]
     return {"title": title, "names": list(dict.fromkeys(n for n in names if n)), "year": year,
             "poster": urljoin(SITE + "/", img["src"]) if img and img.get("src") else None,
-            "description": text_of(page.select_one('div[itemprop~="description"]')) or None,
-            "locked": len(page.select("div.chapt_m .lock-ico")), "chapters": chapter_list(page)}
+            "description": text_of(page.select_one('p[itemprop~="description"]')) or None,
+            "locked": sum(urlparse(urljoin(SITE + "/", h)).hostname != urlparse(SITE).hostname for h in links),
+            "chapters": chapters}
 
 
 def target_folder(dest, number, title, folder=None):
@@ -573,8 +575,63 @@ def static_pages(html, base):
     return pick_pages([{"urls": [i.get(a) for a in LAZY if i.get(a)]} for i in soup(html).find_all("img")], base)
 
 
+# The site's reader (December 2026): a box per page, its picture made in the page (blob:, no address to ask) as one comes near.
+# → {data} its bytes as the site made them, {png} drawn again if the page let them go, {url} an ordinary picture, else {none}
+BOXES = ".image-container"
+BOX_PAGE = """(async () => {
+  const box = document.querySelectorAll(%s)[%d]
+  let img = null
+  for (let i = 0; i < %d; i++) {
+    if (i %% 8 === 0) box.scrollIntoView()
+    img = [...box.querySelectorAll('img')].find((x) => /^(blob|https?):/.test(x.src) && x.complete && x.naturalWidth > 1)
+    if (img) break
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  if (!img) return JSON.stringify({none: box.outerHTML.slice(0, 200)})
+  if (!img.src.startsWith('blob:')) return JSON.stringify({url: img.src})
+  const text = (blob) => new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(blob) })
+  try { return JSON.stringify({data: await text(await (await fetch(img.src)).blob())}) } catch { /* let go by the page once shown */ }
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight
+  c.getContext('2d').drawImage(img, 0, 0)
+  return JSON.stringify({png: await text(await new Promise((ok) => c.toBlob(ok, 'image/png')))})
+})()"""
+PAGE_WAIT = 40              # seconds a page of the reader has to show
+
+
+async def _read_boxes(tab, progress=None):
+    """In Chrome, on a chapter: each page of the site's reader, in order → [bytes or address]; [] for another reader.
+    One that does not come fails the chapter: never one cut short."""
+    count, pages = 0, []
+    for _ in range(20):         # the reader is made just after the page
+        count = await tab.evaluate(f"document.querySelectorAll({json.dumps(BOXES)}).length")
+        if count:
+            break
+        await asyncio.sleep(0.5)
+    while len(pages) < count:
+        n = len(pages)
+        got = json.loads(await tab.evaluate(BOX_PAGE % (json.dumps(BOXES), n, PAGE_WAIT * 4), await_promise=True))
+        page = got.get("url") or base64.b64decode(got.get("data") or got.get("png") or "")
+        if not page or (isinstance(page, bytes) and not image_ext(page)):
+            raise LookupError(f"La page {n + 1} sur {count} ne s'affiche pas dans le lecteur du site")
+        pages.append(page)
+        # Read again: a reader may add boxes as one goes down
+        count = max(count, await tab.evaluate(f"document.querySelectorAll({json.dumps(BOXES)}).length"))
+        if progress:
+            progress(len(pages), count)
+    return pages
+
+
+# What a reader whose pages are not found is made of: said in the error, to see what the site changed
+SEEN = """(() => {
+  const n = {}
+  for (const i of document.images) { const k = /^https?:/.test(i.currentSrc) ? new URL(i.currentSrc).hostname : i.currentSrc.split(':')[0] || 'vide'; n[k] = (n[k] || 0) + 1 }
+  return Object.entries(n).map(([k, v]) => v + ' ' + k).concat(document.querySelectorAll('canvas').length + ' canvas',
+    document.querySelectorAll('iframe').length + ' iframe').join(', ')
+})()"""
+
+
 async def _read_pages(tab):
-    """In Chrome, on a chapter: scrolls down as a reader does until no new page shows → (pages, count said)."""
+    """In Chrome, on a chapter: scrolls down as a reader does until no new page shows → (pages, count said, what is seen)."""
     pages, count, quiet, end = [], 0, 0, time.monotonic() + 60
     while time.monotonic() < end and quiet < 4:
         d = json.loads(await tab.evaluate(READER))
@@ -586,11 +643,12 @@ async def _read_pages(tab):
         bottom = await tab.evaluate("window.scrollBy(0, innerHeight * 3); scrollY + innerHeight >= document.documentElement.scrollHeight - 5")
         quiet = 0 if new or not bottom else quiet + 1
         await asyncio.sleep(0.7)
-    return pages, count
+    return pages, count, await tab.evaluate(SEEN)
 
 
-def chapter_pages(url):
-    """The addresses of a chapter's pages, in order: in the page as it is, else from its reader run by Chrome."""
+def chapter_pages(url, progress=None):
+    """A chapter's pages, in order: their addresses when the page gives them, else what its reader shows in Chrome
+    (bytes: `_read_boxes`)."""
     session = SESSION.current()
     try:
         r = SESSION.get(url, session)
@@ -600,7 +658,12 @@ def chapter_pages(url):
         pages = []
     if len(pages) > 1:
         return pages
-    pages, count = SESSION.browse(url, _read_pages)
+    async def read(tab):
+        boxes = await _read_boxes(tab, progress)
+        return (boxes, len(boxes), "") if boxes else await _read_pages(tab)
+    pages, count, seen = SESSION.browse(url, read)
+    if not pages:
+        raise LookupError(f"Pages introuvables dans le lecteur du site (images : {seen})")
     # Never a chapter cut short taken for a whole one
     if count > len(pages):
         raise LookupError(f"Le lecteur n'a montré que {len(pages)} page(s) sur {count}")
@@ -652,7 +715,12 @@ def download_chapter(chapter, folder, index, total):
         return "skipped"
     emit("item_start", name=item, index=index, total=total)
     try:
-        urls = chapter_pages(chapter["url"])
+        throttle = nexus_cli.Throttle(0.4)
+
+        def told(page, pages):
+            if throttle.ready(page == pages):
+                emit("progress", item=item, chapter=index, chapters_total=total, page=page, pages_total=pages)
+        urls = chapter_pages(chapter["url"], told)
     except LookupError as e:
         emit("error", message=str(e), item=item, fatal=False)
         return "failed"
@@ -664,14 +732,16 @@ def download_chapter(chapter, folder, index, total):
     final = Path(folder) / f"{item}.cbz"
     work = final.with_name(".part-" + final.stem)
     work.mkdir(parents=True, exist_ok=True)
-    throttle = nexus_cli.Throttle(0.4)
 
     def one(args):
         i, url = args
+        # Read in Chrome: already here, and never mixed with the pages of an earlier try
         for old in work.glob(f"{i:04d}.*"):
-            if old.stat().st_size > 0:
+            if isinstance(url, bytes):
+                old.unlink()
+            elif old.stat().st_size > 0:
                 return old
-        got = fetch_page(url, chapter["url"])
+        got = (url, image_ext(url)) if isinstance(url, bytes) else fetch_page(url, chapter["url"])
         if not got:
             return None
         dest = work / f"{i:04d}.{got[1]}"
@@ -685,8 +755,7 @@ def download_chapter(chapter, folder, index, total):
         try:
             for got in pool.map(one, list(enumerate(urls, 1))):
                 pages.append(got)
-                if throttle.ready(len(pages) == len(urls)):
-                    emit("progress", item=item, chapter=index, chapters_total=total, page=len(pages), pages_total=len(urls))
+                told(len(pages), len(urls))
         except SiteError as e:
             pool.shutdown(wait=False, cancel_futures=True)
             emit("error", message=str(e), item=item, fatal=False)
@@ -745,15 +814,16 @@ def json_download(args):
 # ── Latest chapters ───────────────────────────────────────────────────────────
 
 def latest_cards(html):
-    """The home page's « Nouveautés »: one card per title and chapter, newest first (novels aside)."""
+    """The home page's new chapters: one card per title and chapter, newest first (novels aside)."""
     out = []
-    for card in soup(html).select("#content_news .publi"):
-        link = card.select_one("a.l_manga[href]")
-        chapter = card.select_one("span.i a[href]")
+    for card in soup(html).select("div.listing"):
+        link = card.select_one("a.nom_manga[href]")
+        chapter = card.select_one("a.lel_tchapt[href]")
         id_ = title_id(link["href"]) if link else None
-        if not id_ or not chapter or "novel_ly" in card.get("class", []) or not CHAPTER_PATH.match(chapter["href"]):
+        path = urlparse(chapter["href"]).path if chapter else ""
+        if not id_ or not CHAPTER_PATH.match(path) or text_of(link).endswith("(Novel)"):
             continue
-        out.append({"kind": "manga", "id": id_, "slug": id_.rpartition(":")[2], "path": chapter["href"],
+        out.append({"kind": "manga", "id": id_, "slug": id_.rpartition(":")[2], "path": path,
                     "info": text_of(chapter), "when": card.get("datetime") or ""})
     return out
 
