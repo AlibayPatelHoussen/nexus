@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — An update that fails goes back to the version in place
+- `deploy.sh` keeps the version in place aside: packages, build or migration that fail leave Nexus as it was, not even restarted; a new version that does not answer is replaced by the previous one, started again
+- The automatic deployment really tries again after a failure (the code had already changed: it believed there was nothing to do), three times; a version that does not start is not tried again, the next one is deployed
+- Dependabot proposes versions a week old at least (security fixes at once)
+- README, CONTRIBUTING and docs/DEPLOYMENT.md say what is true today (Node.js 22.19+, own player, the server deploys itself); LICENSE file (MIT)
+
 ### Added — Double authentication
 - Réglages › Double authentification, for each account that wants it: after the password, Nexus asks for the 6-digit code of an authenticator app (the iPhone's Passwords, Google Authenticator, 1Password…). Set up with a QR code, a button that opens the app on the phone itself, or the key to copy; the other devices are signed out
 - The sign-in page asks for the code once the password is right; the phone fills it in by itself, and it is sent at the sixth digit

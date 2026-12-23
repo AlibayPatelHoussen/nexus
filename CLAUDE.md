@@ -26,7 +26,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `E2E_CHROMIUM=/opt/pw-browsers/chromium` when Playwright's browser build for its version is not installed.
 - CI (`.github/workflows/ci.yml`): lint + typecheck, backend tests with PostgreSQL + Python tests, frontend
   tests, E2E (`npm run e2e`, `E2E_VERBOSE=1`), build. A green `main` triggers the deploy webhook (below).
-- Dependencies: Dependabot every Monday (`.github/dependabot.yml`); the patch / minor group merges itself
+- Dependencies: Dependabot every Monday (`.github/dependabot.yml`, versions a week old: `cooldown`, not for security fixes); the patch / minor group merges itself
   once the CI is green (job `automerge`, which then starts the CI of `main` by `workflow_dispatch`, since a
   merge by `GITHUB_TOKEN` starts no workflow); a major version waits in its own PR — update the code it
   needs on that PR. `npm audit` stays at 0 (`overrides` in the root `package.json` for fixes a dependency
@@ -238,6 +238,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
 - **Deploy**: GitHub webhook `routes/deploy.ts` only writes a request file; `scripts/auto-deploy.sh`
   (systemd path unit) runs `scripts/deploy.sh` outside the app (build, `scripts/migrate-db.sh`, restart; it also keeps
   `/etc/logrotate.d/nexus` from `scripts/logrotate.conf`: pm2's logs in `logs/` daily, 7 kept, compressed, copytruncate).
+  The version in place (packages, builds) is kept in `.previous/` meanwhile: any failure, or a new version whose `/api/health` does
+  not answer, puts it and its commit back (`go_back`; exit 3 = did not answer, not tried again by auto-deploy.sh). The database is not
+  taken back: a migration must keep the previous version working. Tested on a made-up server by `tests/unit/deployScript.test.ts`.
   Node.js: 26 LTS on the server and in the CI (`scripts/node-upgrade.sh [major]`: runs as its own systemd unit `nexus-node-upgrade` —
   Nexus, hence its Terminal, restarts during it —, NodeSource, `pm2 update`, deploy.sh under the auto-deploy lock);
   @types/node follows the server's major (Dependabot ignores ≥ 27); undici ≥ 7 needs `proxyTunnel: true` for the IPTV VPN.

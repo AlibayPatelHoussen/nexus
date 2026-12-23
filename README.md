@@ -3,8 +3,8 @@
 > Self-hosted server control panel & media center — control everything from one place.
 
 ![License](https://img.shields.io/badge/license-MIT-blue)
-![Node](https://img.shields.io/badge/node-%3E%3D20.0.0-green)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.5-blue)
+![Node](https://img.shields.io/badge/node-%3E%3D22.19-green)
+![TypeScript](https://img.shields.io/badge/TypeScript-6.0-blue)
 ![CI](https://github.com/AlibayPatelHoussen/nexus/actions/workflows/ci.yml/badge.svg)
 
 ## Features
@@ -34,14 +34,14 @@
 | Database  | PostgreSQL 16 |
 | Auth      | JWT + bcrypt |
 | Icons     | Lucide React |
-| Player    | Plyr (custom skin) |
+| Player    | Own player (HTML5 video, hls.js, ffmpeg on the server) |
 | CI/CD     | GitHub Actions |
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js >= 20
+- Node.js >= 22.19 (26 LTS on the server and in the CI)
 - PostgreSQL >= 16
 - npm >= 10
 
@@ -121,7 +121,7 @@ No deploy job: the server deploys itself once the CI of `main` is green (`script
 ### Automatic updates
 
 Every Monday Dependabot (`.github/dependabot.yml`) proposes the new versions of the npm packages and of
-the GitHub Actions. Patches and minor versions come in one pull request that **merges itself** once the
+the GitHub Actions, once they are a week old (security fixes at once). Patches and minor versions come in one pull request that **merges itself** once the
 whole CI (E2E included) is green, then deploys like any change. A new major version (React, Tailwind,
 Express…, which may need code changes) gets its own pull request and waits. yt-dlp updates itself on
 the server (`services/ytdlp.ts`, and at each deploy).
@@ -219,6 +219,11 @@ answering on the port is the new build**. It must end with
 `✅ Deployment complete! Backend <commit> is running…`; otherwise it prints why
 (old process still holding the port, migration error…) and what to run.
 
+**Whatever fails, the server goes back to the version in place**, kept aside during the update: packages, build
+or migration → Nexus is not even restarted; a new version that does not answer → the previous one is started
+again. The database is not taken back (a migration never breaks the version before it; a backup is made before it
+when the backups are installed).
+
 ### Automatic deployment (recommended)
 
 ```bash
@@ -231,8 +236,8 @@ deploys right away (systemd unit `nexus-auto-deploy.path`, outside Nexus since
 deploying restarts it). `install` creates the secret and prints the webhook to
 add once on GitHub (*Settings → Webhooks*, event **Workflow runs**). A check every
 10 minutes is the safety net (missed webhook, Wi-Fi down). Red CI → not deployed;
-a failing deployment is retried 3 times then left alone (the running version
-keeps working); commits merged during a deployment are deployed right after.
+a step that fails is retried 3 times then left alone (the running version
+keeps working), a version that does not start is not tried again: the next commit is deployed; commits merged during a deployment are deployed right after.
 `bash scripts/auto-deploy.sh status` shows the running version, GitHub's, the
 last webhook and the last deployments (log: `logs/auto-deploy.log`).
 
@@ -425,4 +430,4 @@ npm run e2e       # end-to-end tests on the production build (see e2e/README.md)
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -7,6 +7,8 @@ node_modules/
 dist/
 build/
 out/
+# The version in place, kept by scripts/deploy.sh during an update
+.previous/
 
 # ─── Environment variables ────────────────────────────
 .env

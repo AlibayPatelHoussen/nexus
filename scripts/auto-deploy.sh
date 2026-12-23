@@ -111,12 +111,22 @@ run_once() {
   echo "try $remote" >> "$STATE"
 
   log "🚀 Deploying $short ($(git log -1 --format=%s "$remote" | cut -c1-80))"
-  if bash "$DIR/scripts/deploy.sh" >> "$LOG" 2>&1; then
+  bash "$DIR/scripts/deploy.sh" >> "$LOG" 2>&1
+  local rc=$?
+  if [ "$rc" = 0 ]; then
     log "✅ $short deployed"
     # Keep the state file small
     grep -v -e "$remote" "$STATE" > "$STATE.tmp" 2>/dev/null; mv -f "$STATE.tmp" "$STATE" 2>/dev/null || true
     flock -u 9
     return 0
+  fi
+  # 3: installed, but it did not answer — deploy.sh went back to the previous version. Trying
+  # again would only stop Nexus again: the next commit will be deployed
+  if [ "$rc" = 3 ]; then
+    for _ in $(seq "$MAX_ATTEMPTS"); do echo "try $remote" >> "$STATE"; done
+    echo "said gaveup-$remote" >> "$STATE"
+    log "❌ $short does not start: back to the previous version, not tried again — see $LOG (by hand: bash scripts/deploy.sh)"
+    return 1
   fi
   log "❌ $short: deploy.sh failed (attempt $((tries + 1))/$MAX_ATTEMPTS) — see $LOG"
   return 1

@@ -13,3 +13,7 @@ running them (their effect is already in `schema.sql`).
 
 Each file runs in a single transaction. Keep migrations idempotent when possible
 (`IF NOT EXISTS`, `DO $$ … $$` guards).
+
+**A migration must keep the previous version of Nexus working**: when a new version does not start,
+`deploy.sh` goes back to the one before it, on the database already migrated. Add columns (nullable or
+with a default); rename or drop one only in a later update, once nothing reads it any more.

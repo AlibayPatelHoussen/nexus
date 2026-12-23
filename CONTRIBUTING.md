@@ -13,9 +13,8 @@ npm run dev
 
 ## Branch Strategy
 
-- `main` — production, auto-deploys to server
-- `develop` — integration branch
-- `feature/xxx` — feature branches
+- `main` — production: the server deploys it once its CI is green
+- anything else — one branch per change, merged into `main` by a pull request (squash)
 
 ## Commit Convention
 
@@ -31,7 +30,7 @@ refactor: extract media scanner to service
 ## Code Style
 
 - TypeScript strict mode on both sides
-- ESLint + Prettier (run `npm run lint:fix`)
+- ESLint (`npm run lint:fix --workspace=backend`, `--workspace=frontend`)
 - No `any` without a comment explaining why
 - All API routes need authentication middleware
 
@@ -51,13 +50,13 @@ npm test --workspace=frontend
 npm run test:watch --workspace=frontend
 ```
 
-Coverage thresholds: 70% branches/functions/lines/statements.
+End to end, on the production build: `npm run e2e` (see `e2e/README.md`).
 
 ## Adding a New Page
 
 1. Create `frontend/src/pages/yourpage/YourPage.tsx`
 2. Add lazy import in `App.tsx`
 3. Add route in `App.tsx`
-4. Add nav item in `Layout.tsx`
+4. Add nav item in `frontend/src/components/shell/nav.ts`
 5. Add backend route in `backend/src/routes/`
 6. Register route in `backend/src/index.ts`
