@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — Manga reader: black lines across a webtoon
+- No space any more between the pages in vertical reading
+
 ### Fixed — scan-manga: Cloudflare's box came back after each tick
 - Chrome says what it is, a computer's, and the script reads www.scan-manga.com: shown as a phone, the owner's tick was refused
 - A chapter's pages are read in the site's own reader, which gives them no address; a page that does not come fails the chapter
