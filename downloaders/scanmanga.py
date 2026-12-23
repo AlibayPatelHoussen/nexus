@@ -44,6 +44,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -209,111 +210,42 @@ def _stop(chrome):
         chrome.wait()
 
 
-import random
-import socket
-import select
-
-
-class _LocalProxyRelay:
-    """Relais HTTP/CONNECT local sans auth pour Chrome quand SCANMANGA_PROXY contient user:pass."""
-
-    def __init__(self, upstream_url):
-        u = urlparse(upstream_url)
-        self.up_host = u.hostname
-        self.up_port = u.port or 8080
-        token = f"{u.username or ''}:{u.password or ''}".encode("utf-8")
-        self.auth_header = f"Proxy-Authorization: Basic {base64.b64encode(token).decode('ascii')}\r\n".encode("ascii")
-        self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.srv.bind(("127.0.0.1", 0))
-        self.srv.listen(32)
-        self.port = self.srv.getsockname()[1]
-        self.running = True
-        threading.Thread(target=self._accept_loop, daemon=True).start()
-
-    def _accept_loop(self):
-        while self.running:
-            try:
-                client, _ = self.srv.accept()
-                threading.Thread(target=self._handle, args=(client,), daemon=True).start()
-            except OSError:
-                break
-
-    def _handle(self, client):
-        upstream = None
-        try:
-            client.settimeout(30)
-            req = b""
-            while b"\r\n\r\n" not in req and len(req) < 65536:
-                chunk = client.recv(4096)
-                if not chunk:
-                    return
-                req += chunk
-            head, rest = req.split(b"\r\n\r\n", 1)
-            lines = head.split(b"\r\n")
-            lines.insert(1, self.auth_header.rstrip(b"\r\n"))
-            upstream = socket.create_connection((self.up_host, self.up_port), timeout=20)
-            upstream.sendall(b"\r\n".join(lines) + b"\r\n\r\n" + rest)
-            socks = [client, upstream]
-            while self.running:
-                r, _, _ = select.select(socks, [], [], 30)
-                if not r:
-                    break
-                for s in r:
-                    data = s.recv(16384)
-                    if not data:
-                        return
-                    (upstream if s is client else client).sendall(data)
-        except OSError:
-            pass
-        finally:
-            for s in (client, upstream):
-                if s:
-                    try:
-                        s.close()
-                    except OSError:
-                        pass
-
-    def close(self):
-        self.running = False
-        try:
-            self.srv.close()
-        except OSError:
-            pass
-
-
-def _clean_profile_locks():
-    for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
-        try:
-            (PROFILE / name).unlink(missing_ok=True)
-        except OSError:
-            pass
-
-
-async def _try_click_turnstile(tab):
-    """Localise l'iframe Cloudflare Turnstile et envoie un clic souris natif CDP sur la case."""
+def free_profile():
+    """The profile, left locked by a run that was killed: its Chrome, if still there, is stopped, its locks go.
+    Only under LOCK_FILE: no other run is using it."""
+    lock = PROFILE / "SingletonLock"            # a link to « <machine>-<pid> »
     try:
-        iframe = await tab.select("iframe[src*='https://cloudflare.com']", timeout=2)
-        if not iframe:
-            iframe = await tab.select("iframe[src*='cloudflare.com']", timeout=1)
-        if iframe:
-            pos = await iframe.get_position()
-            if pos and pos.width > 0 and pos.height > 0:
-                x = pos.x + random.uniform(28, 36)
-                y = pos.y + (pos.height / 2) + random.uniform(-3, 3)
-                await tab.mouse_click(x, y)
-                return True
-    except Exception:
+        pid = int(os.readlink(lock).rpartition("-")[2])
+        ours = f"--user-data-dir={PROFILE}".encode() in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        if ours:                                # never another program that got the same number since
+            os.kill(pid, signal.SIGTERM)
+            for _ in range(20):
+                time.sleep(0.25)
+                os.kill(pid, 0)
+            os.kill(pid, signal.SIGKILL)
+    except (OSError, ValueError):               # no lock, or that Chrome is gone
         pass
-    return False
+    for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+        (PROFILE / name).unlink(missing_ok=True)
+
+
+def small_shm(path="/dev/shm"):
+    """Less than 512 MB of shared memory (small servers, containers): Chrome crashes on long pages, it uses files then."""
+    try:
+        s = os.statvfs(path)
+        return s.f_bavail * s.f_frsize < 512 * 1024 ** 2
+    except OSError:
+        return True
 
 
 def start_chrome(config):
-    """Chrome for this nodriver configuration."""
-    _clean_profile_locks()
+    """Chrome for this nodriver configuration. Its sandbox is kept where the system lets it be; Ubuntu 24.04 refuses
+    it to a browser it does not know (Playwright's): without it then, as Playwright always does."""
+    free_profile()
+    shm = ["--disable-dev-shm-usage"] if small_shm() else []
     with tempfile.TemporaryFile() as log:
-        for extra in (["--disable-dev-shm-usage"], ["--disable-dev-shm-usage", "--no-sandbox"]):
-            chrome = _launch([*config(), *extra], log)
+        for extra in ([], ["--no-sandbox"]):
+            chrome = _launch([*config(), *extra, *shm], log)
             if chrome:
                 return chrome
             log.seek(0)
@@ -329,67 +261,47 @@ def start_chrome(config):
 
 
 async def _browse(url, read=None):
-    """Opens `url` in Chrome, passes Cloudflare automatically → (session, what `read(tab)` gives)."""
+    """Opens `url` in Chrome, waits for Cloudflare to let it through → (session, what `read(tab)` gives)."""
     import nodriver
     from nodriver import cdp
     PROFILE.mkdir(parents=True, exist_ok=True)
-
-    proxy_env = os.environ.get("SCANMANGA_PROXY", "").strip()
-    relay = None
-    browser_args = []
-    if proxy_env:
-        u = urlparse(proxy_env)
-        if u.username or u.password:
-            relay = _LocalProxyRelay(proxy_env)
-            browser_args.append(f"--proxy-server=http://127.0.0.1:{relay.port}")
-        else:
-            browser_args.append(f"--proxy-server={proxy_env}")
-
-    config = nodriver.Config(
-        headless=False,
-        user_data_dir=str(PROFILE),
-        browser_executable_path=chrome_path(),
-        sandbox=os.geteuid() != 0,
-        lang="fr-FR",
-        host="127.0.0.1",
-        port=nodriver.util.free_port(),
-        browser_args=browser_args,
-    )
+    config = nodriver.Config(headless=False, user_data_dir=str(PROFILE), browser_executable_path=chrome_path(),
+                             sandbox=os.geteuid() != 0, lang="fr-FR", host="127.0.0.1", port=nodriver.util.free_port())
     chrome = start_chrome(config)
     browser = None
     try:
-        browser = await nodriver.start(config)
+        browser = await nodriver.start(config)      # host and port given: it joins that Chrome
         tab = browser.main_tab
         await tab.send(cdp.page.navigate(url))
         end = time.monotonic() + wait_seconds()
-        state, told, last_click = "loading", False, 0.0
+        state, told = "loading", False
         while True:
             await asyncio.sleep(1)
             try:
                 state = await tab.evaluate(PAGE_STATE)
-            except Exception:
+            except Exception:       # the page is being replaced
                 state = "loading"
             if state in ("ok", "blocked", "error"):
                 break
-            if state == "check":
-                if not told:
-                    told = True
-                    print("Cloudflare vérifie le navigateur (résolution automatique)…")
-                    await asyncio.sleep(2)
-                now = time.monotonic()
-                if now - last_click >= 4.5:
-                    last_click = now
-                    await _try_click_turnstile(tab)
+            if state == "check" and not told:
+                told = True
+                print("Cloudflare vérifie le navigateur…" + ("" if JSON_MODE else " (coche la case dans la fenêtre s'il le demande)"))
             if time.monotonic() > end:
                 break
         if state == "blocked":
-            raise SiteError("Cloudflare refuse l'adresse de ce serveur (utilise SCANMANGA_PROXY avec une IP résidentielle)")
+            raise SiteError("Cloudflare refuse l'adresse de ce serveur")
         if state == "error":
             raise SiteError(f"{SITE_NAME} injoignable (Chrome n'ouvre pas la page)")
         if state != "ok":
-            raise SiteError("Échec de la vérification Cloudflare automatique (IP serveur flaggée ? Configure SCANMANGA_PROXY)")
+            raise SiteError("Cloudflare demande une vérification humaine — coche la case une fois dans la fenêtre "
+                            "de Chrome (« ssh -X », voir downloaders/README.md), la session est gardée ensuite")
+        try:
+            extra = await read(tab) if read else None
+        except LookupError as e:    # the chapter fails, the session is good: kept all the same
+            extra = e
+        # After the reading: the last cookies the site gave
         host = urlparse(SITE).hostname
-        for _ in range(8):
+        for _ in range(8):          # the cookie comes just after the page
             jar = await browser.cookies.get_all()
             cookies = {k.name: k.value for k in jar
                        if host == k.domain.lstrip(".") or host.endswith("." + k.domain.lstrip("."))}
@@ -397,10 +309,9 @@ async def _browse(url, read=None):
                 break
             await asyncio.sleep(0.5)
         headers = identity(json.loads(await tab.evaluate(IDENTITY)))
-        extra = await read(tab) if read else None
         return {"headers": headers, "cookies": cookies, "at": time.time()}, extra
     finally:
-        try:
+        try:                        # closed properly: the profile keeps its cookies
             await asyncio.wait_for(browser.connection.send(cdp.browser.close()), 3)
         except Exception:
             pass
@@ -408,8 +319,6 @@ async def _browse(url, read=None):
             await asyncio.to_thread(chrome.wait, 5)
         except subprocess.TimeoutExpired:
             _stop(chrome)
-        if relay:
-            relay.close()
 
 
 class Session:
@@ -470,21 +379,22 @@ class Session:
                 try:
                     with screen():
                         self.data, extra = asyncio.run(_browse(url, read))
-                except (SiteError, LookupError):
+                except SiteError:
                     raise
                 except ImportError:
                     raise SiteError("nodriver n'est pas installé (pip install nodriver)")
                 except Exception as e:
                     raise SiteError(f"Chrome ne démarre pas ou s'est arrêté ({type(e).__name__} : {str(e).strip()[:200]})")
-                self.save()
+                self.save()             # each time Chrome opens, a chapter's reader too: the freshest session
+            if isinstance(extra, LookupError):
+                raise extra
             return extra
 
-        def get(self, url, session, **kwargs):
+    def get(self, url, session, **kwargs):
         headers = {**session_headers(session), **kwargs.pop("headers", {})}
-        proxy_env = os.environ.get("SCANMANGA_PROXY", "").strip()
-        if proxy_env and "proxies" not in kwargs:
-            kwargs["proxies"] = {"http": proxy_env, "https": proxy_env}
+        # The cookies are given with each request: pictures come from other hosts than the site
         return self.http.get(url, headers=headers, cookies=session["cookies"], timeout=TIMEOUT, **kwargs)
+
 
 SESSION = Session()
 
@@ -661,7 +571,7 @@ LAZY = ("data-src", "data-original", "data-lazy", "data-lazy-src", "src")
 READER = """JSON.stringify({
   images: [...document.images].map((i) => ({
     urls: %s.map((a) => i.getAttribute(a)).filter(Boolean), w: i.naturalWidth, h: i.naturalHeight })),
-  count: Math.max(0, ...[...document.querySelectorAll('select')].map((s) =>
+  count: Math.max(0, ...[...document.querySelectorAll('select:not(#select_chapter)')].map((s) =>
     [...s.options].every((o, n) => new RegExp('(^|\\\\D)' + (n + 1) + '(\\\\D|$)').test(o.textContent)) ? s.options.length : 0)),
 })""" % json.dumps(LAZY)
 
@@ -745,6 +655,9 @@ async def _read_boxes(tab, progress=None):
         count = max(count, await tab.evaluate(f"document.querySelectorAll({json.dumps(BOXES)}).length"))
         if progress:
             progress(len(pages), count)
+    said = json.loads(await tab.evaluate(READER))["count"] if pages else 0
+    if said > len(pages):
+        raise LookupError(f"Le lecteur n'a montré que {len(pages)} page(s) sur {said}")
     return pages
 
 
@@ -863,7 +776,7 @@ def download_chapter(chapter, folder, index, total):
     def one(args):
         i, url = args
         # Read in Chrome: already here, and never mixed with the pages of an earlier try
-        for old in work.glob(f"{i:04d}.*"):
+        for old in work.glob(f"{i:03d}.*"):
             if isinstance(url, bytes):
                 old.unlink()
             elif old.stat().st_size > 0:
@@ -871,7 +784,7 @@ def download_chapter(chapter, folder, index, total):
         got = (url, image_ext(url)) if isinstance(url, bytes) else fetch_page(url, chapter["url"])
         if not got:
             return None
-        dest = work / f"{i:04d}.{got[1]}"
+        dest = work / f"{i:03d}.{got[1]}"
         tmp = dest.with_name(".part-" + dest.name)
         tmp.write_bytes(got[0])
         tmp.replace(dest)

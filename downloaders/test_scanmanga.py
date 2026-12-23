@@ -6,6 +6,7 @@ import io
 import json
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -272,8 +273,8 @@ class ScanManga(unittest.TestCase):
         self.assertEqual(self.download("1-2"), 0)
         root = self.dest / "Beware of the Dog!"
         with zipfile.ZipFile(root / "VF" / "Chapitre 1.cbz") as z:
-            self.assertEqual(z.namelist(), ["0001.jpg", "0002.jpg", "0003.jpg"])
-            self.assertEqual(z.read("0002.jpg"), JPEG + b"/scans/1/2.jpg")
+            self.assertEqual(z.namelist(), ["001.jpg", "002.jpg", "003.jpg"])
+            self.assertEqual(z.read("002.jpg"), JPEG + b"/scans/1/2.jpg")
         with zipfile.ZipFile(root / "VF" / "Chapitre 2.cbz") as z:
             self.assertEqual(len(z.namelist()), 4)
         self.assertEqual(sorted(p.name for p in (root / "VF").iterdir()), ["Chapitre 1.cbz", "Chapitre 2.cbz"])
@@ -329,6 +330,24 @@ class ScanManga(unittest.TestCase):
         with self.assertRaisesRegex(sm.SiteError, "démarrage : error while loading shared libraries: libnss3.so"):
             sm.start_chrome(config)
 
+    def test_a_profile_left_locked_is_freed(self):
+        """Its Chrome still running is stopped; a process that only got its number is not."""
+        for ours in (True, False):
+            left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"] + ([f"--user-data-dir={sm.PROFILE}"] if ours else []))
+            self.addCleanup(left.wait)
+            self.addCleanup(left.kill)
+            sm.PROFILE.mkdir(parents=True, exist_ok=True)
+            (sm.PROFILE / "SingletonLock").symlink_to(f"machine-{left.pid}")
+            (sm.PROFILE / "SingletonCookie").symlink_to("1")
+            threading.Thread(target=left.wait, daemon=True).start()     # as init does with an orphan
+            sm.free_profile()
+            self.assertEqual(list(sm.PROFILE.iterdir()), [])
+            self.assertEqual(left.poll() is not None, ours)
+        sm.free_profile()
+
+    def test_shared_memory(self):
+        self.assertTrue(sm.small_shm("/nowhere"))
+
     def test_ubuntus_snap_is_not_used(self):
         path = Path(self.dest) / "chromium-browser"
         path.write_text('#!/bin/sh\nexec /snap/bin/chromium "$@"\n')
@@ -361,6 +380,7 @@ class ScanManga(unittest.TestCase):
         sm.PAGE_WAIT = 2
         self.assertEqual(self.download("3"), 2)
         self.assertIn("La page 3 sur 4", self.lines("error")[0]["message"])
+        self.assertEqual(sm.SESSION.saved()["cookies"]["cf_clearance"], "s1")      # the session got is kept
         self.assertEqual(list(self.dest.iterdir()), [])
 
 
