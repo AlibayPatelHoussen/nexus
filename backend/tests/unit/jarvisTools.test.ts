@@ -86,6 +86,7 @@ describe('manifest', () => {
     const byName = Object.fromEntries(m.tools.map((t) => [t.name, t]))
     expect(m.name).toBe('Nexus')
     expect(byName.nexus_telecharger.roles).toEqual(['admin'])
+    expect(byName.nexus_analyser_bibliotheque.roles).toEqual(['admin'])
     expect(byName.nexus_bibliotheque.roles).toEqual(['admin', 'user'])
     expect(byName.nexus_supprimer_media.confirm).toBe(true)
     expect(byName.nexus_telecharger.confirm).toBe(false)

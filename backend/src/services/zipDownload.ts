@@ -73,10 +73,17 @@ export function zipName(roots: string[]): string {
 
 export function sendZip(res: Response, plan: ZipPlan, name: string) {
   const zip = new yazl.ZipFile()
+  // The file being read (one at a time)
+  let reading: fs.ReadStream | null = null
   for (const d of plan.dirs) zip.addEmptyDirectory(d)
   for (const f of plan.files) {
-    zip.addReadStreamLazy(f.name, { compress: false, size: f.size, mtime: f.mtime, mode: f.mode },
-      (cb) => cb(null, fs.createReadStream(f.file)))
+    zip.addReadStreamLazy(f.name, { compress: false, size: f.size, mtime: f.mtime, mode: f.mode }, (cb) => {
+      reading = fs.createReadStream(f.file)
+      // Deleted since, or a disk in error (yazl does not listen to it: it would stop the server)
+      reading.on('error', (err) => zip.emit('error', err))
+      if (res.destroyed) reading.destroy()
+      cb(null, reading)
+    })
   }
   let failed = false
   zip.on('error', (err: Error) => {
@@ -95,5 +102,10 @@ export function sendZip(res: Response, plan: ZipPlan, name: string) {
     zip.outputStream.pipe(res)
   }
   zip.end({ forceZip64Format: false, comment: '' }, ready as unknown as () => void)
-  res.on('close', () => { if (!res.writableFinished) zip.outputStream.unpipe(res) })
+  // Download given up: nothing more is read, the file being read is closed
+  res.on('close', () => {
+    if (res.writableFinished) return
+    zip.outputStream.unpipe(res)
+    reading?.destroy()
+  })
 }

@@ -7,9 +7,16 @@ if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true })
 
 const { combine, timestamp, printf, colorize, errors } = winston.format
 
-const logFormat = printf(({ level, message, timestamp, stack }) => {
-  return `${timestamp} [${level}]: ${stack || message}`
-})
+/** Tokens carried by the media addresses (<img> and <video> send no header) never reach the logs, be it
+ *  in the access log or in what ffmpeg says of the address it read. */
+export const withoutTokens = (text: string) => text.replace(/([?&]token=)[^&\s"'<>]*/gi, '$1[REDACTED]')
+
+/** One entry of the log: the message (or an error's stack), then the error given with it (`{ err }`). */
+export function logLine({ level, message, timestamp, stack, err }: { level: string; message?: unknown; timestamp?: unknown; stack?: unknown; err?: unknown }): string {
+  const cause = err instanceof Error ? err.stack ?? err.message : err
+  return withoutTokens(`${String(timestamp)} [${level}]: ${String(stack || message)}${cause === undefined ? '' : ` — ${String(cause)}`}`)
+}
+const logFormat = printf(logLine)
 
 export const logger = winston.createLogger({
   level: process.env.LOG_LEVEL || 'info',

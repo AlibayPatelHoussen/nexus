@@ -8,7 +8,7 @@ import {
   recentChannels, recordWatch, refreshCatalogue, refreshState, removeFavorite, reorderFavorites, saveSettings, streamOf, summary,
   type ChannelFilters,
 } from '../services/iptv'
-import { relay, signUrl, validUrlSignature } from '../services/iptvProxy'
+import { openUrl, relay, sealUrl } from '../services/iptvProxy'
 import { convertStream, convertedPlaylist, convertedSegment } from '../services/iptvConvert'
 import { AuthService } from '../services/auth'
 import { vpnStatus } from '../services/iptvVpn'
@@ -26,7 +26,7 @@ function playParams(req: Request) {
 }
 const relayPath = (req: Request, id: string, s: number) => (abs: string) => {
   const token = typeof req.query.token === 'string' ? `&token=${encodeURIComponent(req.query.token)}` : ''
-  return `/api/iptv/play/${encodeURIComponent(id)}/${s}/seg?u=${encodeURIComponent(abs)}&k=${signUrl(id, s, abs)}${token}`
+  return `/api/iptv/play/${encodeURIComponent(id)}/${s}/seg?a=${sealUrl(id, s, abs)}${token}`
 }
 
 router.get('/play/:id/:s/index.m3u8', authenticateStream, requireIptv, asyncHandler(async (req: Request, res: Response) => {
@@ -41,8 +41,8 @@ router.get('/play/:id/:s/index.m3u8', authenticateStream, requireIptv, asyncHand
 
 router.get('/play/:id/:s/seg', authenticateStream, requireIptv, asyncHandler(async (req: Request, res: Response) => {
   const { id, s } = playParams(req)
-  const url = typeof req.query.u === 'string' ? req.query.u : ''
-  if (!url || url.length > 4000 || !validUrlSignature(id, s, url, req.query.k)) { res.status(403).end(); return }
+  const url = openUrl(id, s, req.query.a)
+  if (!url) { res.status(403).end(); return }
   const stream = await streamOf(id, s)
   if (!stream) throw new NotFoundError('Flux')
   // The headers of the stream (for a page: those found with it; a segment never starts a look-up)

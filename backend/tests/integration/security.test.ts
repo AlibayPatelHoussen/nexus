@@ -5,10 +5,13 @@ import { app } from '../../src/index'
 import { makeToken } from '../helpers'
 
 const MEDIA_ROOT   = process.env.MEDIA_ROOT!
-const mediaFile    = path.join(MEDIA_ROOT, 'sample.mp4')
+const FILMS        = path.join(MEDIA_ROOT, 'security-films')
+const mediaFile    = path.join(FILMS, 'sample.mp4')
 const bearer = (t: string) => ({ Authorization: `Bearer ${t}` })
 
 beforeAll(() => {
+  process.env.FILMS_PATH = FILMS
+  fs.mkdirSync(FILMS, { recursive: true })
   fs.writeFileSync(mediaFile, Buffer.alloc(1000, 1))
 })
 
@@ -45,20 +48,41 @@ describe('File manager is admin-only', () => {
 })
 
 describe('Streaming access', () => {
-  it('user can stream inside MEDIA_ROOT', async () => {
+  it('user can stream the library’s files', async () => {
     const res = await request(app).get(`/api/files/stream?path=${encodeURIComponent(mediaFile)}`)
       .set(bearer(makeToken('user')))
     expect(res.status).toBe(200)
     expect(res.headers['content-type']).toBe('video/mp4')
   })
 
-  it('user cannot stream outside MEDIA_ROOT', async () => {
-    const res = await request(app).get('/api/files/stream?path=/etc/passwd').set(bearer(makeToken('user')))
-    expect(res.status).toBe(403)
+  it('user cannot stream outside of it, not even what is beside its folders in MEDIA_ROOT (scripts…)', async () => {
+    const script = path.join(MEDIA_ROOT, 'security-scripts', 'movix.py')
+    const link = path.join(FILMS, 'lien.py')
+    fs.mkdirSync(path.dirname(script), { recursive: true })
+    fs.writeFileSync(script, 'print(1)')
+    fs.rmSync(link, { force: true })
+    fs.symlinkSync(script, link)
+    for (const p of ['/etc/passwd', script, link, path.dirname(script), FILMS, `${FILMS}-autre/x.mp4`]) {
+      for (const what of ['stream', 'download', 'play-info', 'subtitles']) {
+        const res = await request(app).get(`/api/files/${what}?path=${encodeURIComponent(p)}`).set(bearer(makeToken('user')))
+        expect([p, what, res.status]).toEqual([p, what, 403])
+      }
+    }
+    // Admins read what they want (the file manager)
+    const res = await request(app).get(`/api/files/stream?path=${encodeURIComponent(script)}`).set(bearer(makeToken('admin')))
+    expect(res.status).toBe(200)
+    fs.rmSync(link)
   })
 
-  it('user cannot escape MEDIA_ROOT with ..', async () => {
-    const p = `${MEDIA_ROOT}/../../etc/passwd`
+  it('a film that is no longer there is « not found » for everyone, never « refused »', async () => {
+    for (const role of ['admin', 'user'] as const) {
+      const res = await request(app).get(`/api/files/stream?path=${encodeURIComponent(path.join(FILMS, 'Un dossier parti', 'film.mkv'))}`).set(bearer(makeToken(role)))
+      expect([role, res.status]).toEqual([role, 404])
+    }
+  })
+
+  it('user cannot escape it with ..', async () => {
+    const p = `${FILMS}/../../../etc/passwd`
     const res = await request(app).get(`/api/files/download?path=${encodeURIComponent(p)}`)
       .set(bearer(makeToken('user')))
     expect(res.status).toBe(403)

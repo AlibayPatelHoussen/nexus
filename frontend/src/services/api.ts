@@ -90,7 +90,8 @@ api.interceptors.response.use(
   async (error) => {
     const original = error.config
 
-    if (error.response?.status === 401 && original && !original._retry) {
+    // (a wrong password typed in the settings says nothing of the session)
+    if (error.response?.status === 401 && error.response.data?.code !== 'WRONG_PASSWORD' && original && !original._retry) {
       original._retry = true
 
       try {

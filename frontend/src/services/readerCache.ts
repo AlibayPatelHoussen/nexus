@@ -30,6 +30,13 @@ async function open(): Promise<Cache | null> {
   try { return await caches.open(CACHE) } catch { return null }
 }
 
+/** Written on the device? No when it has no room left (the reader does without; « Hors ligne » cannot) */
+async function put(name: string, body: BodyInit, type: string): Promise<boolean> {
+  const cache = await open()
+  if (!cache) return false
+  return cache.put(name, new Response(body, { headers: { 'Content-Type': type } })).then(() => true, () => false)
+}
+
 /** Remember that a chapter was opened; forget the oldest ones beyond the limit (never the ones kept offline). */
 async function touch(chapterId: string) {
   let index: Record<string, number> = {}
@@ -55,11 +62,10 @@ export async function getPage(chapterId: string, n: number): Promise<Blob | null
   return res ? res.blob().catch(() => null) : null
 }
 
-export async function putPage(chapterId: string, n: number, blob: Blob): Promise<void> {
-  const cache = await open()
-  if (!cache) return
-  await cache.put(pageKey(chapterId, n), new Response(blob, { headers: { 'Content-Type': blob.type || 'image/jpeg' } })).catch(() => {})
+export async function putPage(chapterId: string, n: number, blob: Blob): Promise<boolean> {
+  const stored = await put(pageKey(chapterId, n), blob, blob.type || 'image/jpeg')
   void touch(chapterId)
+  return stored
 }
 
 export async function getMeta(chapterId: string): Promise<ChapterMeta | null> {
@@ -71,19 +77,14 @@ export async function getMeta(chapterId: string): Promise<ChapterMeta | null> {
 }
 
 export async function putMeta(chapterId: string, meta: ChapterMeta): Promise<void> {
-  const cache = await open()
-  if (!cache) return
-  await cache.put(metaKey(chapterId), new Response(JSON.stringify(meta), { headers: { 'Content-Type': 'application/json' } })).catch(() => {})
+  await put(metaKey(chapterId), JSON.stringify(meta), 'application/json')
   void touch(chapterId)
 }
 
 // ─── Offline reading: what the reader needs without the server ───────────────
 const key = (name: string) => `${PREFIX}${name}`
 
-export async function putJson(name: string, data: unknown): Promise<void> {
-  const cache = await open()
-  await cache?.put(key(name), new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })).catch(() => {})
-}
+export const putJson = (name: string, data: unknown): Promise<boolean> => put(key(name), JSON.stringify(data), 'application/json')
 
 export async function getJson<T>(name: string): Promise<T | null> {
   const cache = await open()
@@ -98,15 +99,18 @@ export async function deleteKey(name: string): Promise<void> {
 }
 
 /** A PDF chapter, whole (PDF.js opens it from here without the server) */
-export async function putPdf(chapterId: string, blob: Blob): Promise<void> {
-  const cache = await open()
-  await cache?.put(key(`${chapterId}/pdf`), new Response(blob, { headers: { 'Content-Type': 'application/pdf' } })).catch(() => {})
-}
+export const putPdf = (chapterId: string, blob: Blob): Promise<boolean> => put(key(`${chapterId}/pdf`), blob, 'application/pdf')
 
 export async function getPdf(chapterId: string): Promise<Blob | null> {
   const cache = await open()
   const res = await cache?.match(key(`${chapterId}/pdf`)).catch(() => undefined)
   return res ? res.blob() : null
+}
+
+/** What is really on the device: « <chapter>/page/3 », « <chapter>/pdf », « <chapter>/manifest »… (null: it does not say) */
+export async function storedNames(): Promise<Set<string> | null> {
+  const keys = await (await open())?.keys().catch(() => null)
+  return keys ? new Set(keys.map((r) => new URL(r.url).pathname.slice(PREFIX.length))) : null
 }
 
 /** Everything kept of a chapter (pages, PDF, page list) */

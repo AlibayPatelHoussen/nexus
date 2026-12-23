@@ -13,6 +13,8 @@ const d = hasFfmpeg ? describe : describe.skip
 if (!hasFfmpeg) console.warn('ffmpeg not installed: transcode integration tests skipped')
 
 const DIR = path.join(process.env.MEDIA_ROOT!, 'transcode')
+// (the accounts other than admins read the library's folders only)
+process.env.FILMS_PATH = DIR
 const files = {
   direct:    path.join(DIR, 'direct.mp4'),     // h264 + aac in mp4
   remux:     path.join(DIR, 'remux.mkv'),      // h264 + ac3 in mkv

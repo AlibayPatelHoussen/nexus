@@ -1,7 +1,8 @@
 import path from 'path'
 import { query } from '../config/database'
 import { AppError, NotFoundError, ValidationError } from '../utils/errors'
-import { derivedManga, getMangaDex, mangaFields, parseFilename, searchMangaDexAll, type MangaDexResult } from './scanner'
+import { titleGuesses } from '../utils/titleGuesses'
+import { derivedManga, getMangaDex, mangaFields, searchMangaDexAll, type MangaDexResult } from './scanner'
 import { signedImage } from './images'
 
 /*
@@ -23,7 +24,7 @@ async function mangaRow(mediaId: string): Promise<MangaRow> {
   return rows[0]
 }
 
-const folderTitle = (row: MangaRow) => parseFilename(path.basename(row.file_path)).title
+const folderTitle = (row: MangaRow) => titleGuesses(path.basename(row.file_path))[0].title
 
 export interface MangaCandidate {
   mangadexId: string

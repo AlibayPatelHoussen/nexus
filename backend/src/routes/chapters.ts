@@ -5,12 +5,11 @@ import { authenticate, authenticateStream, requireMedia } from '../middleware/au
 import { query } from '../config/database'
 import fs from 'fs/promises'
 import { chapterKind } from '../services/chapters'
-import { isInsideDir } from '../services/files'
 import { hasPdfTools, pageCount, pageImage, pageWidth, warmNext } from '../services/pageImages'
+import { isLibraryFile } from '../utils/libraryFolders'
 import { logger } from '../utils/logger'
 
 const router = Router()
-const MEDIA_ROOT = process.env.MEDIA_ROOT || '/media'
 
 async function chapterPath(id: string): Promise<string | null> {
   const { rows } = await query('SELECT folder_path FROM chapters WHERE id = $1', [id])
@@ -22,7 +21,7 @@ async function chapterPath(id: string): Promise<string | null> {
 router.get('/chapters/:id/page/:n', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const file = await chapterPath(req.params.id)
   if (!file) { res.status(404).json({ success: false, error: 'Chapter not found' }); return }
-  if (req.user!.role !== 'admin' && !(await isInsideDir(MEDIA_ROOT, file))) {
+  if (req.user!.role !== 'admin' && !(await isLibraryFile(file))) {
     res.status(403).json({ success: false, error: 'Outside the media library' }); return
   }
   const n = Number(req.params.n)

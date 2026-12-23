@@ -366,11 +366,15 @@ async function readJson(file: string): Promise<Record<string, unknown>> {
   } catch { return {} }
 }
 
-/** A show folder's .nexus.json gets what it lacks (what it says already stays: a site's TMDB id, anime-sama's work) */
+/**
+ * A show folder's .nexus.json gets what it lacks (what it says already stays: a site's TMDB id, anime-sama's
+ * work; what Nexus wrote there itself follows the title, whose match may have been put right since)
+ */
 async function addToHint(folder: string, extra: Record<string, unknown>) {
   const file = hintFor.serie(folder)
   const data = await readJson(file)
-  const missing = Object.entries(extra).filter(([k, v]) => v != null && !(k in data))
+  const own = data.source === 'nexus' && extra.source === 'nexus'
+  const missing = Object.entries(extra).filter(([k, v]) => v != null && (own ? data[k] !== v : !(k in data)))
   if (!missing.length) return
   await fs.promises.writeFile(file, JSON.stringify({ ...data, ...Object.fromEntries(missing) }) + '\n').catch(() => {})
 }
@@ -532,25 +536,27 @@ export async function titlesOfFiles(files: string[]): Promise<string[]> {
   return rows.map((r) => r.id)
 }
 
-/** After a download: its titles under Jellyfin's names (waits for a scan running) */
-export async function renameAfterDownload(files: string[], attempt = 0): Promise<void> {
-  if (!(await renameSettings()).auto) return
-  const ids = await titlesOfFiles(files)
-  if (!ids.length) return
+/** With « auto » on: these titles under Jellyfin's names (waits for a scan running) */
+async function autoRename(titles: () => Promise<string[]>, attempt = 0): Promise<void> {
+  const again = (ms: number) => { setTimeout(() => { void autoRename(titles, attempt + 1) }, ms).unref() }
   try {
+    if (!(await renameSettings()).auto) return
+    const ids = await titles()
+    if (!ids.length) return
     const res = await applyRenames({ mediaIds: ids, auto: true })
     // Files still being written (the last episode): again in a few minutes
-    if (res.skipped.some((s) => /écriture|lecture|téléchargement/.test(s.reason)) && attempt < 3) {
-      setTimeout(() => { void renameAfterDownload(files, attempt + 1) }, QUIET_MS + 30_000).unref()
-    }
+    if (res.skipped.some((s) => /écriture|lecture|téléchargement/.test(s.reason)) && attempt < 3) again(QUIET_MS + 30_000)
   } catch (err) {
-    if (err instanceof ConflictError && attempt < 10) {
-      setTimeout(() => { void renameAfterDownload(files, attempt + 1) }, 60_000).unref()
-      return
-    }
-    logger.warn(`Automatic rename: ${(err as Error).message}`)
+    if (err instanceof ConflictError && attempt < 10) again(60_000)
+    else logger.warn(`Automatic rename: ${(err as Error).message}`)
   }
 }
+
+/** After a download: its titles */
+export const renameAfterDownload = (files: string[]): Promise<void> => autoRename(() => titlesOfFiles(files))
+
+// Renamed after a wrong match (« X-Men » as « Men (2022) »), found by a scan since: its right name
+MediaScanner.onCorrected((ids) => { void autoRename(async () => ids) })
 
 // A download finished (films, séries, animes): its titles once the library has them
 onDownloadFinished((job, libraryUpdated) => {

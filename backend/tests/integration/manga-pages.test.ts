@@ -7,6 +7,8 @@ import { query } from '../../src/config/database'
 import { makeToken } from '../helpers'
 
 const ROOT = path.join(process.env.MEDIA_ROOT!, 'manga-pages-test')
+// (the accounts other than admins read the library's folders only)
+process.env.MANGA_PATH = ROOT
 const bearer = { Authorization: `Bearer ${makeToken('user')}` }
 const stream = () => `token=${makeToken('user', 'stream')}`
 let folderChapter = ''

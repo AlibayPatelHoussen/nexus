@@ -41,24 +41,31 @@ export default function SettingsPage() {
   async function handleScan() {
     setScanning(true)
     try {
-      await mediaService.scan()
+      await mediaService.scanAll()
       toast.success('Analyse lancée : les nouveaux titres apparaissent dans quelques instants.')
     } catch { toast.error('L’analyse n’a pas pu démarrer.') }
     finally { setScanning(false) }
   }
 
+  // What is missing first: the number is in the question, a disk that looks absent is said
   async function handlePrune() {
-    const ok = await confirm({
-      title: 'Nettoyer la bibliothèque ?',
-      message: 'Les films, séries, animes et mangas dont le fichier n’existe plus sur le disque sont retirés de Nexus. Les fichiers ne sont pas touchés.',
-      confirmLabel: 'Nettoyer',
-      danger: true,
-    })
-    if (!ok) return
     setPruning(true)
     try {
-      const removed = await mediaService.prune()
-      toast.success(removed === 0 ? 'Aucun fichier manquant : rien à retirer.' : `${removed} titre${removed > 1 ? 's' : ''} retiré${removed > 1 ? 's' : ''} de la bibliothèque.`)
+      const { missing, total, absent } = await mediaService.getMissing()
+      if (!missing) { toast.success('Aucun fichier manquant : rien à retirer.'); return }
+      const titles = `${missing} titre${missing > 1 ? 's' : ''}`
+      const ok = await confirm({
+        title: `Retirer ${titles} ?`,
+        message: absent
+          ? `${titles} sur ${total} : le disque des médias est peut-être débranché. Dans ce cas, annule : tout reviendra avec lui. Sinon, leur progression et leurs favoris sont effacés aussi.`
+          : `${missing > 1 ? 'Leurs fichiers n’existent' : 'Son fichier n’existe'} plus sur le disque. La progression et les favoris de ${missing > 1 ? 'ces titres' : 'ce titre'} sont effacés aussi.`,
+        confirmLabel: 'Retirer',
+        danger: true,
+      })
+      if (!ok) return
+      const { removed, kept } = await mediaService.prune(missing)
+      if (kept) toast.error('D’autres fichiers viennent de disparaître du disque : ces titres-là restent dans Nexus. Relance le nettoyage si c’est normal.', { duration: 10_000 })
+      else toast.success(`${removed} titre${removed > 1 ? 's' : ''} retiré${removed > 1 ? 's' : ''} de la bibliothèque.`)
     } catch { toast.error('Le nettoyage a échoué.') }
     finally { setPruning(false) }
   }
@@ -104,18 +111,18 @@ export default function SettingsPage() {
           </div>
         </Group>
 
-        {access.media && <Group header="Bibliothèque">
+        {/* The files on the server: admins */}
+        {isAdmin && access.media && <Group header="Bibliothèque">
           <ListRow wrap title="Analyser les médias" subtitle="Ajoute les fichiers trouvés dans les dossiers de la bibliothèque.">
             <Button size="small" loading={scanning} onClick={handleScan}>Analyser</Button>
           </ListRow>
           <ListRow wrap title="Nettoyer la bibliothèque" subtitle="Retire les titres dont le fichier n’existe plus.">
             <Button size="small" variant="destructive" loading={pruning} onClick={handlePrune}>Nettoyer…</Button>
           </ListRow>
-          {/* The files on the server: admins */}
-          {isAdmin && !access.iptvHost && <RenameRows />}
-          {isAdmin && !access.iptvHost && <ParallelRow />}
-          {isAdmin && !access.iptvHost && <SiteRows name="films" />}
-          {isAdmin && !access.iptvHost && <SiteRows name="movix" />}
+          <RenameRows />
+          <ParallelRow />
+          <SiteRows name="films" />
+          <SiteRows name="movix" />
         </Group>}
 
         {/* Notifications: the downloads (and, for admins, new devices): with the media */}

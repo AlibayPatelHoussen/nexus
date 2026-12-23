@@ -62,7 +62,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   With `fuzzy` (library, Jarvis) every word typed must be in the title, words of 4+ letters by `word_similarity` ≥ 0.6, numbers and
   short words as typed; exact matches first. The frontend's lists filter with `textMatches` (`utils/index.ts`, same folding).
 - **Media library**: `services/scanner.ts` walks the media folders, looks titles up on TMDB / AniList /
-  MangaDex and upserts `media_items` / episodes / chapters (MangaDex: `pickManga` — title closeness, derived works last
+  MangaDex (names read by `utils/titleGuesses.ts`: every reading, the likeliest first — `searchTMDB` takes the title called exactly
+  that, else the best answer to the first one; a film / series whose match does not fit its name is looked up again once,
+  `meta_checked_at`; `[tmdbid-N]` in a name decides, unless Nexus wrote it: a renamed title is read by its first name, `media_renames`, and
+  renamed again once put right, `MediaScanner.corrected`) and upserts `media_items` / episodes / chapters (MangaDex: `pickManga` — title closeness, derived works last
   unless named and never winning a near tie, the folder's last chapter vs a finished work's `lastChapter`, near ties to MangaDex's
   relevance order; the names anime-sama gives the work, kept by anisama.py in the folder's `.nexus.json` (`anime_sama.names`), are
   searched too and the best one counts; a wrong
@@ -82,6 +85,11 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   ignored): a change by hand, once the folder is quiet 60 s (10 min at most), gets the quick scan a library page opening does
   (`libraryScan.ts` `quickScan`: prune + scan, known titles not looked up again); never on an empty or missing library folder
   (a disk not mounted); `LIBRARY_WATCH=off`.
+  Nothing is forgotten on a doubt (`services/missingTitles.ts`): a title goes only when the system says its file does not exist, never
+  when the library's folder is missing / empty or when half of it (2 titles or more) or 50 titles go at once — a disk that is absent —;
+  « Nettoyer » (`GET|POST /api/media/prune`, the admin confirms the number) forgets those. A folder or file that cannot be read is skipped,
+  not the scan (`ScanReport`: `kept`, `unreachable`, `failed`, told by « Analyser », `hooks/useLibraryScan.ts`). Full scans and
+  « Nettoyer »: admins (Jarvis' tool too); the quick scan of a page opened: everyone.
   In Scans a cover always fills the book's front (`Artwork cover`). Background enrichment (`services/imdb.ts`,
   `services/artwork.ts`, after scans and daily): IMDb ids + ratings from the official dataset, Apple
   TV-style artwork (textless key art, title logo) from TMDB `/images`. Remote artwork is never sent to
@@ -157,7 +165,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   Dailymotion live page with yt-dlp (`resolver.py`). `services/iptv.ts` keeps it in the `iptv_*` tables
   (priority countries first, background checks a few at a time; every hour `iptv_cli.py changed` asks the sources
   with conditional requests, and the catalogue is refreshed as soon as one published a new version, daily at the latest); `services/iptvProxy.ts` relays streams
-  through signed addresses (a stream address never reaches the browser). A stream that plays with sound
+  through sealed addresses (`sealUrl` / `openUrl`, AES-GCM: a stream address, which may hold a subscription's name and password, never
+  reaches the browser nor the logs). A stream that plays with sound
   only (MPEG-2, HEVC…) is converted live by ffmpeg, which reads it through the relay
   (`services/iptvConvert.ts`; the player's side is `pages/iptv/picture.ts`). Pages in `pages/iptv/`.
   Optional VPN for the IPTV only (`services/iptvVpn.ts`): with `IPTV_PROXY` (the local HTTP proxy of wireproxy,
@@ -193,7 +202,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   long-press menu and « Sélectionner » mode in `ChaptersSection`; the reader opens at `?page=N`.
 - **Mangas offline** (PWA, « Hors ligne » in `components/media/ChaptersSection.tsx`, off by default):
   `services/offlineManga.ts` keeps, per title, the next chapters from the one read last (`wantedChapters`, 5 / 10 / 25 /
-  all) and the chapters chosen one by one (`index.manual`, ↓ on a row: kept until removed) in the reader's Cache Storage (`services/readerCache.ts`, same page keys; kept chapters are pinned out of its LRU
+  all) and the chapters chosen one by one (`index.manual`, ↓ on a row: kept until removed; marked only once every page is stored — a full
+  device stops with « Plus de place », `checkKept` at start downloads what the system took back) in the reader's Cache Storage (`services/readerCache.ts`, same page keys; kept chapters are pinned out of its LRU
   via `services/offlineIndex.ts`, localStorage) plus each title's JSON and each chapter's page list (manifest) or whole
   PDF; the reader uses them first (`getChapterPages`, `usePdfDocument`), `mediaService.getById` falls back to them, the
   Scans library (/manga, « Manga » before) shows « Sur cet appareil » without a connection. `public/sw.js` keeps the app shell (`app-files.json`
@@ -208,7 +218,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   downloaded. `downloads.removeReplaced` follows renamed paths; `downloaders/nexus_cli.series_folder` prefers Jellyfin-named folders.
 - **Security**: secrets only in `backend/.env` (Nexus refuses to start without `JWT_SECRET`); the file manager never
   reads or changes secrets and leaves the Nexus folder read-only (`assertAllowed` in `services/files.ts`, code
-  `PROTECTED_FILE`); `trust proxy` = loopback (cloudflared on this machine); http visitors via Cloudflare are
+  `PROTECTED_FILE`); « user » accounts read the files of the library folders only (`utils/libraryFolders.ts` `isLibraryFile`, links
+  followed), never the rest of `MEDIA_ROOT` (`/media/scripts`); files are sent by `utils/sendFile.ts` (`send`: opened first, so an
+  unreadable one is an answer, not a crash; closed when the reader leaves), never `createReadStream().pipe(res)`; logs never hold a
+  `token=`; a wrong current password is `WRONG_PASSWORD` (`passwordLimiter`, per account); `trust proxy` = loopback (cloudflared on this machine); http visitors via Cloudflare are
   redirected to https; JSON bodies 1 MB (11 MB for `/api/files/write` and `/api/iptv/my-channels/import`), uploads 5 GB per file (20 GB per
   transfer); passwords 8–72 characters. Backups:
   `scripts/backup.sh` (nightly and before pending migrations: pg_dump + settings to `/var/backups/nexus`; with

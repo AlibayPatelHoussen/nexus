@@ -1423,6 +1423,55 @@ test('UI: Réglages › Noms pour Jellyfin — preview, rename the library (rows
   await page.context().close()
 })
 
+test('UI: Réglages › Nettoyer — a deleted film goes once said yes; a disk that is not there takes nothing with it', async () => {
+  const films = `${cfg.media}/films`
+  const film = `${films}/Film à retirer (1999).mp4`
+  const { accessToken: token } = await login('admin', 'Admin1234')
+  const scan = async () => (await api('/api/media/scan/films', { method: 'POST', token })).json.data
+  const rows = (where = 'TRUE') => Number(sql(`SELECT count(*) FROM media_items WHERE type = 'film' AND ${where}`))
+  const mine = `file_path = '${film}'`
+  const page = await newPage(admin)
+  const clean = async () => {
+    await page.goto(`${B}/settings`, { waitUntil: 'networkidle' })
+    await page.click('button:has-text("Nettoyer…")')
+  }
+  const dialog = page.locator('[role="alertdialog"], [role="dialog"]').last()
+  try {
+    fs.copyFileSync(`${films}/Notfound Movie 2019.mkv`, film)
+    await scan()
+    eq(rows(mine), 1, 'film indexed')
+    const all = rows()
+    // The disk is not there: its folder is empty
+    fs.renameSync(films, `${films}-away`)
+    fs.mkdirSync(films)
+    const res = await scan()
+    eq([res.unreachable, res.kept, rows()], [['film'], all, all], 'a scan without the disk forgets nothing')
+    await clean()
+    await dialog.getByText('le disque des médias est peut-être débranché', { exact: false }).waitFor({ timeout: 10000 })
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${SHOTS}/clean-up-disk-away.png` })
+    await dialog.getByRole('button', { name: 'Annuler' }).click()
+    eq(rows(), all, 'cancelled: every title is still there')
+    fs.rmdirSync(films)
+    fs.renameSync(`${films}-away`, films)
+    // Nothing missing: says so, asks nothing
+    await clean()
+    await page.waitForSelector('text=Aucun fichier manquant')
+    // One film really deleted
+    fs.unlinkSync(film)
+    await clean()
+    await dialog.getByText('Retirer 1 titre ?').waitFor({ timeout: 10000 })
+    await dialog.getByRole('button', { name: 'Retirer' }).click()
+    await page.waitForSelector('text=1 titre retiré de la bibliothèque')
+    eq([rows(mine), rows()], [0, all - 1], 'only the deleted film went')
+  } finally {
+    if (fs.existsSync(`${films}-away`)) { fs.rmdirSync(films); fs.renameSync(`${films}-away`, films) }
+    fs.rmSync(film, { force: true })
+    sql(`DELETE FROM media_items WHERE ${mine}`)
+    await page.context().close()
+  }
+})
+
 test('UI: settings shows matching interface/server versions', async () => {
   const commit = (await api('/api/health')).json.build.commit
   const page = await newPage(admin, { width: 1280, height: 800 })
@@ -1474,14 +1523,22 @@ test('UI: « user » account — médias, manga and its downloads; Aperçu shows
     assert(page.url().endsWith('/dashboard'), `${p} sends a user back to Aperçu (${page.url()})`)
   }
   await page.goto(`${B}/settings`, { waitUntil: 'networkidle' })
-  await page.waitForSelector('text=Bibliothèque')
   await page.waitForSelector('text=Notifications')
   for (const shown of ['Apparence', 'Nom d’utilisateur', 'Mot de passe']) {
     eq(await page.locator(`h2:text-is("${shown}")`).count(), 1, `${shown} in Réglages`)
   }
-  for (const hidden of ['Version', 'Utilisateurs', 'Appareils connectés', 'Journal des connexions']) {
+  for (const hidden of ['Bibliothèque', 'Version', 'Utilisateurs', 'Appareils connectés', 'Journal des connexions']) {
     eq(await page.locator(`h2:text-is("${hidden}")`).count(), 0, `${hidden} hidden in Réglages`)
   }
+  // Nor by asking the server: scans, clean-up, files outside the library
+  const { accessToken: token } = await login('alice', 'User12345')
+  for (const path of ['/api/media/scan', '/api/media/scan/films', '/api/media/prune']) {
+    eq((await api(path, { method: 'POST', token })).status, 403, `${path} for an admin only`)
+  }
+  fs.mkdirSync(`${cfg.media}/scripts`, { recursive: true })
+  fs.writeFileSync(`${cfg.media}/scripts/essai.py`, 'print("secret")')
+  const st = (await api('/api/auth/stream-token', { token })).json.data.token
+  eq((await api(`/api/files/download?path=${encodeURIComponent(`${cfg.media}/scripts/essai.py`)}&token=${st}`)).status, 403, 'the scripts beside the library')
   await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })
   assert(page.url().includes('/downloads'), 'downloads open to users')
   // Automatic downloads too (a title's page)

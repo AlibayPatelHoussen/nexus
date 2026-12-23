@@ -721,7 +721,7 @@ export async function openTarget(id: string): Promise<{ mediaId: string; episode
     const ch = await query<{ id: string; media_item_id: string }>('SELECT id, media_item_id FROM chapters WHERE folder_path = $1 LIMIT 1', [file])
     if (ch.rows[0]) return { mediaId: ch.rows[0].media_item_id, chapterId: ch.rows[0].id, reader: 'reader' }
     const media = await query<{ id: string; type: string }>(
-      `SELECT id, type FROM media_items WHERE file_path = $1 OR $1 LIKE file_path || '/%' ORDER BY length(file_path) DESC LIMIT 1`, [file])
+      `SELECT id, type FROM media_items WHERE file_path = $1 OR starts_with($1, file_path || '/') ORDER BY length(file_path) DESC LIMIT 1`, [file])
     if (media.rows[0]) {
       return { mediaId: media.rows[0].id, reader: ['manga', 'webtoon'].includes(media.rows[0].type) ? 'reader' : 'player' }
     }

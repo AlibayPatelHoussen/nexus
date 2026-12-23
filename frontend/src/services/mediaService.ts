@@ -46,6 +46,20 @@ export interface MangaCandidate {
 }
 export interface MangaMatches { query: string; folder: string; manual: boolean; results: MangaCandidate[] }
 
+/** A scan asked for (« Analyser »): what it found, and what it could not do */
+export interface ScanResult {
+  scanned: number
+  /** Titles not found on the disk, kept because it looks absent */
+  kept: number
+  /** Libraries whose folder is missing or empty while they have titles */
+  unreachable: string[]
+  /** Folders and files that could not be read */
+  failed: string[]
+}
+
+/** What « Nettoyer la bibliothèque » would forget (`absent`: it looks like a disk that is not there) */
+export interface MissingTitles { missing: number; total: number; absent: boolean }
+
 export const mediaService = {
   async getAll(filters: MediaFilters = {}): Promise<MediaListResult> {
     const { data } = await api.get<{ success: boolean; data: MediaListResult }>('/media', { params: filters })
@@ -142,12 +156,25 @@ export const mediaService = {
     return data.data
   },
 
-  async scan(type?: string): Promise<void> {
-    await api.post(type ? `/media/scan/${type}` : '/media/scan')
+  /** One library: answers once it is scanned. */
+  async scan(type: string): Promise<ScanResult> {
+    const { data } = await api.post<{ success: boolean; data: ScanResult }>(`/media/scan/${type}`)
+    return data.data
   },
 
-  async prune(): Promise<number> {
-    const { data } = await api.post<{ success: boolean; data: { removed: number } }>('/media/prune')
-    return data.data.removed
+  /** Every library: goes on in the background. */
+  async scanAll(): Promise<void> {
+    await api.post('/media/scan')
+  },
+
+  async getMissing(): Promise<MissingTitles> {
+    const { data } = await api.get<{ success: boolean; data: MissingTitles }>('/media/prune')
+    return data.data
+  },
+
+  /** `missing`: the number of titles the admin agreed to forget */
+  async prune(missing: number): Promise<{ removed: number; kept: number }> {
+    const { data } = await api.post<{ success: boolean; data: { removed: number; kept: number } }>('/media/prune', { missing })
+    return data.data
   },
 }

@@ -8,6 +8,7 @@ import { MediaService } from '../services/media'
 import { deleteMediaEverywhere } from '../services/libraryDelete'
 import { MediaScanner, hasTmdbKey } from '../services/scanner'
 import { isLibraryType, quickScan, scanLibrary } from '../services/libraryScan'
+import { missingSummary } from '../services/missingTitles'
 import { ConflictError } from '../utils/errors'
 import { markChapters, readingOf, saveReading } from '../services/readProgress'
 import { markEpisodes } from '../services/watchedEpisodes'
@@ -106,8 +107,9 @@ router.get('/:id/progress', asyncHandler(async (req: Request, res: Response) => 
   res.json({ success: true, data: prog })
 }))
 
-// Scans stay available to every logged-in user, but only one can run at a time
-router.post('/scan',       asyncHandler((_req, res) => {
+// Full scans and the clean-up: admins, one at a time (the libraries of the other accounts refresh by
+// themselves when a page opens: /scan/:type/auto)
+router.post('/scan', requireAdmin, asyncHandler((_req, res) => {
   const running = MediaScanner.isRunning()
   if (running) throw new ConflictError(`A scan is already running (${running})`)
   MediaScanner.exclusive('all', () => MediaScanner.scanAll())
@@ -120,9 +122,18 @@ router.post('/imdb/refresh', requireAdmin, asyncHandler(async (_req, res: Respon
   res.json({ success: true, data: await syncImdb() })
 }))
 
-router.post('/prune', asyncHandler(async (_req, res: Response) => {
-  const removed = await MediaScanner.exclusive('prune', () => MediaScanner.pruneDeleted())
-  res.json({ success: true, data: { removed } })
+// « Nettoyer »: what it would forget (GET), then does it (POST, with the number the admin was told: when
+// more titles went missing since, a large loss is not taken for granted)
+router.get('/prune', requireAdmin, asyncHandler(async (_req, res: Response) => {
+  res.json({ success: true, data: await missingSummary() })
+}))
+router.post('/prune', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  const told = Number(req.body?.missing) || 0
+  const data = await MediaScanner.exclusive('prune', async () => {
+    const removed = await MediaScanner.pruneDeleted(undefined, (await missingSummary()).missing <= told)
+    return { removed, kept: MediaScanner.report.kept }
+  })
+  res.json({ success: true, data })
 }))
 
 // Automatic scan when a library page opens: quick (no online lookup for known titles),
@@ -143,10 +154,10 @@ router.post('/scan/:type/auto', asyncHandler(async (req: Request, res: Response)
   }
 }))
 
-router.post('/scan/:type', asyncHandler(async (req: Request, res: Response) => {
+router.post('/scan/:type', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
   const type = req.params.type
   if (!isLibraryType(type)) { res.status(400).json({ success: false, error: 'Unknown type' }); return }
-  res.json({ success: true, data: { scanned: await scanLibrary(type) } })
+  res.json({ success: true, data: await scanLibrary(type) })
 }))
 
 // « Pas le bon titre ? » (mangas, admins): MangaDex's works for it, then the one chosen

@@ -2,8 +2,10 @@ import { watch, type FSWatcher } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
 import { logger } from '../utils/logger'
-import { quickScan, type LibraryType } from './libraryScan'
+import { LIBRARY_TYPES, quickScan, type LibraryType } from './libraryScan'
+import { holdsFiles } from './missingTitles'
 import { MediaScanner } from './scanner'
+import { rootOf } from '../utils/libraryFolders'
 
 /**
  * Keeps the libraries up to date by themselves: files copied, moved or deleted by hand in a media
@@ -17,14 +19,6 @@ import { MediaScanner } from './scanner'
  * not changes. A library folder that is empty or gone (a disk not mounted) is never scanned from here:
  * its titles would all be forgotten.
  */
-
-const ROOTS: Record<LibraryType, () => string> = {
-  films: () => process.env.FILMS_PATH || '/media/films',
-  series: () => process.env.SERIES_PATH || '/media/series',
-  animes: () => process.env.ANIMES_PATH || '/media/animes',
-  manga: () => process.env.MANGA_PATH || '/media/scans',
-  youtube: () => process.env.YOUTUBE_PATH || '/media/youtube',
-}
 
 /** Folder levels watched below a library's folder (Animes/Titre/VF/Saison 1/ = 3). */
 const DEPTH = 3
@@ -121,9 +115,8 @@ async function scanNow(type: LibraryType) {
   pending.delete(type)
   // Another scan (a download's, « Analyser »…) is running: once it is over
   if (MediaScanner.isRunning()) { changed(type); return }
-  const root = ROOTS[type]()
-  const entries = await fs.readdir(root).catch(() => null)
-  if (!entries?.some((n) => !n.startsWith('.'))) {
+  const root = rootOf(LIBRARY_TYPES[type])
+  if (!(await holdsFiles(root))) {
     logger.warn(`Library watch (${type}): ${root} is empty or unreachable, not scanned`)
     return
   }
@@ -141,7 +134,7 @@ async function watchLibraries(types: LibraryType[]) {
   let missing = false
   for (const type of types) {
     if (trees.has(type)) continue
-    const root = path.resolve(ROOTS[type]())
+    const root = path.resolve(rootOf(LIBRARY_TYPES[type]))
     // Two libraries in one folder would scan each other's files
     if ([...trees.values()].some((t) => t.root === root)) continue
     if (!(await fs.stat(root).catch(() => null))?.isDirectory()) { missing = true; continue }
@@ -161,7 +154,7 @@ async function watchLibraries(types: LibraryType[]) {
  */
 export function startLibraryWatch(types?: LibraryType[]): Promise<void> {
   if (!types && (process.env.LIBRARY_WATCH === 'off' || process.env.NODE_ENV === 'test')) return Promise.resolve()
-  return watchLibraries(types ?? (Object.keys(ROOTS) as LibraryType[]))
+  return watchLibraries(types ?? (Object.keys(LIBRARY_TYPES) as LibraryType[]))
     .catch((err: Error) => { logger.warn(`Library watch: ${err.message}`) })
 }
 

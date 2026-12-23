@@ -13,7 +13,7 @@ import PlayerPanel, { PanelRow, PanelSection } from './PlayerPanel'
 import type Hls from 'hls.js'
 import { filesService } from '@/services/filesService'
 import {
-  getPlayInfo, getSubtitles, getTranscodeStatus, startTranscode, stopTranscode, subtitleUrl,
+  getPlayInfo, getSubtitles, getTranscodeStatus, startTranscode, stopTranscode, subtitleUrl, unreadable,
   type AudioTrack, type PlayInfo, type SubtitleTrack,
 } from '@/services/playbackService'
 import {
@@ -410,9 +410,11 @@ export default function VideoPlayer({
     setAudios([]); setAudioIdx(0); setAudioReady(false)
 
     getPlayInfo(filePath)
-      .catch(() => null)
+      .catch((err: unknown) => unreadable(err) ?? null)
       .then((info) => {
         if (cancelled) return
+        // The file itself: said at once (after any other failure the browser tries the file as it is)
+        if (typeof info === 'string') { setError(info); setLoading(false); setShowControls(true); return }
         infoRef.current = info
         const tracks = info?.audioTracks ?? []
         const idx = pickAudio(tracks, readAudioPref())

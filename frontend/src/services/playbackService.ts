@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import { api } from './api'
 import { useAuthStore } from '@/stores/authStore'
 import { withStreamToken } from './streamToken'
@@ -58,6 +59,14 @@ function webmFlag(): '1' | '0' {
 export async function getPlayInfo(path: string): Promise<PlayInfo> {
   const { data } = await api.get<{ success: boolean; data: PlayInfo }>('/files/play-info', { params: { path, webm: webmFlag() } })
   return data.data
+}
+
+/** Why the server cannot read this file, when it is the file's fault (null: something else went wrong). */
+export function unreadable(err: unknown): string | null {
+  const status = isAxiosError(err) ? err.response?.status : undefined
+  if (status === 404) return 'Le fichier est introuvable sur le serveur : le disque des médias est-il bien branché ?'
+  if (status === 403) return 'Nexus n’a pas le droit de lire ce fichier.'
+  return null
 }
 
 /** Start an on-the-fly conversion (HLS) at `start` seconds, with the sound track `audio`. */

@@ -1,7 +1,7 @@
 #!/bin/bash
 # ═══════════════════════════════════════════════════════
 # Nexus — Server Setup Script (Ubuntu 24.04)
-# Run once on a fresh server:
+# Run once on a fresh server (a second run finishes what the first one did not):
 #   bash scripts/setup-server.sh
 # ═══════════════════════════════════════════════════════
 
@@ -63,20 +63,9 @@ python3 -c "import guessit" &> /dev/null || sudo apt-get install -y python3-gues
 echo "🗄️  Setting up database..."
 DB_NAME="nexus"
 DB_USER="nexus_houssen"
-DB_PASS=$(openssl rand -hex 32)
-
-sudo -u postgres psql -c "CREATE USER $DB_USER WITH PASSWORD '$DB_PASS';" 2>/dev/null || true
-sudo -u postgres psql -c "CREATE DATABASE $DB_NAME OWNER $DB_USER;" 2>/dev/null || true
-sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE $DB_NAME TO $DB_USER;" 2>/dev/null || true
-
-echo ""
-echo "⚠️  Save these DB credentials in your .env:"
-echo "   DB_HOST=localhost"
-echo "   DB_PORT=5432"
-echo "   DB_NAME=$DB_NAME"
-echo "   DB_USER=$DB_USER"
-echo "   DB_PASSWORD=$DB_PASS"
-echo ""
+psql_su() { sudo -u postgres psql -v ON_ERROR_STOP=1 -q "$@"; }
+[ "$(psql_su -tAc "SELECT 1 FROM pg_roles WHERE rolname = '$DB_USER'")" = 1 ] || psql_su -c "CREATE USER $DB_USER"
+[ "$(psql_su -tAc "SELECT 1 FROM pg_database WHERE datname = '$DB_NAME'")" = 1 ] || psql_su -c "CREATE DATABASE $DB_NAME OWNER $DB_USER"
 
 # ── Clone repo ───────────────────────────────────────
 NEXUS_DIR="/opt/nexus"
@@ -86,10 +75,14 @@ if [ ! -d "$NEXUS_DIR" ]; then
   sudo chown -R $USER:$USER "$NEXUS_DIR"
 fi
 
-# ── Create .env ──────────────────────────────────────
-if [ ! -f "$NEXUS_DIR/backend/.env" ]; then
-  JWT_SECRET=$(openssl rand -hex 64)
-  cat > "$NEXUS_DIR/backend/.env" << EOF
+# ── Create .env (its secrets are made here, never shown; only this account can read it) ──
+ENV_FILE="$NEXUS_DIR/backend/.env"
+if [ ! -f "$ENV_FILE" ]; then
+  DB_PASS=$(openssl rand -hex 32)
+  psql_su <<< "ALTER USER $DB_USER WITH PASSWORD '$DB_PASS';"
+  touch "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  cat > "$ENV_FILE" << EOF
 NODE_ENV=production
 PORT=3001
 FRONTEND_URL=https://nexus.houssen-serveur.com
@@ -100,7 +93,8 @@ DB_NAME=$DB_NAME
 DB_USER=$DB_USER
 DB_PASSWORD=$DB_PASS
 
-JWT_SECRET=$JWT_SECRET
+JWT_SECRET=$(openssl rand -hex 64)
+JWT_REFRESH_SECRET=$(openssl rand -hex 64)
 JWT_EXPIRES_IN=15m
 JWT_REFRESH_EXPIRES_IN=30d
 
@@ -113,10 +107,6 @@ YOUTUBE_PATH=/media/youtube
 SCRIPTS_PATH=/media/scripts
 
 TMDB_API_KEY=YOUR_TMDB_KEY_HERE
-
-RATE_LIMIT_WINDOW_MS=900000
-RATE_LIMIT_MAX=100
-AUTH_RATE_LIMIT_MAX=10
 
 LOG_LEVEL=info
 LOG_FILE=/opt/nexus/logs/nexus.log
@@ -135,22 +125,23 @@ sudo -u postgres psql -d "$DB_NAME" -c "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN
 sudo -u postgres psql -d "$DB_NAME" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO $DB_USER;" 2>/dev/null || true
 sudo -u postgres psql -d "$DB_NAME" -c "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO $DB_USER;" 2>/dev/null || true
 
-# ── Create admin user ────────────────────────────────
-echo ""
-echo "👤 Creating admin user..."
-ADMIN_HASH=$(node -e "const b=require('bcryptjs');console.log(b.hashSync('ChangeMe123!',12))")
-PGPASSWORD="$DB_PASS" psql -h localhost -U "$DB_USER" -d "$DB_NAME" -c \
-  "INSERT INTO users (username, email, password, role) VALUES ('houssen', 'admin@nexus.local', '$ADMIN_HASH', 'admin') ON CONFLICT DO NOTHING;"
-
-echo "   Username: houssen"
-echo "   Password: ChangeMe123! (change it after first login!)"
-
 # ── Install & build ──────────────────────────────────
 echo "📦 Installing & building Nexus..."
 npm ci
 npm run build
 
 mkdir -p logs
+
+# ── First admin account (once Nexus is installed: its library hashes the password) ──
+ADMIN_USER="houssen"
+ADMIN_PASS=""
+if [ "$(psql_su -d "$DB_NAME" -tAc "SELECT 1 FROM users WHERE role = 'admin' LIMIT 1")" != 1 ]; then
+  echo "👤 Creating admin user..."
+  # (Nexus asks for an upper case and a lower case letter and a digit)
+  ADMIN_PASS="Nx$(openssl rand -hex 10)7"
+  ADMIN_HASH=$(ADMIN_PASS="$ADMIN_PASS" node -e "console.log(require('bcryptjs').hashSync(process.env.ADMIN_PASS, 12))")
+  psql_su -d "$DB_NAME" <<< "INSERT INTO users (username, email, password, role) VALUES ('$ADMIN_USER', 'admin@nexus.local', '$ADMIN_HASH', 'admin');"
+fi
 
 # ── Start PM2 ────────────────────────────────────────
 pm2 start ecosystem.config.cjs --env production
@@ -166,3 +157,9 @@ echo "   3. Login at https://nexus.houssen-serveur.com"
 echo "   4. Change your password in Settings"
 echo ""
 pm2 status
+if [ -n "$ADMIN_PASS" ]; then
+  echo ""
+  echo "🔑 Admin account — shown only now, note it:"
+  echo "   Username: $ADMIN_USER"
+  echo "   Password: $ADMIN_PASS"
+fi
