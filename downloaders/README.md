@@ -110,8 +110,8 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   Chrome or Chromium — else Playwright's —, Xvfb; `deploy.sh` installs the packages and Xvfb). Without a screen (Nexus) it starts Xvfb
   itself, only while Chrome runs (`screen`). Chrome is started by the script, not by nodriver (`start_chrome`: 25 s, its own words when it
   stops, `--no-sandbox` only when the system refuses the sandbox); Ubuntu's snap is never used. Chrome (nodriver, never headless, one at a time: `data/scanmanga.lock`)
-  opens the site as a phone — computers are sent to www, other pages —, its cookies and User-Agent are kept in
-  `data/scanmanga_session.json` (0600) and used by curl_cffi for pages and pictures, with the same client hints (without them: a 500)
+  opens the site as what it is — shown as a phone, Cloudflare refused the owner's tick —, its cookies, User-Agent and client hints are kept in
+  `data/scanmanga_session.json` (0600) and used by curl_cffi for pages and pictures, all the same
   and `Referer: https://www.scan-manga.com/`. A 403 / 503 opens Chrome again on the refused page, 3 times a run at most.
   Search: `bqj.scan-manga.com/search/quick.json` (the site's own box); chapters: the title's page (`li.chapitre`), without novels,
   « Extra » ones, those of two decimals (« 4-12 »), nor those with a padlock (links to the publisher). A chapter's pages: lazy addresses in the page
