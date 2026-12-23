@@ -22,17 +22,17 @@ import { comicsHint } from './comics'
 type LibraryKind = 'serie' | 'anime' | 'manga'
 
 /** The sites that have this kind (anime-sama: animes and scans only; movix: every TMDB series, animes included;
- *  comics-tracker: comics, first for a comic of the library). */
+ *  scan-manga: mangas and webtoons; *  comics-tracker: comics, first for a comic of the library). */
 export const SITES_FOR: Record<LibraryKind, Source[]> = {
   serie: ['movix', 'oxtorrent', 'torrent911'],
   anime: ['anisama', 'movix', 'oxtorrent', 'torrent911'],
-  manga: ['anisama', 'comics'],
+  manga: ['anisama', 'scanmanga', 'comics'],
 }
 const sitesFor = (media: { kind: LibraryKind; origin: string | null }): Source[] =>
   media.kind === 'manga' && media.origin === 'comics' ? ['comics', 'anisama'] : SITES_FOR[media.kind]
 
 const SITE_NAME: Partial<Record<Source, string>> = {
-  anisama: 'anime-sama', comics: 'comics-tracker', movix: 'movix', oxtorrent: 'OxTorrent', torrent911: 'Torrent911',
+  anisama: 'anime-sama', comics: 'comics-tracker', scanmanga: 'scan-manga', movix: 'movix', oxtorrent: 'OxTorrent', torrent911: 'Torrent911',
 }
 
 /** One episode of the library: its languages (« VF », « VOSTFR »); none known = every language. */
@@ -95,10 +95,11 @@ export async function originOf(media: { file_path: string }, sources: Source[]):
      ORDER BY d.created_at DESC LIMIT 1`, [sources, media.file_path])
   if (rows[0]) return rows[0].source_script
   try {
-    const hint = JSON.parse(await fs.readFile(path.join(media.file_path, '.nexus.json'), 'utf8')) as { source?: string; anime_sama?: unknown; comics?: unknown }
+    const hint = JSON.parse(await fs.readFile(path.join(media.file_path, '.nexus.json'), 'utf8')) as { source?: string; anime_sama?: unknown; comics?: unknown; scan_manga?: unknown }
     if (sources.includes(hint.source as Source)) return hint.source as Source
     if (hint.comics && sources.includes('comics')) return 'comics'
     if (hint.anime_sama && sources.includes('anisama')) return 'anisama'
+    if (hint.scan_manga && sources.includes('scanmanga')) return 'scanmanga'
   } catch { /* no hint */ }
   return null
 }

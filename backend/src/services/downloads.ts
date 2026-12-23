@@ -408,7 +408,7 @@ let ticking = false
 /** The scripts that save series / animes, and mangas, into the library title's folder (--folder);
  *  comicstracker.py finds its titles' folders itself (their .nexus.json) */
 const SHOW_SOURCES: Source[] = ['anisama', 'movix', 'oxtorrent', 'torrent911']
-const MANGA_SOURCES: Source[] = ['anisama']
+const MANGA_SOURCES: Source[] = ['anisama', 'scanmanga']
 const savesInFolder = (c: { source: Source; kind: Kind }) =>
   c.kind === 'manga' ? MANGA_SOURCES.includes(c.source) : (c.kind === 'anime' || c.kind === 'serie') && SHOW_SOURCES.includes(c.source)
 

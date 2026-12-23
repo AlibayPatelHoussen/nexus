@@ -4,7 +4,7 @@ import { AlertTriangle, Check } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { isAxiosError } from 'axios'
 import {
-  SOURCE_INFO, downloadsService, followCadence, isTorrent, langLabel, originalImage,
+  SOURCE_INFO, canFollow, downloadsService, followCadence, isTorrent, langLabel, originalImage,
   type DetailChapter, type DetailEpisode, type SearchResult, type TorrentGroup,
 } from '@/services/downloadsService'
 import { useShell } from '@/components/shell/shellContext'
@@ -116,7 +116,7 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
   const [selected, setSelected] = useState<Set<number>>(new Set())
   const [busy, setBusy] = useState(false)
   // Automatic downloads of what comes next (every account)
-  const followable = !!r && (r.kind === 'anime' || r.kind === 'serie' || r.kind === 'manga')
+  const followable = !!r && canFollow(r)
   const { data: follow, refetch: refetchFollow } = useQuery({
     queryKey: ['dl-follow', r?.id], queryFn: () => downloadsService.follow(r!.id), enabled: followable, retry: false,
   })

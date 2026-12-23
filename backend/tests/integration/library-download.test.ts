@@ -68,7 +68,7 @@ let solo = ''
 const calls = () => (fs.existsSync(ARGS_LOG) ? fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]) : [])
 
 beforeAll(async () => {
-  for (const f of ['anisama', 'comicstracker', 'films', 'movix', 'oxtorrent', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
+  for (const f of ['anisama', 'comicstracker', 'films', 'movix', 'oxtorrent', 'scanmanga', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
   process.env.DOWNLOADERS_DIR = DIR
   process.env.SERIES_PATH = series
   process.env.ANIMES_PATH = animes
@@ -187,7 +187,7 @@ describe('Library « Télécharger »: every site', () => {
   it('a manga: with the chapters already there and their versions, whoever put them there', async () => {
     const res = await request(app).get(`/api/downloads/media/${solo}/target`).set(user)
     expect(res.status).toBe(200)
-    expect(res.body.data.sources).toEqual(['anisama', 'comics'])
+    expect(res.body.data.sources).toEqual(['anisama', 'scanmanga', 'comics'])
     expect(res.body.data.source).toBe('anisama')
     expect(res.body.data.result).toEqual(expect.objectContaining({ id: 'anisama:manga:solo-leveling', kind: 'manga', title: 'Solo Leveling' }))
     expect(res.body.data.chapters).toEqual([
@@ -218,6 +218,8 @@ describe('Library « Télécharger »: every site', () => {
       expect(await folderOf({ id: 'anisama:manga:na-honjaman', title: 'Na Honjaman Lebeleob', media: solo })).toEqual(mine)
       expect(await folderOf({ id: 'anisama:manga:solo-leveling', title: 'Solo Leveling', media: solo })).toEqual(mine)
       expect(await folderOf({ id: 'anisama:manga:solo-leveling', title: 'SOLO-LEVELING' })).toEqual(mine)
+      // The same from scan-manga
+      expect(await folderOf({ id: 'scanmanga:manga:1-2~Solo-Leveling', title: 'Solo Leveling' })).toEqual(mine)
       // Another title, a comic of that name: their own folder (comicstracker.py finds its own)
       expect(await folderOf({ id: 'anisama:manga:ragnarok', title: 'Solo Leveling : Ragnarok' })).toEqual({ dest: destFor('manga'), folder: null })
       expect(await folderOf({ id: 'anisama:manga:bone', title: 'Bone (1995)' })).toEqual({ dest: destFor('manga'), folder: null })

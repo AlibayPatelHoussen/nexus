@@ -1,0 +1,278 @@
+"""scanmanga.py on a made-up site that asks for its session as Cloudflare does (cookie, User-Agent, client
+hints, Referer): no network. Chrome is played by a stand-in, and by the real one where it is installed
+(nodriver, Chrome, a DISPLAY). Run with python3 -m unittest discover downloaders"""
+import http.server
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import zipfile
+from pathlib import Path
+from urllib.parse import urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nexus_cli
+try:
+    import scanmanga as sm
+except ImportError:      # curl_cffi / bs4 missing on this machine
+    sm = None
+
+try:
+    import nodriver
+    CHROME = sm.chrome_path() if sm and os.environ.get("DISPLAY") else None
+except Exception:
+    CHROME = None
+
+JPEG = b"\xff\xd8\xff\xe0page"
+ID = "scanmanga:manga:11446~Beware-of-the-Dog"
+
+
+def row(label, href, title="", lock=False):
+    return (f'<div class="chapt_m"><table><tr><td class="publimg">{"<p class=lock-ico></p>" if lock else ""}<span class="i"><a href="{href}">{label}</a></span></td>'
+            f'<td class="publititle{"_ext" if lock else ""}">{title}</td><td><a class="l_read" href="{href}"></a></td></tr></table></div>')
+
+
+TITLE_PAGE = """<h1>Manhua</h1><h1 class="main_title" itemprop="name headline">Beware of the Dog!</h1>
+<span itemprop="name alternativeHeadline">Méchant chien</span>
+<div class="full_img_serie"><img itemprop="image" src="https://static.scan-manga.com/img/manga/Dog_1.jpg"></div>
+<div class="titres_desc" itemprop="description"> Un  chien. </div><div class="titres_souspart"><div>Année</div> 2022</div>""" + "".join([
+    row("Ch. Extra 1", "/lecture-en-ligne/Dog-Chapitre-Extra-1-FR_9.html"),
+    row("Ch. 4", "https://www.lezhinfr.com/viewer/x/4", lock=True),
+    row("Ch. 3", "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html"),
+    row("Ch. 2.5", "/lecture-en-ligne/Dog-Chapitre-2-5-FR_4.html", "Bonus"),
+    row("Ch. 2", "/lecture-en-ligne/Dog-Chapitre-2-FR_3.html"),
+    row("Ch. 2", "/lecture-en-ligne/Dog-Chapitre-2-FR_2.html"),
+    row("T.1 Ch. 1", "/lecture-en-ligne/Dog-Chapitre-1-FR_1.html")])
+HOME = """<div id="content_news">
+<div class="publi" datetime="1797985118"><a class="l_manga" href="/11446/Beware-of-the-Dog.html">Dog</a><span class="i"><a href="/lecture-en-ligne/Dog-Chapitre-3-FR_5.html">Ch. 3</a></span></div>
+<div class="novel_ly publi"><a class="l_manga" href="/10844/Novel.html">Novel</a><span class="i"><a href="/lecture-en-ligne/N-FR_6.html">Ch. 1</a></span></div></div>"""
+SEARCH = {"title": [
+    {"nom_match": "Dog Days", "url": "/6764-80562/Dog-Days.html", "type": "Manhwa", "statut": 1, "image": "Days.jpg", "l_ch": 9, "v_l_ch": "Saison 1"},
+    {"nom_match": "Dog", "url": "/11446/Beware-of-the-Dog.html", "type": "Manhua", "statut": 3, "image": "Dog_1.jpg", "l_ch": 3},
+    {"nom_match": "Dog (Novel)", "url": "/7/Dog-Novel.html", "type": "Novel", "statut": 1},
+    {"nom_match": "Évité", "url": "https://evil.example/x", "type": "Manga", "statut": 1}]}
+# Chapter 1: its pages in the page, held back by lazy loading. Chapter 2: made by the reader's script, as one scrolls
+LAZY_READER = "<img src='/logo.png'>" + "".join(f'<img src="data:image/gif;base64,R0lGOD" data-original="/scans/1/{n}.jpg">' for n in (1, 2, 3))
+SCRIPT_READER = """<select><option>Page 1</option><option>Page 2</option><option>Page 3</option><option>Page 4</option></select><div id="r"></div>
+<script>let n = 0; const add = () => { if (n < %d) { const i = new Image(); i.dataset.src = '/scans/2/' + (++n) + '.jpg'; i.style = 'display:block;height:2500px'
+  document.getElementById('r').append(i) } }; add(); addEventListener('scroll', add)</script>"""
+# Cloudflare's page: a script sets the cookie, then the page is asked again
+CHECK = "<title>Un instant…</title><script>setTimeout(() => { document.cookie = 'cf_clearance=%s;path=/'; location.reload() }, 300)</script>"
+
+
+@unittest.skipIf(sm is None, "curl_cffi / bs4 missing")
+class ScanManga(unittest.TestCase):
+
+    def setUp(self):
+        self.good, self.asked, self.opened, self.reader_pages, self.refuse, self.closed = "s1", [], [], 4, None, False
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def send(self, code, body, ctype="text/html; charset=utf-8"):
+                data = body if isinstance(body, bytes) else body.encode()
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                path = urlparse(self.path).path
+                outer.asked.append((path, dict(self.headers)))
+                if outer.refuse and outer.refuse(path):
+                    outer.refuse = None
+                    outer.good = "s2"
+                if outer.closed or f"cf_clearance={outer.good}" not in self.headers.get("Cookie", ""):
+                    return self.send(403, CHECK % outer.good)
+                # The site answers 500 when the client hints are not the User-Agent's
+                if "Mobile" not in self.headers["User-Agent"] or self.headers.get("sec-ch-ua-mobile") != "?1":
+                    return self.send(500, "")
+                if path.startswith("/scans/"):
+                    if self.headers.get("Referer") != sm.SITE + "/" and "/lecture-en-ligne/" not in self.headers.get("Referer", ""):
+                        return self.send(404, "")
+                    return self.send(200, JPEG + path.encode(), "image/jpeg")
+                body = {"/": HOME, "/11446/Beware-of-the-Dog.html": TITLE_PAGE, "/search": json.dumps(SEARCH),
+                        "/lecture-en-ligne/Dog-Chapitre-1-FR_1.html": LAZY_READER,
+                        "/lecture-en-ligne/Dog-Chapitre-2-FR_3.html": SCRIPT_READER % outer.reader_pages}.get(path)
+                self.send(200 if body else 404, body or "")
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.dest, data = Path(tmp.name) / "scans", Path(tmp.name) / "data"
+        self.dest.mkdir()
+
+        async def browse(url, read=None):
+            """Chrome's stand-in: the session of the moment."""
+            self.opened.append(urlparse(url).path)
+            me = sm.identity(159)
+            return ({"ua": me["User-Agent"], "major": "159", "cookies": {"cf_clearance": self.good}, "at": sm.time.time()},
+                    ([f"{sm.SITE}/scans/2/{n}.jpg" for n in range(1, self.reader_pages + 1)], 4) if read else None)
+        self.real_browse = sm._browse
+        base = f"http://127.0.0.1:{srv.server_port}"
+        for k, v in (("SITE", base), ("SEARCH_URL", base + "/search"), ("DATA", data), ("PROFILE", data / "profile"),
+                     ("SESSION_FILE", data / "session.json"), ("LOCK_FILE", data / "lock"), ("SESSION", sm.Session()),
+                     ("_browse", browse), ("JSON_MODE", True)):
+            self.addCleanup(setattr, sm, k, getattr(sm, k))
+            setattr(sm, k, v)
+        self.out = io.StringIO()
+        self.addCleanup(setattr, nexus_cli, "_OUT", nexus_cli._OUT)
+        nexus_cli._OUT = self.out
+        old = os.environ.get("DISPLAY")
+        self.addCleanup(lambda: os.environ.pop("DISPLAY", None) if old is None else os.environ.__setitem__("DISPLAY", old))
+        os.environ.setdefault("DISPLAY", ":test")
+
+    def lines(self, kind=None):
+        return [d for d in map(json.loads, self.out.getvalue().splitlines()) if kind in (None, d["type"])]
+
+    def download(self, chapters, folder=None):
+        args = nexus_cli.parser("").parse_args(["--json", "--download", ID, "--chapters", chapters, "--dest", str(self.dest)]
+                                               + (["--folder", folder] if folder else []))
+        return sm.json_download(args)
+
+    # ── what the site says ──
+
+    def test_chapter_numbers(self):
+        for label, n in (("Ch. 41", 41), ("T.10 Ch. 6.5", 6.5), ("Ch. 4-2", 4.2), ("Ch. 4-12", None), ("One Shot", 1), ("Ch. Extra 36", None), ("", None)):
+            self.assertEqual(sm.chapter_number(label), n, label)
+
+    def test_search(self):
+        sm.json_search("dog", 0)
+        res = self.lines("result")
+        # The title of that name first; no novel, no address that is not a title's
+        self.assertEqual([r["id"] for r in res], [ID, "scanmanga:manga:6764-80562~Dog-Days"])
+        self.assertEqual(res[1]["description"], "Manhwa · En cours · Saison 1 · Ch. 9")
+        self.assertEqual(res[0]["poster_url"], "https://static.scan-manga.com/img/manga/Dog_1.jpg")
+        self.assertTrue(all(r["source"] == "scanmanga" and r["kind"] == "manga" and r["langs"] == ["VF"] for r in res))
+
+    def test_details(self):
+        (self.dest / "Beware of the Dog" / "VF").mkdir(parents=True)
+        (self.dest / "Beware of the Dog" / "VF" / "Chapitre 2.pdf").write_bytes(b"x")     # from another site
+        sm.json_details(ID, str(self.dest))
+        d = self.lines("details")[0]
+        self.assertEqual((d["title"], d["year"], d["description"]), ("Beware of the Dog!", 2022, "Un chien."))
+        # Neither the extra without a number nor the one of the publisher's site
+        self.assertEqual([(c["n"], c["label"], c["downloaded"]) for c in d["langs"][0]["chapters"]],
+                         [(1, "Chapitre 1", False), (2, "Chapitre 2", True), (2.5, "Chapitre 2.5 · Bonus", False), (3, "Chapitre 3", False)])
+
+    def test_a_number_twice_is_the_newest(self):
+        info = sm.title_info("11446", "Beware-of-the-Dog")
+        self.assertTrue(info["chapters"][1]["url"].endswith("_3.html"))
+
+    def test_latest(self):
+        sm.json_latest()
+        self.assertEqual(self.lines("latest"), [{"type": "latest", "kind": "manga", "id": ID, "slug": "11446~Beware-of-the-Dog",
+                                                 "path": "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html", "info": "Ch. 3", "when": "1797985118"}])
+
+    def test_ids(self):
+        for bad in ("scanmanga:manga:1", "scanmanga:manga:1~../x", "scanmanga:manga:x~y", "anisama:manga:x"):
+            with self.assertRaises(SystemExit):
+                sm.parse_id(bad)
+
+    # ── session ──
+
+    def test_the_session_is_kept_for_the_next_runs(self):
+        sm.get("/")
+        self.assertEqual(sm.SESSION_FILE.stat().st_mode & 0o777, 0o600)
+        sm.SESSION = sm.Session()
+        sm.get("/")
+        self.assertEqual(self.opened, ["/"])
+
+    def test_a_refused_session_is_renewed_once_for_all_the_pages(self):
+        self.refuse = lambda path: path == "/scans/1/2.jpg"
+        self.assertEqual(self.download("1"), 0)
+        self.assertEqual(self.opened, ["/", "/lecture-en-ligne/Dog-Chapitre-1-FR_1.html"])
+
+    def test_a_site_that_always_refuses_is_not_asked_forever(self):
+        sm.get("/")
+        self.closed = True
+        with self.assertRaises(sm.SiteError):
+            for _ in range(5):
+                sm.get("/")
+        self.assertLessEqual(len(self.opened), sm.MAX_RENEWALS + 1)
+
+    def test_without_a_screen(self):
+        """As Nexus starts it: a screen in memory for Chrome only, gone with it; without Xvfb it says what to install."""
+        os.environ.pop("DISPLAY")
+        path = os.environ["PATH"]
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
+        os.environ["PATH"] = ""
+        with self.assertRaisesRegex(sm.SiteError, "xvfb"):
+            sm.get("/")
+        os.environ["PATH"] = path
+        if not sm.shutil.which("Xvfb"):
+            self.skipTest("Xvfb missing")
+        fake, seen = sm._browse, []
+
+        async def browse(url, read=None):
+            seen.append(os.environ.get("DISPLAY"))
+            return await fake(url, read)
+        sm._browse = browse
+        sm.get("/")
+        self.assertRegex(seen[0], r"^:\d+$")
+        self.assertNotIn("DISPLAY", os.environ)
+        self.assertFalse(os.path.exists(f"/tmp/.X11-unix/X{seen[0][1:]}"))
+
+    # ── pages ──
+
+    def test_pick_pages(self):
+        img = lambda *urls, w=0, h=0: {"urls": list(urls), "w": w, "h": h}
+        pages = sm.pick_pages([img("https://static.scan-manga.com/img/logo.png"), img("https://ads.example/a/1.jpg"),
+                               img("https://cdn.example/c/1.jpg", "data:x"), img("https://cdn.example/c/2.webp?t=1", w=800, h=1200),
+                               img("https://cdn.example/c/thumb.jpg", w=90, h=120), img("http://192.168.1.4/c/1.jpg"),
+                               img("https://cdn.example/c/1.jpg")], "https://m.scan-manga.com/")
+        self.assertEqual(pages, ["https://cdn.example/c/1.jpg", "https://cdn.example/c/2.webp?t=1"])
+
+    def test_image_types(self):
+        self.assertEqual([sm.image_ext(d) for d in (JPEG, b"RIFF1234WEBPVP8", b"\x89PNG\r\n\x1a\n", b"<html>403", b"")],
+                         ["jpg", "webp", "png", None, None])
+
+    # ── download ──
+
+    def test_download(self):
+        self.assertEqual(self.download("1-2"), 0)
+        root = self.dest / "Beware of the Dog!"
+        with zipfile.ZipFile(root / "VF" / "Chapitre 1.cbz") as z:
+            self.assertEqual(z.namelist(), ["0001.jpg", "0002.jpg", "0003.jpg"])
+            self.assertEqual(z.read("0002.jpg"), JPEG + b"/scans/1/2.jpg")
+        with zipfile.ZipFile(root / "VF" / "Chapitre 2.cbz") as z:
+            self.assertEqual(len(z.namelist()), 4)
+        self.assertEqual(sorted(p.name for p in (root / "VF").iterdir()), ["Chapitre 1.cbz", "Chapitre 2.cbz"])
+        self.assertEqual(nexus_cli.title_hint(root)["scan_manga"]["names"], ["Beware of the Dog!", "Méchant chien"])
+        for path, h in self.asked:
+            if path.startswith("/scans/"):
+                self.assertEqual((h["Referer"], h["User-Agent"]), (sm.SITE + "/", sm.identity(159)["User-Agent"]))
+                self.assertIn("cf_clearance=s1", h["Cookie"])
+        self.download("1-2")
+        self.assertEqual(self.lines("done")[-1], {"type": "done", "ok": 0, "failed": 0, "skipped": 2})
+
+    def test_a_chapter_cut_short_is_not_kept(self):
+        self.reader_pages = 3
+        self.assertEqual(self.download("2"), 2)
+        self.assertIn("3 page(s) sur 4", self.lines("error")[0]["message"])
+        self.assertEqual(list(self.dest.iterdir()), [])        # no empty title in the library
+
+    def test_joins_the_folder_already_there(self):
+        (self.dest / "Le chien").mkdir()
+        self.download("1", "Le chien")
+        self.assertTrue((self.dest / "Le chien" / "VF" / "Chapitre 1.cbz").is_file())
+
+    @unittest.skipIf(CHROME is None, "nodriver, Chrome or a DISPLAY missing")
+    def test_the_real_chrome(self):
+        """Cloudflare's page let through, the reader scrolled, the session used by curl_cffi."""
+        sm._browse = self.real_browse
+        self.assertEqual(self.download("2"), 0, self.out.getvalue())
+        with zipfile.ZipFile(self.dest / "Beware of the Dog!" / "VF" / "Chapitre 2.cbz") as z:
+            self.assertEqual([z.read(n) for n in z.namelist()], [JPEG + f"/scans/2/{n}.jpg".encode() for n in (1, 2, 3, 4)])
+
+
+if __name__ == "__main__":
+    unittest.main()

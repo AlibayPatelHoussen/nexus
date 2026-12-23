@@ -2393,6 +2393,29 @@ test('downloads: comics-tracker — a comic found by the search, its albums by n
   eq([job?.status, job?.source_script, job?.selection?.chapters], ['done', 'comics', [2]], 'downloaded')
 })
 
+test('downloads: scan-manga — found by the search, one chapter queued, no automatic downloads offered', async () => {
+  const page = await newPage(admin)
+  await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })
+  await page.fill('input[type=search]', 'beware')
+  await page.keyboard.press('Enter')
+  const row = page.locator('button', { hasText: 'Warning! Beware of the Dog' })
+  await row.waitFor({ timeout: 10000 })
+  await row.locator('text=scan-manga').waitFor({ timeout: 5000 })
+  await row.click()
+  await page.locator('button[title^="Chapitre 2.5"]').click()
+  await page.screenshot({ path: `${SHOTS}/scanmanga-sheet.png` })
+  eq(await page.locator('text=Télécharger automatiquement').count(), 0, 'no follow switch')
+  await page.click('button:has-text("Télécharger 1 chapitre")')
+  await page.waitForSelector('text=ajouté à la file')
+  await page.context().close()
+  let job
+  for (let i = 0; i < 40 && job?.status !== 'done'; i++) {
+    await sleep(500)
+    job = (await api('/api/downloads', { token: admin.accessToken })).json.data.find((d) => d.source_script === 'scanmanga')
+  }
+  eq([job?.status, job?.selection?.chapters], ['done', [2.5]], 'downloaded')
+})
+
 test('downloads: one search over the six scripts, choose chapters, queue runs with live progress', async () => {
   const page = await newPage(admin, { width: 1280, height: 800 })
   await page.goto(`${B}/downloads`, { waitUntil: 'networkidle' })

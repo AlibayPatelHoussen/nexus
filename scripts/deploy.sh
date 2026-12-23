@@ -202,6 +202,20 @@ if ! python3 -c "import guessit" &> /dev/null; then
   sudo -n apt-get install -y python3-guessit || echo "⚠️  python3-guessit could not be installed: oxtorrent.py uses its own rules."
 fi
 
+# ── scanmanga.py (scan-manga.com): the Python packages, and Xvfb, the screen in memory its Chrome needs ──
+if ! python3 -c "import nodriver, curl_cffi, bs4" &> /dev/null; then
+  echo "📦 Installing nodriver, curl_cffi, beautifulsoup4 (scan-manga)..."
+  if ! python3 -m pip install --user --quiet --break-system-packages nodriver curl_cffi beautifulsoup4 2>/dev/null \
+     && ! python3 -m pip install --user --quiet nodriver curl_cffi beautifulsoup4; then
+    echo "⚠️  They could not be installed: scan-manga will not answer in the searches."
+    echo "   Install them with: python3 -m pip install --user --break-system-packages nodriver curl_cffi beautifulsoup4"
+  fi
+fi
+if ! command -v Xvfb &> /dev/null; then
+  echo "📦 Installing Xvfb (scan-manga)..."
+  sudo -n apt-get install -y xvfb || echo "⚠️  Xvfb could not be installed: scan-manga will not answer. Install it with: sudo apt-get install -y xvfb"
+fi
+
 # ── yt-dlp: YouTube changes often, an old yt-dlp gets « HTTP Error 403 » ──
 # « [default,deno] » also installs yt-dlp-ejs and deno (the JavaScript runtime yt-dlp uses by
 # default for YouTube's checks)
