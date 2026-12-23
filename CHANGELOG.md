@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — scan-manga: sturdier
+- A profile left locked by a killed run is freed; Chrome does without shared memory where there is little; the session got with a chapter is kept even when the chapter fails; pages named 001, 002…
+
 ### Fixed — Manga reader: black lines across a webtoon
 - No space any more between the pages in vertical reading
 

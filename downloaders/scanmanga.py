@@ -44,6 +44,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -209,12 +210,42 @@ def _stop(chrome):
         chrome.wait()
 
 
+def free_profile():
+    """The profile, left locked by a run that was killed: its Chrome, if still there, is stopped, its locks go.
+    Only under LOCK_FILE: no other run is using it."""
+    lock = PROFILE / "SingletonLock"            # a link to « <machine>-<pid> »
+    try:
+        pid = int(os.readlink(lock).rpartition("-")[2])
+        ours = f"--user-data-dir={PROFILE}".encode() in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+        if ours:                                # never another program that got the same number since
+            os.kill(pid, signal.SIGTERM)
+            for _ in range(20):
+                time.sleep(0.25)
+                os.kill(pid, 0)
+            os.kill(pid, signal.SIGKILL)
+    except (OSError, ValueError):               # no lock, or that Chrome is gone
+        pass
+    for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+        (PROFILE / name).unlink(missing_ok=True)
+
+
+def small_shm(path="/dev/shm"):
+    """Less than 512 MB of shared memory (small servers, containers): Chrome crashes on long pages, it uses files then."""
+    try:
+        s = os.statvfs(path)
+        return s.f_bavail * s.f_frsize < 512 * 1024 ** 2
+    except OSError:
+        return True
+
+
 def start_chrome(config):
     """Chrome for this nodriver configuration. Its sandbox is kept where the system lets it be; Ubuntu 24.04 refuses
     it to a browser it does not know (Playwright's): without it then, as Playwright always does."""
+    free_profile()
+    shm = ["--disable-dev-shm-usage"] if small_shm() else []
     with tempfile.TemporaryFile() as log:
         for extra in ([], ["--no-sandbox"]):
-            chrome = _launch([*config(), *extra], log)
+            chrome = _launch([*config(), *extra, *shm], log)
             if chrome:
                 return chrome
             log.seek(0)
@@ -273,7 +304,10 @@ async def _browse(url, read=None):
                 break
             await asyncio.sleep(0.5)
         headers = identity(json.loads(await tab.evaluate(IDENTITY)))
-        extra = await read(tab) if read else None
+        try:
+            extra = await read(tab) if read else None
+        except LookupError as e:    # the chapter fails, the session is good: kept all the same
+            extra = e
         return {"headers": headers, "cookies": cookies, "at": time.time()}, extra
     finally:
         try:                        # closed properly: the profile keeps its cookies
@@ -344,13 +378,15 @@ class Session:
                 try:
                     with screen():
                         self.data, extra = asyncio.run(_browse(url, read))
-                except (SiteError, LookupError):
+                except SiteError:
                     raise
                 except ImportError:
                     raise SiteError("nodriver n'est pas installé (pip install nodriver)")
                 except Exception as e:
                     raise SiteError(f"Chrome ne démarre pas ou s'est arrêté ({type(e).__name__} : {str(e).strip()[:200]})")
-                self.save()
+                self.save()             # each time Chrome opens, a chapter's reader too: the freshest session
+            if isinstance(extra, LookupError):
+                raise extra
             return extra
 
     def get(self, url, session, **kwargs):
@@ -534,7 +570,7 @@ LAZY = ("data-src", "data-original", "data-lazy", "data-lazy-src", "src")
 READER = """JSON.stringify({
   images: [...document.images].map((i) => ({
     urls: %s.map((a) => i.getAttribute(a)).filter(Boolean), w: i.naturalWidth, h: i.naturalHeight })),
-  count: Math.max(0, ...[...document.querySelectorAll('select')].map((s) =>
+  count: Math.max(0, ...[...document.querySelectorAll('select:not(#select_chapter)')].map((s) =>
     [...s.options].every((o, n) => new RegExp('(^|\\\\D)' + (n + 1) + '(\\\\D|$)').test(o.textContent)) ? s.options.length : 0)),
 })""" % json.dumps(LAZY)
 
@@ -618,6 +654,9 @@ async def _read_boxes(tab, progress=None):
         count = max(count, await tab.evaluate(f"document.querySelectorAll({json.dumps(BOXES)}).length"))
         if progress:
             progress(len(pages), count)
+    said = json.loads(await tab.evaluate(READER))["count"] if pages else 0
+    if said > len(pages):
+        raise LookupError(f"Le lecteur n'a montré que {len(pages)} page(s) sur {said}")
     return pages
 
 
@@ -736,7 +775,7 @@ def download_chapter(chapter, folder, index, total):
     def one(args):
         i, url = args
         # Read in Chrome: already here, and never mixed with the pages of an earlier try
-        for old in work.glob(f"{i:04d}.*"):
+        for old in work.glob(f"{i:03d}.*"):
             if isinstance(url, bytes):
                 old.unlink()
             elif old.stat().st_size > 0:
@@ -744,7 +783,7 @@ def download_chapter(chapter, folder, index, total):
         got = (url, image_ext(url)) if isinstance(url, bytes) else fetch_page(url, chapter["url"])
         if not got:
             return None
-        dest = work / f"{i:04d}.{got[1]}"
+        dest = work / f"{i:03d}.{got[1]}"
         tmp = dest.with_name(".part-" + dest.name)
         tmp.write_bytes(got[0])
         tmp.replace(dest)
