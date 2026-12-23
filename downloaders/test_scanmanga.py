@@ -265,6 +265,40 @@ class ScanManga(unittest.TestCase):
         self.download("1", "Le chien")
         self.assertTrue((self.dest / "Le chien" / "VF" / "Chapitre 1.cbz").is_file())
 
+    # ── Chrome's start ──
+
+    def fake_chrome(self, script):
+        path = Path(self.dest) / "chrome"
+        path.write_text("#!/bin/sh\n" + script)
+        path.chmod(0o755)
+        old = os.environ.get("SCANMANGA_CHROME")
+        self.addCleanup(lambda: os.environ.pop("SCANMANGA_CHROME", None) if old is None else os.environ.__setitem__("SCANMANGA_CHROME", old))
+        os.environ["SCANMANGA_CHROME"] = str(path)
+        with __import__("socket").socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        return lambda: [f"--remote-debugging-port={port}"]
+
+    SERVE = 'exec "%s" -c "import http.server as h,sys;\nclass H(h.BaseHTTPRequestHandler):\n def do_GET(s): s.send_response(200); s.end_headers()\n def log_message(s,*a): pass\nh.HTTPServer((\'127.0.0.1\',int(sys.argv[1].split(\'=\')[1])),H).serve_forever()" "$1"\n' % sys.executable
+
+    def test_a_slow_chrome_is_waited_for(self):
+        chrome = sm.start_chrome(self.fake_chrome("sleep 4\n" + self.SERVE))
+        self.assertIsNone(chrome.poll())
+        sm._stop(chrome)
+
+    def test_without_the_sandbox_only_where_the_system_refuses_it(self):
+        chrome = sm.start_chrome(self.fake_chrome('[ "$2" = --no-sandbox ] || { echo "[1:1:FATAL:x.cc(1)] No usable sandbox!" >&2; exit 1; }\n' + self.SERVE))
+        sm._stop(chrome)
+        config = self.fake_chrome('echo "[1:1:ERROR:x.cc(1)] $2 error while loading shared libraries: libnss3.so" >&2; exit 127\n')
+        with self.assertRaisesRegex(sm.SiteError, "démarrage : error while loading shared libraries: libnss3.so"):
+            sm.start_chrome(config)
+
+    def test_ubuntus_snap_is_not_used(self):
+        path = Path(self.dest) / "chromium-browser"
+        path.write_text('#!/bin/sh\nexec /snap/bin/chromium "$@"\n')
+        self.assertTrue(sm.is_snap(path))
+        self.assertFalse(sm.is_snap(sys.executable))
+
     @unittest.skipIf(CHROME is None, "nodriver, Chrome or a DISPLAY missing")
     def test_the_real_chrome(self):
         """Cloudflare's page let through, the reader scrolled, the session used by curl_cffi."""

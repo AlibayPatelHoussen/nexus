@@ -45,8 +45,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -69,6 +71,7 @@ LOCK_FILE = DATA / "scanmanga.lock"
 
 TIMEOUT = 40
 WORKERS = 3                 # pictures at once: gentle with the site
+CHROME_START = 25           # seconds Chrome has to start: a busy server, all the sites searched at once
 MAX_RENEWALS = 3            # Chrome opened again in one run, at most
 ID_RE = re.compile(r"scanmanga:manga:(\d{1,8}(?:-\d{1,8})?)~([A-Za-z0-9][A-Za-z0-9_.-]{0,200})")
 TITLE_PATH = re.compile(r"^/(\d{1,8}(?:-\d{1,8})?)/([A-Za-z0-9][A-Za-z0-9_.-]{0,200})\.html$")
@@ -81,13 +84,27 @@ class SiteError(RuntimeError):
 
 # ── Session: Chrome passes Cloudflare, curl_cffi uses what it got ─────────────
 
+def is_snap(path):
+    """Ubuntu's chromium (a snap, or the script that starts it): shut in its own folders, it cannot keep our profile."""
+    real = os.path.realpath(path)
+    if real.startswith("/snap/") or os.path.basename(real) == "snap":
+        return True
+    try:
+        with open(real, "rb") as f:
+            head = f.read(4096)
+        return head.startswith(b"#!") and b"/snap/" in head
+    except OSError:
+        return False
+
+
 def chrome_path():
     """The Chrome to use: SCANMANGA_CHROME, the system's, else the Chromium Playwright installed for the other scripts."""
     if os.environ.get("SCANMANGA_CHROME"):
         return os.environ["SCANMANGA_CHROME"]
     for name in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser"):
-        if shutil.which(name):
-            return shutil.which(name)
+        path = shutil.which(name)
+        if path and not is_snap(path):
+            return path
     root = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or Path.home() / ".cache" / "ms-playwright")
     found = sorted(root.glob("chromium-*/chrome-linux*/chrome"))
     if not found:
@@ -163,14 +180,65 @@ def wait_seconds():
         return 45
 
 
+def _launch(args, log):
+    """Chrome with these arguments, once it answers → its process; None when it stopped by itself (`log` says why).
+    nodriver only waits for it 3 seconds, and does not say what went wrong."""
+    port = next(a.split("=")[1] for a in args if a.startswith("--remote-debugging-port="))
+    chrome = subprocess.Popen([chrome_path(), *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
+    local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    end = time.monotonic() + CHROME_START
+    while time.monotonic() < end:
+        if chrome.poll() is not None:
+            return None
+        try:
+            local.open(f"http://127.0.0.1:{port}/json/version", timeout=2).close()
+            return chrome
+        except OSError:
+            time.sleep(0.25)
+    _stop(chrome)
+    raise SiteError(f"Chrome n'a pas démarré en {CHROME_START} s (serveur trop chargé ?)")
+
+
+def _stop(chrome):
+    chrome.terminate()
+    try:
+        chrome.wait(5)
+    except subprocess.TimeoutExpired:
+        chrome.kill()
+        chrome.wait()
+
+
+def start_chrome(config):
+    """Chrome for this nodriver configuration. Its sandbox is kept where the system lets it be; Ubuntu 24.04 refuses
+    it to a browser it does not know (Playwright's): without it then, as Playwright always does."""
+    with tempfile.TemporaryFile() as log:
+        for extra in ([], ["--no-sandbox"]):
+            chrome = _launch([*config(), *extra], log)
+            if chrome:
+                return chrome
+            log.seek(0)
+            said = log.read().decode("utf-8", "replace")
+            if "sandbox" not in said.lower():
+                break
+            log.seek(0)
+            log.truncate()
+    lines = [re.sub(r"^\[[^\]]*\]\s*", "", x).strip() for x in said.splitlines() if x.strip()]
+    print("\n".join(lines[-20:]))
+    why = next((x for x in lines if re.search(r"error|cannot|failed|missing|unable", x, re.I)), lines[-1] if lines else "sans rien dire")
+    raise SiteError(f"Chrome s'est arrêté au démarrage : {why[:200]}")
+
+
 async def _browse(url, read=None):
     """Opens `url` in Chrome, waits for Cloudflare to let it through → (session, what `read(tab)` gives)."""
     import nodriver
     from nodriver import cdp
     PROFILE.mkdir(parents=True, exist_ok=True)
-    browser = await nodriver.start(headless=False, user_data_dir=str(PROFILE), browser_executable_path=chrome_path(),
-                                   sandbox=os.geteuid() != 0, lang="fr-FR")
+    config = nodriver.Config(headless=False, user_data_dir=str(PROFILE), browser_executable_path=chrome_path(),
+                             sandbox=os.geteuid() != 0, lang="fr-FR", host="127.0.0.1", port=nodriver.util.free_port())
+    chrome = start_chrome(config)
+    browser = None
     try:
+        browser = await nodriver.start(config)      # host and port given: it joins that Chrome
         major = re.search(r"/(\d+)", browser.info["Browser"]).group(1)
         me = identity(major)
         tab = browser.main_tab
@@ -219,9 +287,9 @@ async def _browse(url, read=None):
         except Exception:
             pass
         try:
-            await asyncio.wait_for(browser._process.wait(), 5)
-        except Exception:
-            browser.stop()
+            await asyncio.to_thread(chrome.wait, 5)
+        except subprocess.TimeoutExpired:
+            _stop(chrome)
 
 
 class Session:

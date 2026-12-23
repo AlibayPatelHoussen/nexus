@@ -108,7 +108,8 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   ones at once, every 10 minutes). `COMICSTRACKER_URL` forces the site's address.
 - `scanmanga.py`: mangas / manhwas / webtoons from m.scan-manga.com (`pip install nodriver curl_cffi beautifulsoup4`, Google
   Chrome or Chromium — else Playwright's —, Xvfb; `deploy.sh` installs the packages and Xvfb). Without a screen (Nexus) it starts Xvfb
-  itself, only while Chrome runs (`screen`). Chrome (nodriver, never headless, one at a time: `data/scanmanga.lock`)
+  itself, only while Chrome runs (`screen`). Chrome is started by the script, not by nodriver (`start_chrome`: 25 s, its own words when it
+  stops, `--no-sandbox` only when the system refuses the sandbox); Ubuntu's snap is never used. Chrome (nodriver, never headless, one at a time: `data/scanmanga.lock`)
   opens the site as a phone — computers are sent to www, other pages —, its cookies and User-Agent are kept in
   `data/scanmanga_session.json` (0600) and used by curl_cffi for pages and pictures, with the same client hints (without them: a 500)
   and `Referer: https://m.scan-manga.com/`. A 403 / 503 opens Chrome again on the refused page, 3 times a run at most.

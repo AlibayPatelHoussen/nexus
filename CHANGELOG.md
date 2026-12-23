@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — scan-manga: Chrome did not start on the server
+- It gets 25 s to start (3 before, too short while every site is searched), does without its sandbox only where the system refuses it (Ubuntu 24.04), Ubuntu's snap is left aside, and the error says what Chrome said
+
 ### Fixed — iPhone: the keyboard's « Rechercher » key in Téléchargements
 - The keyboard closes once the search is sent, no longer before: the key could do nothing
 
