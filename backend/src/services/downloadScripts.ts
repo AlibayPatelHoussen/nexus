@@ -39,7 +39,7 @@ const ID_RULES: { source: Source; re: RegExp; kind: (m: RegExpMatchArray) => Kin
   { source: 'anisama', re: /^anisama:(anime|manga):[a-z0-9][a-z0-9-]{0,150}(~scan[a-z0-9_-]{1,80})?$/, kind: (m) => m[1] as Kind },
   // comics-tracker.net: a series' albums (~t), its numbered issues (~n), a scantrad series (~s), or one album alone
   { source: 'comics', re: /^comics:manga:[a-z0-9][a-z0-9_.-]{0,150}(~[tns])?$/, kind: () => 'manga' },
-  // m.scan-manga.com's page /11446/Warning-Beware-of-the-Dog.html: scanmanga:manga:11446~Warning-Beware-of-the-Dog
+  // www.scan-manga.com's page /11446/Warning-Beware-of-the-Dog.html: scanmanga:manga:11446~Warning-Beware-of-the-Dog
   { source: 'scanmanga', re: /^scanmanga:manga:\d{1,8}(-\d{1,8})?~[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$/, kind: () => 'manga' },
   { source: 'movix', re: /^movix:(tv|movie):\d{1,10}$/, kind: (m) => (m[1] === 'tv' ? 'serie' : 'film') },
   { source: 'films', re: /^films:[A-Za-z0-9_-]{4,2000}$/, kind: () => 'film' },

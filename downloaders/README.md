@@ -106,14 +106,14 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   barcode / ISBN, else the original series' first issue), and « Télécharger » / the automatic downloads find it again by its id. A folder renamed by hand is
   found again by its `.nexus.json`. `--latest`: one card per scantrad series with an issue online (Nexus checks the followed
   ones at once, every 10 minutes). `COMICSTRACKER_URL` forces the site's address.
-- `scanmanga.py`: mangas / manhwas / webtoons from m.scan-manga.com (`pip install nodriver curl_cffi beautifulsoup4`, Google
+- `scanmanga.py`: mangas / manhwas / webtoons from www.scan-manga.com (`pip install nodriver curl_cffi beautifulsoup4`, Google
   Chrome or Chromium — else Playwright's —, Xvfb; `deploy.sh` installs the packages and Xvfb). Without a screen (Nexus) it starts Xvfb
   itself, only while Chrome runs (`screen`). Chrome is started by the script, not by nodriver (`start_chrome`: 25 s, its own words when it
   stops, `--no-sandbox` only when the system refuses the sandbox); Ubuntu's snap is never used. Chrome (nodriver, never headless, one at a time: `data/scanmanga.lock`)
   opens the site as a phone — computers are sent to www, other pages —, its cookies and User-Agent are kept in
   `data/scanmanga_session.json` (0600) and used by curl_cffi for pages and pictures, with the same client hints (without them: a 500)
-  and `Referer: https://m.scan-manga.com/`. A 403 / 503 opens Chrome again on the refused page, 3 times a run at most.
-  Search: `bqj.scan-manga.com/search/quick.json` (the site's own box); chapters: the title's page (`div.chapt_m`), without novels,
+  and `Referer: https://www.scan-manga.com/`. A 403 / 503 opens Chrome again on the refused page, 3 times a run at most.
+  Search: `bqj.scan-manga.com/search/quick.json` (the site's own box); chapters: the title's page (`li.chapitre`), without novels,
   « Extra » ones, those of two decimals (« 4-12 »), nor those with a padlock (links to the publisher). A chapter's pages: lazy addresses in the page
   (`data-src`, `data-original`…), else its reader scrolled in Chrome (`_read_pages`: the pictures of the biggest folder); fewer
   than the reader's page list says = a failure, never a short chapter. Saved as `<Titre>/VF/Chapitre N.cbz`.

@@ -30,25 +30,30 @@ JPEG = b"\xff\xd8\xff\xe0page"
 ID = "scanmanga:manga:11446~Beware-of-the-Dog"
 
 
-def row(label, href, title="", lock=False):
-    return (f'<div class="chapt_m"><table><tr><td class="publimg">{"<p class=lock-ico></p>" if lock else ""}<span class="i"><a href="{href}">{label}</a></span></td>'
-            f'<td class="publititle{"_ext" if lock else ""}">{title}</td><td><a class="l_read" href="{href}"></a></td></tr></table></div>')
+CHROME_SAYS = {"ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+               "brands": [{"brand": "Chromium", "version": "159"}, {"brand": "Not/A)Brand", "version": "8"}], "platform": "Linux"}
 
 
-TITLE_PAGE = """<h1>Manhua</h1><h1 class="main_title" itemprop="name headline">Beware of the Dog!</h1>
-<span itemprop="name alternativeHeadline">Méchant chien</span>
-<div class="full_img_serie"><img itemprop="image" src="https://static.scan-manga.com/img/manga/Dog_1.jpg"></div>
-<div class="titres_desc" itemprop="description"> Un  chien. </div><div class="titres_souspart"><div>Année</div> 2022</div>""" + "".join([
-    row("Ch. Extra 1", "/lecture-en-ligne/Dog-Chapitre-Extra-1-FR_9.html"),
-    row("Ch. 4", "https://www.lezhinfr.com/viewer/x/4", lock=True),
-    row("Ch. 3", "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html"),
-    row("Ch. 2.5", "/lecture-en-ligne/Dog-Chapitre-2-5-FR_4.html", "Bonus"),
-    row("Ch. 2", "/lecture-en-ligne/Dog-Chapitre-2-FR_3.html"),
-    row("Ch. 2", "/lecture-en-ligne/Dog-Chapitre-2-FR_2.html"),
-    row("T.1 Ch. 1", "/lecture-en-ligne/Dog-Chapitre-1-FR_1.html")])
-HOME = """<div id="content_news">
-<div class="publi" datetime="1797985118"><a class="l_manga" href="/11446/Beware-of-the-Dog.html">Dog</a><span class="i"><a href="/lecture-en-ligne/Dog-Chapitre-3-FR_5.html">Ch. 3</a></span></div>
-<div class="novel_ly publi"><a class="l_manga" href="/10844/Novel.html">Novel</a><span class="i"><a href="/lecture-en-ligne/N-FR_6.html">Ch. 1</a></span></div></div>"""
+def row(label, href, title=""):
+    return (f"<li class='chapitre' ><div class='chapitre_nom'><a style='font-weight:bold;' href=\"{href}\">{label}</a>{title}</div>"
+            f"<a href=\"{href}\" class='lecture_en_ligne typcn'>Lire en ligne</a></li>")
+
+
+# As www.scan-manga.com writes it, its badly closed names included
+TITLE_PAGE = """<h2 itemprop="name headline">Beware of the Dog!</h2>
+<div><span' itemprop="name alternativeHeadline">Méchant chien , <span' itemprop="name alternativeHeadline">È Quǎn</span'></span'></div>
+<div class="image_manga"><img itemprop="image" src="https://static.scan-manga.com/img/manga/Dog_1.jpg"></div>
+<div class="contenu_texte_fiche_technique"><ul><li itemprop="genre">Manhua Shonen</li><li>2022</li><li>En cours</li></ul></div>
+<p itemprop="description"> Un  chien. </p><div class='texte_volume_manga'><ul>""" + "".join([
+    row("Chapitre Extra 1", "/lecture-en-ligne/Dog-Chapitre-Extra-1-FR_9.html"),
+    row("Chapitre 4", "https://www.lezhinfr.com/viewer/x/4"),
+    row("Chapitre 3", "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html"),
+    row("Chapitre 2.5", "/lecture-en-ligne/Dog-Chapitre-2-5-FR_4.html", " : Bonus"),
+    row("Chapitre 2", "/lecture-en-ligne/Dog-Chapitre-2-FR_3.html"),
+    row("Chapitre 2", "/lecture-en-ligne/Dog-Chapitre-2-FR_2.html"),
+    row("Chapitre 1", "/lecture-en-ligne/Dog-Chapitre-1-FR_1.html")]) + "</ul></div>"
+HOME = """<div class="listing shonenlisting" datetime="1797985118"><a class="nom_manga" href="https://www.scan-manga.com/11446/Beware-of-the-Dog.html">Dog</a> - <a class="lel_tchapt" href="https://www.scan-manga.com/lecture-en-ligne/Dog-Chapitre-3-FR_5.html">Chapitre 3</a></div>
+<div class="listing shonenlisting"><a class="nom_manga" href="/10844/Novel.html">Dog (Novel)</a><a class="lel_tchapt" href="/lecture-en-ligne/N-FR_6.html">T.1 Ch. 1</a></div>"""
 SEARCH = {"title": [
     {"nom_match": "Dog Days", "url": "/6764-80562/Dog-Days.html", "type": "Manhwa", "statut": 1, "image": "Days.jpg", "l_ch": 9, "v_l_ch": "Saison 1"},
     {"nom_match": "Dog", "url": "/11446/Beware-of-the-Dog.html", "type": "Manhua", "statut": 3, "image": "Dog_1.jpg", "l_ch": 3},
@@ -91,7 +96,7 @@ class ScanManga(unittest.TestCase):
                 if outer.closed or f"cf_clearance={outer.good}" not in self.headers.get("Cookie", ""):
                     return self.send(403, CHECK % outer.good)
                 # The site answers 500 when the client hints are not the User-Agent's
-                if "Mobile" not in self.headers["User-Agent"] or self.headers.get("sec-ch-ua-mobile") != "?1":
+                if "X11; Linux" not in self.headers["User-Agent"] or self.headers.get("sec-ch-ua-mobile") != "?0" or "Chromium" not in self.headers.get("sec-ch-ua", ""):
                     return self.send(500, "")
                 if path.startswith("/scans/"):
                     if self.headers.get("Referer") != sm.SITE + "/" and "/lecture-en-ligne/" not in self.headers.get("Referer", ""):
@@ -113,9 +118,8 @@ class ScanManga(unittest.TestCase):
         async def browse(url, read=None):
             """Chrome's stand-in: the session of the moment."""
             self.opened.append(urlparse(url).path)
-            me = sm.identity(159)
-            return ({"ua": me["User-Agent"], "major": "159", "cookies": {"cf_clearance": self.good}, "at": sm.time.time()},
-                    ([f"{sm.SITE}/scans/2/{n}.jpg" for n in range(1, self.reader_pages + 1)], 4) if read else None)
+            return ({"headers": sm.identity(CHROME_SAYS), "cookies": {"cf_clearance": self.good}, "at": sm.time.time()},
+                    ([f"{sm.SITE}/scans/2/{n}.jpg" for n in range(1, self.reader_pages + 1)], 4 if self.reader_pages else 0, "3 blob, 1 canvas") if read else None)
         self.real_browse = sm._browse
         base = f"http://127.0.0.1:{srv.server_port}"
         for k, v in (("SITE", base), ("SEARCH_URL", base + "/search"), ("DATA", data), ("PROFILE", data / "profile"),
@@ -141,7 +145,7 @@ class ScanManga(unittest.TestCase):
     # ── what the site says ──
 
     def test_chapter_numbers(self):
-        for label, n in (("Ch. 41", 41), ("T.10 Ch. 6.5", 6.5), ("Ch. 4-2", 4.2), ("Ch. 4-12", None), ("One Shot", 1), ("Ch. Extra 36", None), ("", None)):
+        for label, n in (("Ch. 41", 41), ("Chapitre 41", 41), ("Chapitre 6.5", 6.5), ("Chapitre Extra 2", None), ("T.10 Ch. 6.5", 6.5), ("Ch. 4-2", 4.2), ("Ch. 4-12", None), ("One Shot", 1), ("Ch. Extra 36", None), ("", None)):
             self.assertEqual(sm.chapter_number(label), n, label)
 
     def test_search(self):
@@ -170,7 +174,7 @@ class ScanManga(unittest.TestCase):
     def test_latest(self):
         sm.json_latest()
         self.assertEqual(self.lines("latest"), [{"type": "latest", "kind": "manga", "id": ID, "slug": "11446~Beware-of-the-Dog",
-                                                 "path": "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html", "info": "Ch. 3", "when": "1797985118"}])
+                                                 "path": "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html", "info": "Chapitre 3", "when": "1797985118"}])
 
     def test_ids(self):
         for bad in ("scanmanga:manga:1", "scanmanga:manga:1~../x", "scanmanga:manga:x~y", "anisama:manga:x"):
@@ -183,6 +187,12 @@ class ScanManga(unittest.TestCase):
         sm.get("/")
         self.assertEqual(sm.SESSION_FILE.stat().st_mode & 0o777, 0o600)
         sm.SESSION = sm.Session()
+        sm.get("/")
+        self.assertEqual(self.opened, ["/"])
+
+    def test_a_session_got_as_a_phone_is_not_used(self):
+        sm.DATA.mkdir()
+        sm.SESSION_FILE.write_text(json.dumps({"ua": "Android", "major": "159", "cookies": {"cf_clearance": "s1"}, "at": sm.time.time()}))
         sm.get("/")
         self.assertEqual(self.opened, ["/"])
 
@@ -228,7 +238,7 @@ class ScanManga(unittest.TestCase):
         pages = sm.pick_pages([img("https://static.scan-manga.com/img/logo.png"), img("https://ads.example/a/1.jpg"),
                                img("https://cdn.example/c/1.jpg", "data:x"), img("https://cdn.example/c/2.webp?t=1", w=800, h=1200),
                                img("https://cdn.example/c/thumb.jpg", w=90, h=120), img("http://192.168.1.4/c/1.jpg"),
-                               img("https://cdn.example/c/1.jpg")], "https://m.scan-manga.com/")
+                               img("https://cdn.example/c/1.jpg")], "https://www.scan-manga.com/")
         self.assertEqual(pages, ["https://cdn.example/c/1.jpg", "https://cdn.example/c/2.webp?t=1"])
 
     def test_image_types(self):
@@ -246,10 +256,10 @@ class ScanManga(unittest.TestCase):
         with zipfile.ZipFile(root / "VF" / "Chapitre 2.cbz") as z:
             self.assertEqual(len(z.namelist()), 4)
         self.assertEqual(sorted(p.name for p in (root / "VF").iterdir()), ["Chapitre 1.cbz", "Chapitre 2.cbz"])
-        self.assertEqual(nexus_cli.title_hint(root)["scan_manga"]["names"], ["Beware of the Dog!", "Méchant chien"])
+        self.assertEqual(nexus_cli.title_hint(root)["scan_manga"]["names"], ["Beware of the Dog!", "Méchant chien", "È Quǎn"])
         for path, h in self.asked:
             if path.startswith("/scans/"):
-                self.assertEqual((h["Referer"], h["User-Agent"]), (sm.SITE + "/", sm.identity(159)["User-Agent"]))
+                self.assertEqual((h["Referer"], h["User-Agent"]), (sm.SITE + "/", CHROME_SAYS["ua"]))
                 self.assertIn("cf_clearance=s1", h["Cookie"])
         self.download("1-2")
         self.assertEqual(self.lines("done")[-1], {"type": "done", "ok": 0, "failed": 0, "skipped": 2})
@@ -259,6 +269,11 @@ class ScanManga(unittest.TestCase):
         self.assertEqual(self.download("2"), 2)
         self.assertIn("3 page(s) sur 4", self.lines("error")[0]["message"])
         self.assertEqual(list(self.dest.iterdir()), [])        # no empty title in the library
+
+    def test_a_reader_without_pages_says_what_it_shows(self):
+        self.reader_pages = 0
+        self.assertEqual(self.download("2"), 2)
+        self.assertIn("3 blob, 1 canvas", self.lines("error")[0]["message"])
 
     def test_joins_the_folder_already_there(self):
         (self.dest / "Le chien").mkdir()
