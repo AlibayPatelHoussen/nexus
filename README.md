@@ -238,6 +238,8 @@ add once on GitHub (*Settings → Webhooks*, event **Workflow runs**). A check e
 10 minutes is the safety net (missed webhook, Wi-Fi down). Red CI → not deployed;
 a step that fails is retried 3 times then left alone (the running version
 keeps working), a version that does not start is not tried again: the next commit is deployed; commits merged during a deployment are deployed right after.
+A file changed on the server never holds an update back: it is copied to `logs/local-changes/<date>/`, then replaced by
+GitHub's version. The admins get a notification for it, and for an update that could not be installed.
 `bash scripts/auto-deploy.sh status` shows the running version, GitHub's, the
 last webhook and the last deployments (log: `logs/auto-deploy.log`).
 

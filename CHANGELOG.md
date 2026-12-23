@@ -4,6 +4,9 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — Updates: a file changed on the server no longer blocks them
+- It is copied to `logs/local-changes/<date>/`, then the update goes on; the admins get a notification, and one when an update could not be installed (tests red, version that does not start, three failures)
+
 ### Added — scan-manga: Cloudflare's check passed from the phone
 - When Cloudflare wants a person, scan-manga's downloads wait (no more failures) and the admins get a notification; « Vérifier » in Téléchargements shows the server's Chrome, their tap ticks the box, the chapters go on
 

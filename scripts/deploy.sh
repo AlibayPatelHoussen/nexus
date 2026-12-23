@@ -44,6 +44,31 @@ restart_nexus() {
   pm2 start ecosystem.config.cjs --env production
 }
 
+# ── Files changed on this server ─────────────────────
+# GitHub's main always wins (the owner's choice): a file changed here never holds an update back. It is
+# copied to logs/local-changes/<date>/ first, and the admins get a notification (backend: services/deployNotices.ts)
+set_aside() {
+  local dest="logs/local-changes/$(date +%F_%H-%M-%S)" f files=()
+  while IFS= read -r -d '' f; do files+=("$f"); done < <(git diff -z --name-only --no-renames HEAD)
+  # Files made here that the update brings too: git would refuse to replace them
+  while IFS= read -r -d '' f; do
+    [ ! -f "$f" ] || git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || files+=("$f")
+  done < <(git diff -z --name-only --no-renames --diff-filter=A HEAD origin/main)
+  [ "${#files[@]}" -gt 0 ] || return 0
+  (umask 077; mkdir -p "$dest")
+  for f in "${files[@]}"; do
+    [ -e "$f" ] || [ -L "$f" ] || continue      # deleted here: comes back
+    mkdir -p "$dest/$(dirname "$f")"
+    cp -a "$f" "$dest/$f"
+  done
+  # Only once every copy is made (set -e)
+  for f in "${files[@]}"; do git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || rm -f "$f"; done
+  git reset -q --hard HEAD
+  echo "📁 Changed on this server, replaced by GitHub's version (copies in $dest):"
+  printf '   %s\n' "${files[@]}"
+  printf 'kept\t%s\t%s\n' "$dest" "$(printf '%s\n' "${files[@]}" | tr '\t' ' ' | paste -sd, -)" >> logs/.deploy-notices
+}
+
 # ── Back to the version in place ─────────────────────
 # (the database keeps its new columns: a migration never breaks the version before it, see
 #  backend/src/db/migrations/README.md)
@@ -119,12 +144,6 @@ fi
 # npm may rewrite package-lock.json on the server (older deploys ran
 # "npm prune"): it is generated, never edited by hand → restore it first
 git checkout -- package-lock.json 2>/dev/null || true
-if ! git diff --quiet || ! git diff --cached --quiet; then
-  echo "❌ Local changes in $NEXUS_DIR would block the update:"
-  git status --short
-  echo "   Keep them with 'git stash', or discard them with 'git checkout -- <file>', then re-run."
-  exit 1
-fi
 if ! getent hosts github.com >/dev/null 2>&1; then
   echo "❌ The server cannot reach github.com: no Internet (Wi-Fi dongle down?) or DNS problem."
   echo "   Wi-Fi watchdog (repairs the USB dongle by itself): sudo bash scripts/wifi-watchdog.sh install"
@@ -140,6 +159,7 @@ if ! git fetch -q origin main; then
   echo "   Private repository? Save a read-only token: sudo bash scripts/auto-deploy.sh set-token"
   exit 1
 fi
+set_aside
 STEP=updating
 git pull --ff-only origin main
 # git replaces deploy.sh by a new file: bash would go on reading the OLD one, so the new

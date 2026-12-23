@@ -25,6 +25,7 @@ import pushRoutes from './routes/push'
 import './services/downloadNotifications'
 import { startDownloadWorker } from './services/downloads'
 import { startFollowChecker } from './services/follows'
+import { startDeployNotices } from './services/deployNotices'
 import { startSiteCheckers } from './services/sites'
 import { startCatalogueRefresher } from './services/catalogue'
 import { startImdbSync } from './services/imdb'
@@ -220,6 +221,7 @@ if (require.main === module) {
     startDownloadWorker().catch((err: Error) => logger.error(`Download worker: ${err.message}`))
     startFollowChecker()
     startSiteCheckers()
+    startDeployNotices()
     startIptvWorker()
     startCatalogueRefresher()
     startImdbSync()
