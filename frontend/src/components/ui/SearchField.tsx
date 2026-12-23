@@ -35,11 +35,16 @@ export default function SearchField({ value, onChange, label, className, placeho
         )}
         {...rest}
         // The keyboard's « Rechercher » key closes the keyboard on a touch screen (iOS): the results
-        // show whole, the tab bar comes back (after the form's own submit)
+        // show whole, the tab bar comes back. In a form, only once it is sent: iOS sends it a moment after
+        // the key, and never from a field that lost the focus meanwhile (the key did nothing then)
         onKeyDown={(e) => {
           onKeyDown?.(e)
           const field = e.currentTarget
-          if (e.key === 'Enter' && !e.defaultPrevented && window.matchMedia?.('(pointer: coarse)').matches) setTimeout(() => field.blur(), 0)
+          if (e.key === 'Enter' && !e.defaultPrevented && window.matchMedia?.('(pointer: coarse)').matches) {
+            const close = () => setTimeout(() => field.blur(), 0)
+            if (field.form) field.form.addEventListener('submit', close, { once: true })
+            else close()
+          }
         }}
       />
       {value && (

@@ -25,6 +25,22 @@ describe('SearchField', () => {
     expect(keys).toHaveBeenCalledTimes(2)                       // the page's own handler still runs
   })
 
+  it('in a form: the field keeps the focus until the search is sent (iOS sends it after the key, not at once)', () => {
+    vi.useFakeTimers()
+    touchScreen(true)
+    const sent = vi.fn((e: React.FormEvent) => { e.preventDefault() })
+    render(<form onSubmit={sent} aria-label="f"><SearchField value="beware" onChange={() => {}} label="Rechercher" /></form>)
+    const field = screen.getByRole('searchbox')
+    act(() => { field.focus() })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    act(() => { vi.runAllTimers() })
+    expect(document.activeElement).toBe(field)
+    fireEvent.submit(screen.getByRole('form'))
+    act(() => { vi.runAllTimers() })
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).not.toBe(field)
+  })
+
   it('with a mouse and a keyboard: the field keeps the focus', () => {
     vi.useFakeTimers()
     touchScreen(false)
