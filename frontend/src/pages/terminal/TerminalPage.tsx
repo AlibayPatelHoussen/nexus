@@ -12,6 +12,8 @@ import { useContextMenu } from '@/components/ui/useContextMenu'
 import Button from '@/components/ui/Button'
 import { cn } from '@/utils'
 import { lastLinkOnScreen } from './links'
+import { clipboardReadRemembered, isApple } from './clipboard'
+import PasteSheet from './PasteSheet'
 
 // Keys missing from mobile on-screen keyboards
 const MOBILE_KEYS: { label: string; seq: string }[] = [
@@ -101,6 +103,11 @@ export default function TerminalPage() {
   const coarse = useCoarsePointer()
   const [link,       setLink]       = useState<string | null>(null)
   const [hidden,     setHidden]     = useState<string | null>(null)
+  const [pasting,    setPasting]    = useState(false)
+  // Where « Coller » may read the clipboard itself without the browser asking each time (Chromium)
+  const canRead = useRef(false)
+  useEffect(() => { void clipboardReadRemembered().then((ok) => { canRead.current = ok }) }, [])
+  const apple = isApple()
   const statusRef = useRef<Status>('connecting')
   const setStat = (s: Status) => { statusRef.current = s; setStatus(s) }
 
@@ -143,11 +150,13 @@ export default function TerminalPage() {
       xtermRef.current = term
       fitRef.current   = fit
 
-      // Ctrl+Shift+C / Ctrl+Shift+V (Ctrl+C stays "interrupt", as in any terminal)
+      // Ctrl+Shift+C / Ctrl+Shift+V (Ctrl+C stays "interrupt", as in any terminal). Ctrl+Shift+V is left to
+      // the browser: its own paste (a `paste` event xterm takes) asks nothing, unlike reading the clipboard;
+      // on a Mac, where ⌘V does that and Ctrl+Shift+V is no shortcut, it opens « Coller »
       term.attachCustomKeyEventHandler((e) => {
         if (e.type !== 'keydown' || !e.ctrlKey || !e.shiftKey) return true
         if (e.code === 'KeyC') { if (term.hasSelection()) void copyText(term.getSelection()); return false }
-        if (e.code === 'KeyV') { void navigator.clipboard?.readText().then((t) => t && term.paste(t)).catch(() => {}); return false }
+        if (e.code === 'KeyV') { if (isApple()) pasteRef.current(); return false }
         return true
       })
 
@@ -241,12 +250,21 @@ export default function TerminalPage() {
     if (!coarse) xtermRef.current?.focus()      // touch: no soft keyboard popping up
   }
 
+  // Safari / Firefox ask at every read of the clipboard: there, a field the system pastes into (PasteSheet)
   async function paste() {
+    if (!canRead.current) { setPasting(true); return }
     try {
       const text = await navigator.clipboard.readText()
       if (text) xtermRef.current?.paste(text)
-    } catch { toast('Utilise Ctrl+Shift+V (ou appui long → Coller)') }
+    } catch { setPasting(true); return }
     if (!coarse) xtermRef.current?.focus()
+  }
+  const pasteRef = useRef(paste)
+  pasteRef.current = paste
+
+  function pasted(text: string) {
+    xtermRef.current?.paste(text)
+    if (!coarse) setTimeout(() => xtermRef.current?.focus(), 0)
   }
 
   function toggleFullscreen() {
@@ -285,7 +303,7 @@ export default function TerminalPage() {
         <button type="button" className={cn(icon, 'rounded-l-none')} onClick={bigger} aria-label="Agrandir le texte" title="Agrandir le texte"><Plus size={14} strokeWidth={1.75} /></button>
       </div>
       <button type="button" className={icon} onClick={copySelection} aria-label="Copier la sélection" title="Copier (Ctrl+Maj+C)"><Copy size={16} strokeWidth={1.5} /></button>
-      <button type="button" className={icon} onClick={paste} aria-label="Coller" title="Coller (Ctrl+Maj+V)"><ClipboardPaste size={16} strokeWidth={1.5} /></button>
+      <button type="button" className={icon} onClick={paste} aria-label="Coller" title={apple ? 'Coller (⌘V)' : 'Coller (Ctrl+Maj+V)'}><ClipboardPaste size={16} strokeWidth={1.5} /></button>
       <button type="button" className={icon} onClick={reset} aria-label="Réinitialiser le terminal" title="Réinitialiser"><RotateCcw size={16} strokeWidth={1.5} /></button>
       <button type="button" className={icon} onClick={toggleFullscreen} aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'} title={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}>
         {fullscreen ? <Minimize2 size={16} strokeWidth={1.5} /> : <Maximize2 size={16} strokeWidth={1.5} />}
@@ -372,6 +390,7 @@ export default function TerminalPage() {
         </Page>
       </div>
       {menu.element}
+      <PasteSheet open={pasting} onClose={() => setPasting(false)} onPaste={pasted} />
     </>
   )
 }
