@@ -12,7 +12,7 @@ import { useContextMenu } from '@/components/ui/useContextMenu'
 import Button from '@/components/ui/Button'
 import { cn } from '@/utils'
 import { lastLinkOnScreen } from './links'
-import { clipboardReadRemembered, isApple } from './clipboard'
+import { isApple } from './clipboard'
 import PasteSheet from './PasteSheet'
 
 // Keys missing from mobile on-screen keyboards
@@ -104,9 +104,6 @@ export default function TerminalPage() {
   const [link,       setLink]       = useState<string | null>(null)
   const [hidden,     setHidden]     = useState<string | null>(null)
   const [pasting,    setPasting]    = useState(false)
-  // Where « Coller » may read the clipboard itself without the browser asking each time (Chromium)
-  const canRead = useRef(false)
-  useEffect(() => { void clipboardReadRemembered().then((ok) => { canRead.current = ok }) }, [])
   const apple = isApple()
   const statusRef = useRef<Status>('connecting')
   const setStat = (s: Status) => { statusRef.current = s; setStatus(s) }
@@ -250,9 +247,9 @@ export default function TerminalPage() {
     if (!coarse) xtermRef.current?.focus()      // touch: no soft keyboard popping up
   }
 
-  // Safari / Firefox ask at every read of the clipboard: there, a field the system pastes into (PasteSheet)
+  // The clipboard read at once (Safari: its « Coller » bubble, one tap); refused or unreadable: a field the
+  // system pastes into (PasteSheet)
   async function paste() {
-    if (!canRead.current) { setPasting(true); return }
     try {
       const text = await navigator.clipboard.readText()
       if (text) xtermRef.current?.paste(text)

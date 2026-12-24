@@ -6,8 +6,8 @@ import { isTouchScreen } from '@/services/nativeFeel'
 import { isApple } from './clipboard'
 
 /**
- * « Coller » where the browser would ask each time (Safari, Firefox): the system's own paste in this field asks
- * nothing, and what it brings goes to the terminal at once. Typed or edited text goes with « Envoyer ».
+ * « Coller » when the clipboard cannot be read (refused, unsupported): the system's own paste in this field
+ * goes to the terminal at once. Typed or edited text goes with « Envoyer ».
  */
 export default function PasteSheet({ open, onClose, onPaste }: {
   open: boolean
@@ -45,7 +45,7 @@ export default function PasteSheet({ open, onClose, onPaste }: {
             'border-[0.5px] border-separator outline-hidden transition-[box-shadow,border-color] duration-fast',
             'focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_35%,transparent)]',
           )} />
-        <p className="text-subhead text-label2">Le texte collé part tout de suite dans le terminal, sans autorisation à donner.</p>
+        <p className="text-subhead text-label2">Le texte collé part tout de suite dans le terminal.</p>
       </div>
     </Sheet>
   )
