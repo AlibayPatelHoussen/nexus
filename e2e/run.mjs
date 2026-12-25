@@ -653,12 +653,13 @@ test('library: an admin deletes one episode, then a selection; one chapter, then
     eq([...chapters.map((f) => fs.existsSync(f)), left('chapters', 'media_item_id', manga), left('media_items', 'id', manga)],
       [false, false, false, true, '1', '1'], 'chapters 1-3 deleted, the manga stays')
     // A « user » account is never offered it, nor allowed it
-    const p2 = await newPage(alice)
+    const fresh = await login('alice', 'User12345')     // (an earlier test may have ended alice's first session)
+    const p2 = await newPage(fresh)
     await p2.goto(`${B}/media/${manga}`, { waitUntil: 'networkidle' })
     await p2.locator('[role="listitem"] button:has-text("Chapitre 4")').click({ button: 'right' })
     assert(!(await p2.isVisible('[role="menuitem"]:has-text("Supprimer")')), 'no « Supprimer » for a user')
     await p2.context().close()
-    eq((await api(`/api/media/${manga}/chapters/delete`, { method: 'POST', token: alice.accessToken, body: { ids: ['00000000-0000-0000-0000-000000000000'] } })).status, 403, 'refused to a user')
+    eq((await api(`/api/media/${manga}/chapters/delete`, { method: 'POST', token: fresh.accessToken, body: { ids: ['00000000-0000-0000-0000-000000000000'] } })).status, 403, 'refused to a user')
     await page.context().close()
   } finally {
     sql(`DELETE FROM media_items WHERE id IN ('${show}', '${manga}')`)
