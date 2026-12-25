@@ -34,7 +34,8 @@ export class JarvisError extends AppError {
 /** Jarvis identity of a Nexus user (the owner account maps to "owner"). */
 export function jarvisUser(user: JwtPayload): string {
   const owner = (process.env.JARVIS_OWNER || '').trim().toLowerCase()
-  return owner && user.username.toLowerCase() === owner ? 'owner' : user.userId
+  // An admin only: any account can take a free name, the owner's included
+  return owner && user.role === 'admin' && user.username.toLowerCase() === owner ? 'owner' : user.userId
 }
 
 export function jarvisHeaders(user: JwtPayload): Record<string, string> {

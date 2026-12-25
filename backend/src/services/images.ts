@@ -4,6 +4,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { logger } from '../utils/logger'
+import { assertPublicLiteral, publicHttpAgent, publicHttpsAgent } from '../utils/netGuard'
 
 /**
  * Image proxy + disk cache for posters, backdrops and episode stills.
@@ -66,6 +67,21 @@ export function validSignature(url: unknown, sig: unknown): url is string {
   return a.length === b.length && crypto.timingSafeEqual(a, b)
 }
 
+/**
+ * A poster address sent by a browser (download, follow), as it will be stored and signed again
+ * later: only one this server signed itself (/api/images/remote?u=…&s=…) or one of an allowed image
+ * host. Anything else is dropped (null): signing it would turn the proxy into an open one.
+ */
+export function acceptPoster(value: unknown): string | null {
+  if (typeof value !== 'string' || !value || value.length > 4000) return null
+  if (value.startsWith('/api/images/remote?')) {
+    const q = new URL(value, 'http://x').searchParams
+    const u = q.get('u')
+    return validSignature(u, q.get('s')) ? u : null
+  }
+  return isRemote(value) && !/\s/.test(value) && isAllowed(value) ? value.slice(0, 2000) : null
+}
+
 const inflight = new Map<string, Promise<{ file: string; type: string }>>()
 
 const DAY = 24 * 60 * 60_000
@@ -81,15 +97,21 @@ export async function markUsed(file: string) {
   } catch { /* gone in between */ }
 }
 
+/** Tests and the E2E server fetch their images from this machine; a real server never does. */
+const allowLocal = () => process.env.NODE_ENV !== 'production' || process.env.IMAGE_PROXY_ALLOW_LOCAL === '1'
+
+/** Picture types served as they come; anything else is converted by sharp or refused. */
+const RASTER = /^image\/(jpeg|png|webp|gif|avif)$/
+
 /** Download (once) and return the cached file of an allowed (or signed) remote image. */
 export function cachedImage(url: string, trusted = false): Promise<{ file: string; type: string }> {
   if (!trusted && !isAllowed(url)) return Promise.reject(new Error(`host not allowed: ${url}`))
   try {
     const u = new URL(url)
     if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('protocol')
-    // Never fetch the server itself or the local network through a signed URL
-    if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|0\.)/i.test(u.hostname) && trusted
-        && process.env.NODE_ENV === 'production' && process.env.IMAGE_PROXY_ALLOW_LOCAL !== '1') throw new Error('local address')
+    // Never the server itself or the local network (the address is checked again at each connection
+    // and each redirect, whatever name leads there: utils/netGuard.ts)
+    if (!allowLocal()) assertPublicLiteral(u)
   } catch (err) {
     return Promise.reject(new Error(`bad image url (${(err as Error).message}): ${url}`))
   }
@@ -107,23 +129,35 @@ export function cachedImage(url: string, trusted = false): Promise<{ file: strin
       return { file, type }
     } catch { /* not cached yet */ }
 
+    const guarded = !allowLocal()
     const res = await axios.get<ArrayBuffer>(url, {
       responseType: 'arraybuffer',
       timeout: 15_000,
       maxContentLength: MAX_BYTES,
+      maxRedirects: 3,
+      ...(guarded ? {
+        httpAgent: publicHttpAgent, httpsAgent: publicHttpsAgent,
+        beforeRedirect: (opts: Record<string, unknown>) => {
+          const next = new URL(String(opts.href ?? `${opts.protocol}//${opts.hostname}`))
+          if (next.protocol !== 'https:' && next.protocol !== 'http:') throw new Error('protocol')
+          assertPublicLiteral(next)
+        },
+      } : {}),
       // No Referer: image CDNs (MangaDex) refuse hotlinked requests coming from other sites
       headers: { 'User-Agent': 'Nexus/1.0 (self-hosted media center)', Accept: 'image/avif,image/webp,image/*,*/*;q=0.8' },
       validateStatus: (s) => s === 200,
     })
-    const type = String(res.headers['content-type'] || '').split(';')[0].trim()
+    const type = String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase()
     if (!type.startsWith('image/')) throw new Error(`not an image (${type || 'no content-type'}): ${url}`)
 
     let body: Buffer = Buffer.from(res.data)
     let outType = type
-    // SVG (TMDB title logos): rasterised to a transparent PNG, never served as SVG
-    // (an SVG opened from our origin could run scripts)
-    if (type === 'image/svg+xml') {
-      body = await sharp(body, { density: 288 }).resize({ width: 1200, withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer()
+    // Only plain pictures are served as they come. SVG (TMDB title logos) and any other type are
+    // redrawn by sharp as a PNG, never served as sent: an SVG or HTML opened from our origin could run
+    // scripts. What sharp cannot read is refused.
+    if (!RASTER.test(type)) {
+      body = await sharp(body, { density: 288, limitInputPixels: 50_000_000 })
+        .resize({ width: 1200, withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer()
       outType = 'image/png'
     }
     // TMDB full-resolution artwork (key art, backdrops: up to 4000 px, several MB):

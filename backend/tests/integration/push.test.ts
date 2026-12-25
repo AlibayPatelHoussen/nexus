@@ -5,6 +5,7 @@ import * as webpush from 'web-push'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { sendPush, vapidSubject } from '../../src/services/push'
+import jwt from 'jsonwebtoken'
 import { makeToken } from '../helpers'
 
 process.env.VAPID_FILE = path.join(os.tmpdir(), `nexus-vapid-${process.pid}.json`)
@@ -17,7 +18,13 @@ beforeAll(async () => {
     `INSERT INTO users (username, email, password, role) VALUES ('push-user', 'push@test.io', 'x', 'admin')
      ON CONFLICT (username) DO UPDATE SET role = 'admin' RETURNING id`)
   userId = rows[0].id
-  auth = { Authorization: `Bearer ${makeToken('admin', 'access', userId)}` }
+  // A device session of its own: subscriptions are only kept for one that exists
+  const session = await query<{ id: string }>(
+    `INSERT INTO refresh_tokens (user_id, token, expires_at, session_version)
+     SELECT id, 'push-main-session', NOW() + INTERVAL '1 day', session_version FROM users WHERE id = $1
+     ON CONFLICT (token) DO UPDATE SET expires_at = EXCLUDED.expires_at RETURNING id`, [userId])
+  const sv = (await query<{ v: number }>('SELECT session_version AS v FROM users WHERE id = $1', [userId])).rows[0].v
+  auth = { Authorization: `Bearer ${jwt.sign({ userId, username: 'push-user', role: 'admin', typ: 'access', sid: session.rows[0].id, sv }, process.env.JWT_SECRET!, { expiresIn: '1h' })}` }
   await query('DELETE FROM push_subscriptions WHERE user_id = $1', [userId])
 })
 afterEach(() => jest.restoreAllMocks())
@@ -37,6 +44,13 @@ describe('Push notifications', () => {
     expect((await request(app).post('/api/push/subscribe').set(auth).send({ subscription: sub(1) })).status).toBe(201)   // same device again
     expect((await request(app).post('/api/push/subscribe').set(auth).send({ subscription: sub(2) })).status).toBe(201)
     expect((await request(app).post('/api/push/subscribe').set(auth).send({ subscription: { endpoint: 'http://evil', keys: {} } })).status).toBe(422)
+    // Only the browsers' push services: never an address of the server's network
+    for (const endpoint of ['https://127.0.0.1/send/abcdefghijkl', 'https://intranet.local/push/abcdefghij', 'https://push.example.com:8443/x/abcdefghij']) {
+      expect((await request(app).post('/api/push/subscribe').set(auth).send({ subscription: { ...sub(9), endpoint } })).status).toBe(422)
+    }
+    // Not for a token without a device session (it would outlive every sign-out)
+    expect((await request(app).post('/api/push/subscribe').set({ Authorization: `Bearer ${makeToken('admin', 'access', userId)}` })
+      .send({ subscription: sub(8) })).status).toBe(401)
     expect((await request(app).get('/api/push/key').set(auth)).body.data.devices).toBe(2)
   })
 
@@ -77,7 +91,8 @@ describe('Push notifications', () => {
 
   it('not to the device that did it (a transfer sent from this iPhone)', async () => {
     const { rows } = await query<{ id: string }>(
-      `INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES ($1, 'push-test-session', NOW() + INTERVAL '1 day') RETURNING id`, [userId])
+      `INSERT INTO refresh_tokens (user_id, token, expires_at, session_version)
+       SELECT id, 'push-test-session', NOW() + INTERVAL '1 day', session_version FROM users WHERE id = $1 RETURNING id`, [userId])
     const sid = rows[0].id
     await query(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, session_id) VALUES ($1, $2, 'k', 'a', $3)`,
       [userId, sub(4).endpoint, sid])
@@ -85,6 +100,9 @@ describe('Push notifications', () => {
     expect(await sendPush([userId], { title: 'Fichier reçu', body: 'x' }, { exceptSession: sid })).toBe(1)
     expect(send.mock.calls.map((c) => c[0].endpoint)).toEqual([sub(1).endpoint])
     expect(await sendPush([userId], { title: 'Fichier reçu', body: 'x' })).toBe(2)
+    // A session past its end: its device gets nothing more
+    await query(`UPDATE refresh_tokens SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1`, [sid])
+    expect(await sendPush([userId], { title: 'Fichier reçu', body: 'x' })).toBe(1)
     await query('DELETE FROM refresh_tokens WHERE id = $1', [sid])
   })
 

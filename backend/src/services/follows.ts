@@ -4,6 +4,7 @@ import { AppError, NotFoundError, ValidationError } from '../utils/errors'
 import { LANG_RE, SEASON_RE, parseSourceId } from './downloadScripts'
 import { comicsHint } from './comics'
 import { createDownload, getDetails } from './downloads'
+import { acceptPoster, signedImage } from './images'
 import { collect, type ScriptEvent } from './downloadScripts'
 
 /**
@@ -84,7 +85,7 @@ export async function setFollow(input: FollowInput, userId: string): Promise<Fol
     if (!SEASON_RE.test(season)) throw new ValidationError('Saison invalide')
     options.season = season
   }
-  const poster = typeof input.poster_url === 'string' && /^https?:\/\/\S+$/.test(input.poster_url) ? input.poster_url.slice(0, 2000) : null
+  const poster = acceptPoster(input.poster_url)
   // What exists today is not downloaded automatically: only what comes next
   const known = await available(id, kind, options)
   const { rows } = await query<FollowRow>(
@@ -109,7 +110,7 @@ export async function checkFollow(f: FollowRow): Promise<number[]> {
     // Its owner's download (account deleted since: nobody's, the admins are told)
     if (fresh.length) {
       await createDownload({
-        id: f.source_id, title: f.title, poster_url: f.poster_url, lang: f.options.lang, season: f.options.season,
+        id: f.source_id, title: f.title, poster_url: signedImage(f.poster_url), lang: f.options.lang, season: f.options.season,
         ...(f.kind === 'manga' ? { chapters: fresh } : { episodes: fresh }), force: true,
       }, f.created_by)
       logger.info(`Follow ${f.title}: ${fresh.length} new item(s) queued`)
@@ -125,10 +126,18 @@ export async function checkFollow(f: FollowRow): Promise<number[]> {
 }
 
 /** Every enabled title whose last check is older than 6 hours. */
+/**
+ * A follow runs in its owner's name: not for an account that has expired or no longer has the media
+ * (it waits, and goes on if the account gets them back). An owner deleted since: the admins' (null).
+ */
+const OWNER_ACTIVE = `NOT EXISTS (SELECT 1 FROM users u WHERE u.id = f.created_by AND u.role <> 'admin'
+                       AND (NOT u.can_media OR (u.expires_at IS NOT NULL AND u.expires_at <= NOW())))`
+
 export async function checkDueFollows(force = false): Promise<number> {
   const { rows } = await query<FollowRow>(
-    `SELECT * FROM follows WHERE enabled AND ($1 OR last_checked_at IS NULL OR last_checked_at < NOW() - ($2 || ' milliseconds')::interval)
-     ORDER BY last_checked_at NULLS FIRST`, [force, String(CHECK_EVERY_MS())])
+    `SELECT f.* FROM follows f WHERE f.enabled AND ${OWNER_ACTIVE}
+       AND ($1 OR f.last_checked_at IS NULL OR f.last_checked_at < NOW() - ($2 || ' milliseconds')::interval)
+     ORDER BY f.last_checked_at NULLS FIRST`, [force, String(CHECK_EVERY_MS())])
   let queued = 0
   for (const f of rows) queued += (await checkFollow(f)).length    // one at a time: gentle with the sites
   return queued
@@ -149,7 +158,7 @@ const LATEST_SOURCES = ['anisama', 'comics'] as const
 export function checkLatest(): Promise<number> {
   latestRunning ??= (async () => {
     const { rows: follows } = await query<FollowRow>(
-      'SELECT * FROM follows WHERE enabled AND source_script = ANY($1::text[])', [LATEST_SOURCES])
+      `SELECT f.* FROM follows f WHERE f.enabled AND ${OWNER_ACTIVE} AND f.source_script = ANY($1::text[])`, [LATEST_SOURCES])
     let queued = 0
     for (const source of LATEST_SOURCES) {
       const mine = follows.filter((f) => f.source_script === source)
@@ -274,8 +283,8 @@ export async function followTarget(mediaId: string): Promise<FollowTarget> {
     }
   }
   if (!lang) throw new AppError('Aucune langue disponible pour ce titre', 404)
-  // The proxy URL of a poster keeps the original address in ?u=
-  if (poster?.startsWith('/api/images/remote')) poster = new URL(poster, 'http://x').searchParams.get('u')
+  // Given to the browser signed (it sends it back with the follow: acceptPoster)
+  if (poster && !poster.startsWith('/api/images/remote')) poster = signedImage(poster)
   const target = { sourceId: sourceId!, title, poster_url: poster, lang, ...(season != null ? { season: String(season) } : {}) }
   targets.set(mediaId, { at: Date.now(), target })
   return { ...target, follow: await getFollow(target.sourceId) }

@@ -2307,7 +2307,7 @@ test('files: permission refused → password asked, wrong then right password, c
   const dir = `${cfg.media}/root-owned`
   fs.mkdirSync(dir, { recursive: true })
   const page = await newPage(admin, { width: 1280, height: 800 })
-  const reason = `Impossible de supprimer « root-owned » : Nexus (utilisateur houssen) n'a pas le droit d'écrire dans « ${cfg.media} », qui appartient à root. Sur le serveur : sudo chown -R houssen: "${cfg.media}"`
+  const reason = `Impossible de supprimer « root-owned » : Nexus (utilisateur houssen) n'a pas le droit d'écrire dans « ${cfg.media} », qui appartient à root. Sur le serveur : sudo chown -R houssen: '${cfg.media}'`
   const sent = []
   // The E2E server runs as root (never refused): simulate a non-root server
   await page.route((u) => u.pathname === '/api/files' && u.searchParams.has('path'), (route) => route.request().method() === 'DELETE'
@@ -2332,7 +2332,7 @@ test('files: permission refused → password asked, wrong then right password, c
   await askDelete()
   await page.click(`${dlg} button:has-text("Annuler")`)
   await page.waitForSelector('text=À lancer sur le serveur')
-  assert(await page.isVisible(`code:has-text('sudo chown -R houssen: "${cfg.media}"')`), 'chown command shown')
+  assert(await page.isVisible(`code:has-text("sudo chown -R houssen: '${cfg.media}'")`), 'chown command shown')
   assert(sent.length === 0, 'nothing sent on cancel')
   // Wrong password → error in the dialog, stays open, field cleared
   await askDelete()

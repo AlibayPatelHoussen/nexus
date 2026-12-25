@@ -487,6 +487,8 @@ class HlsDownload(unittest.TestCase):
         import functools
         import http.server
         import threading
+        nexus_cli.ALLOW_PRIVATE = True       # the « hosts » are a local server
+        cls.addClassCleanup(setattr, nexus_cli, "ALLOW_PRIVATE", False)
         cls.root = tempfile.mkdtemp()
         cls.hits = []
         root = cls.root
@@ -634,6 +636,60 @@ class HlsDownload(unittest.TestCase):
         self.assertEqual(len(fetched), 12 - (len([k for k in kept if k.startswith("seg")])))
         self.assertIn("/plain/s005.ts", fetched)
         self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
+
+
+class AddressesFromPages(unittest.TestCase):
+    """Addresses read on pages, playlists and API answers never reach the server's own network."""
+
+    def test_public_hosts(self):
+        for host in ("127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0",
+                     "::1", "::ffff:127.0.0.1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "fd00::1", "localhost",
+                     "printer.local", "nas.lan", "[::1]"):
+            self.assertFalse(nexus_cli.public_host(host), host)
+        self.assertTrue(nexus_cli.public_host("8.8.8.8"))
+        self.assertTrue(nexus_cli.public_host("2606:4700:4700::1111"))
+
+    def test_public_urls(self):
+        self.assertFalse(nexus_cli.public_url("file:///etc/passwd"))
+        self.assertFalse(nexus_cli.public_url("http://127.0.0.1:3001/api"))
+        self.assertFalse(nexus_cli.public_url("http://user:pw@8.8.8.8/"))
+        self.assertFalse(nexus_cli.public_url("http://8.8.8.8/", ("https",)))
+        self.assertTrue(nexus_cli.public_url("https://8.8.8.8/a.m3u8"))
+
+    def test_redirects_are_checked(self):
+        class Answer:
+            def __init__(self, code, location=None):
+                self.status_code, self.headers, self.is_redirect = code, {"location": location} if location else {}, bool(location)
+
+            def close(self):
+                pass
+
+        class Session:
+            def get(self, url, **kw):
+                assert kw["allow_redirects"] is False
+                return Answer(302, "http://169.254.169.254/latest/meta-data/")
+        with self.assertRaises(nexus_cli.PrivateAddress):
+            nexus_cli.safe_get(Session(), "https://8.8.8.8/start")
+
+    def test_local_playlist_keeps_only_known_tags(self):
+        entries = [("line", "#EXTM3U"), ("line", "#EXT-X-TARGETDURATION:4"), ("line", "#EXT-X-SESSION-DATA:URI=\"file:///etc/passwd\""),
+                   ("line", "#EXT-X-MEDIA:TYPE=AUDIO,URI=\"/etc/passwd\""), ("key", {"METHOD": "AES-128", "IV": "0x1\n#EXT-X-MAP:URI=x"}, "https://k"),
+                   ("line", "#EXTINF:4.0,"), ("seg", "https://s/1.ts"), ("line", "#EXT-X-ENDLIST")]
+        text = nexus_cli.hls_local_playlist(entries)
+        self.assertNotIn("passwd", text)
+        self.assertNotIn("#EXT-X-MAP:URI=x", text)
+        self.assertIn("#EXTINF:4.0,", text)
+        self.assertIn("#EXT-X-TARGETDURATION:4", text)
+        self.assertIn('#EXT-X-KEY:METHOD=AES-128,URI="key1.bin"\n', text)
+        good = nexus_cli.hls_local_playlist([("key", {"METHOD": "AES-128", "IV": "0x0123456789abcdef"}, "https://k")])
+        self.assertIn(",IV=0x0123456789abcdef", good)
+
+    def test_series_folder_stays_in_the_library(self):
+        with tempfile.TemporaryDirectory() as dest:
+            for name in ("..", ".", "../outside", "/etc", ".hidden", ""):
+                got = nexus_cli.series_folder(dest, name, name)
+                self.assertEqual(got.parent, Path(dest), name)
+                self.assertFalse(got.name.startswith("."), name)
 
 
 if __name__ == "__main__":

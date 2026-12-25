@@ -65,7 +65,8 @@ class SiteAddressTest(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         i, j = SRC.index("def _decode_body"), SRC.index("def detect_site_config")
         self.ns = {"__file__": os.path.join(self.dir, "films.py"), "requests": requests, "SESSION": requests.Session(), "time": time, "os": os, "re": re,
-                   "urljoin": urljoin, "urlparse": urlparse, "BeautifulSoup": BeautifulSoup, "info": lambda *_: None}
+                   "urljoin": urljoin, "urlparse": urlparse, "BeautifulSoup": BeautifulSoup, "info": lambda *_: None,
+                   "nexus_cli": __import__("nexus_cli")}
         exec(SRC[i:j], self.ns)
         self.ns["SITE_FILE"] = os.path.join(self.dir, "data", "films_site.json")
         self.ns["_ALLOW_PRIVATE"] = True    # the « sites » are local servers

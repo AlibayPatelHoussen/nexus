@@ -244,7 +244,7 @@ export default function MediaDetailPage() {
         ? { id: continueTo.chapter.id, version: continueTo.chapter.language ?? undefined, page: continueTo.page }
         : null
       if (!target) { toast.error(isAdmin ? 'Aucun chapitre : lance une analyse.' : 'Aucun chapitre pour le moment.'); return }
-      navigate(`/reader/${id}?ch=${target.id}${target.version ? `&lang=${encodeURIComponent(target.version)}` : ''}${target.page ? `&page=${target.page}` : ''}`)
+      navigate(`/reader/${id}?ch=${encodeURIComponent(target.id)}${target.version ? `&lang=${encodeURIComponent(target.version)}` : ''}${target.page ? `&page=${target.page}` : ''}`)
     } else if (isShow) {
       // A series is never played as a whole: always open a specific episode
       const epId = episodeId || resumeEpisode?.id || episodes[0]?.id

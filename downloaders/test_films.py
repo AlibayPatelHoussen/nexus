@@ -43,7 +43,8 @@ class WrongCompressionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         i, j = SRC.index("def _decode_body"), SRC.index("\ndef slugify")
-        cls.ns = {"requests": requests, "SESSION": requests.Session(), "time": time}
+        cls.ns = {"requests": requests, "SESSION": requests.Session(), "time": time, "_public": lambda u: True,
+                  "urljoin": __import__("urllib.parse").parse.urljoin}
         exec(SRC[i:j], cls.ns)
         cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()

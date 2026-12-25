@@ -18,6 +18,40 @@ export const authLimiter = rateLimit({
 })
 
 /**
+ * Wrong passwords counted per account too, whatever the address they come from (an attacker with
+ * many addresses still gets few tries on one account). Successful sign-ins are not counted.
+ */
+export const accountLoginLimiter = rateLimit({
+  ...handler,
+  limit: parseInt(process.env.ACCOUNT_LOGIN_RATE_LIMIT_MAX || process.env.AUTH_RATE_LIMIT_MAX || '20', 10),
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const name = (req as Request).body?.username
+    return `login:${typeof name === 'string' ? name.trim().toLowerCase().slice(0, 100) : ''}`
+  },
+})
+
+/**
+ * Searches and title details start Python scripts on the server: a fair use per account.
+ */
+export const scriptLimiter = rateLimit({
+  ...handler,
+  limit: parseInt(process.env.SCRIPT_RATE_LIMIT_MAX || '300', 10),
+  message: { success: false, error: 'Trop de recherches : réessaie dans quelques minutes.', code: 'RATE_LIMITED' },
+  keyGenerator: (req) => `scripts:${(req as Request).user!.userId}`,
+})
+
+/**
+ * Play information (a probe of the video by ffprobe on a cache miss): per account, generous for
+ * players that ask once per file, enough to stop a loop of probes.
+ */
+export const probeLimiter = rateLimit({
+  ...handler,
+  limit: parseInt(process.env.PROBE_RATE_LIMIT_MAX || '600', 10),
+  keyGenerator: (req) => `probe:${(req as Request).user!.userId}`,
+})
+
+/**
  * The current password asked again inside a session (new password, new name): wrong ones are counted
  * per account, so a device left signed in cannot be used to guess it; the other devices are not concerned.
  */
@@ -35,8 +69,8 @@ export const passwordLimiter = rateLimit({
 export const apiLimiter = rateLimit({
   ...handler,
   limit: parseInt(process.env.RATE_LIMIT_MAX || '1000', 10),
-  // Playback (direct streaming, HLS playlists / segments, play info) is never limited
-  skip: (req) => /^\/files\/(stream|transcode|play-info|archive-page)(\/|$)/.test(req.path) || req.path.startsWith('/images/')
+  // Playback (direct streaming, HLS playlists / segments) is never limited here (play-info: probeLimiter)
+  skip: (req) => /^\/files\/(stream|transcode|archive-page)(\/|$)/.test(req.path) || req.path.startsWith('/images/')
     || req.path.startsWith('/iptv/play/')
     || /^\/media\/chapters\/[^/]+\/page\//.test(req.path),
 })

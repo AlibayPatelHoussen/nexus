@@ -8,10 +8,14 @@ export function serverError(err: unknown): string {
   return e?.response?.data?.error || e?.message || 'erreur inconnue'
 }
 
+/** The only command offered to copy: « sudo chown -R user[:group] '<one quoted path>' » (the server quotes the path,
+ *  `shellQuote`). Anything else in a message stays text: a file name never becomes a command to paste. */
+const CHOWN = /^sudo chown -R [\w.-]+(?::[\w.-]*)? '(?:[^'\r\n]|'\\'')*'$/
+
 /** Splits "… Sur le serveur : sudo chown …" into the explanation and the command. */
 export function splitCommand(message: string): { text: string; command: string | null } {
   const m = message.match(/^(.*?)\s*Sur le serveur\s*:\s*(sudo .+)$/s)
-  return m ? { text: m[1].trim(), command: m[2].trim() } : { text: message, command: null }
+  return m && CHOWN.test(m[2].trim()) ? { text: m[1].trim(), command: m[2].trim() } : { text: message, command: null }
 }
 
 /** Error banner that shows the fix command (if any) in a copyable box. */

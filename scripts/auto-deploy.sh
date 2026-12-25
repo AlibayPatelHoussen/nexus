@@ -49,8 +49,9 @@ repo_slug() { git -C "$DIR" remote get-url origin 2>/dev/null | sed -E 's#(\.git
 # CI state of a commit: success | pending | failure | none | unknown
 ci_state() {
   local sha=$1 json
-  json=$(curl -fsS --max-time 20 -H 'Accept: application/vnd.github+json' \
-    ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} \
+  # The token goes to curl on its stdin (--config -), never in its arguments (seen by every account in ps)
+  json=$( { [ -n "${GITHUB_TOKEN:-}" ] && printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN"; } |
+    curl -fsS --max-time 20 --config - -H 'Accept: application/vnd.github+json' \
     "https://api.github.com/repos/$(repo_slug)/commits/$sha/check-runs?per_page=100" 2>/dev/null) || { echo unknown; return; }
   printf '%s' "$json" | node -e '
     let d = ""; process.stdin.on("data", (c) => (d += c)).on("end", () => {

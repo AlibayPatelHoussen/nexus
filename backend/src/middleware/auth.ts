@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken'
 import { UnauthorizedError, ForbiddenError } from '../utils/errors'
 import { checkSession } from '../services/sessions'
 
-export type TokenType = 'access' | 'refresh' | 'stream'
+export type TokenType = 'access' | 'refresh' | 'stream' | 'cast'
 
 export interface JwtPayload {
   userId: string
@@ -20,6 +20,8 @@ export interface JwtPayload {
 
 interface SignedPayload extends JwtPayload {
   typ?: TokenType
+  /** Cast tokens: the one file the TV may read */
+  file?: string
 }
 
 declare module 'express-serve-static-core' {
@@ -39,10 +41,12 @@ export function secretFor(typ: TokenType): string {
  * stream token can never be used as an access token (and vice versa).
  * Returns null when the token is invalid, expired or of the wrong type.
  */
-export function verifyToken(token: string, typ: TokenType): JwtPayload | null {
+export function verifyToken(token: string, typ: TokenType, file?: string): JwtPayload | null {
   try {
     const payload = jwt.verify(token, secretFor(typ)) as SignedPayload
     if (payload.typ !== typ) return null
+    // A TV's token opens its one file only
+    if (typ === 'cast' && (typeof payload.file !== 'string' || payload.file !== file)) return null
     return {
       userId: payload.userId, username: payload.username, role: payload.role,
       ...(typeof payload.sid === 'string' ? { sid: payload.sid } : {}),
@@ -63,15 +67,15 @@ function bearerToken(req: Request): string | undefined {
  * changed since, device not disconnected): the request goes on with the account's current
  * name and role (a demoted admin loses its rights at once).
  */
-export async function verifySession(token: string, typ: TokenType): Promise<JwtPayload> {
-  const payload = verifyToken(token, typ)
+export async function verifySession(token: string, typ: TokenType, file?: string): Promise<JwtPayload> {
+  const payload = verifyToken(token, typ, file)
   if (!payload) throw new UnauthorizedError('Invalid or expired token')
   const user = await checkSession(payload)
   return { ...payload, username: user.username, role: user.role, canMedia: user.canMedia, canIptv: user.canIptv }
 }
 
-function useSession(req: Request, next: NextFunction, token: string, typ: TokenType) {
-  verifySession(token, typ).then((user) => { req.user = user; next() }, next)
+function useSession(req: Request, next: NextFunction, token: string, typ: TokenType, file?: string) {
+  verifySession(token, typ, file).then((user) => { req.user = user; next() }, next)
 }
 
 /** Standard API auth: access token in the Authorization header only. */
@@ -92,6 +96,20 @@ export function authenticateStream(req: Request, _res: Response, next: NextFunct
   if (header) { useSession(req, next, header, 'access'); return }
   if (typeof req.query.token !== 'string') throw new UnauthorizedError('No token provided')
   useSession(req, next, req.query.token, 'stream')
+}
+
+/**
+ * The file stream a TV reads (« Diffuser sur la TV »): a stream token, or a cast token made for this
+ * very file (routes/cast.ts), which opens nothing else.
+ */
+export function authenticateCastStream(req: Request, res: Response, next: NextFunction): void {
+  const token = req.query.token
+  const file = req.query.path
+  if (!bearerToken(req) && typeof token === 'string' && typeof file === 'string' && verifyToken(token, 'cast', file)) {
+    useSession(req, next, token, 'cast', file)
+    return
+  }
+  authenticateStream(req, res, next)
 }
 
 /** The media (films, series, animes, manga, downloads): accounts that have them. */

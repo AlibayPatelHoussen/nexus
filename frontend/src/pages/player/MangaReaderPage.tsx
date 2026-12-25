@@ -57,7 +57,7 @@ async function getChapterPages(chapterId: string): Promise<{ pages: PageData[]; 
   }
   let data: ChapterPagesResponse
   try {
-    data = (await api.get<ChapterPagesResponse>(`/media/chapters/${chapterId}/pages`)).data
+    data = (await api.get<ChapterPagesResponse>(`/media/chapters/${encodeURIComponent(chapterId)}/pages`)).data
   } catch (err) {
     // No connection: the pages already read stay on the device
     const kept = (err as { response?: unknown }).response ? null : await keptChapterPages(chapterId)

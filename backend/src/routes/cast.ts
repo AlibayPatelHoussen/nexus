@@ -31,7 +31,8 @@ router.post('/play', asyncHandler(async (req: Request, res: Response) => {
   const stat = await fs.promises.stat(file).catch(() => null)
   if (!stat?.isFile()) throw new NotFoundError('File')
 
-  const token = AuthService.generateStreamToken(req.user!)
+  // Bound to this file: the TV (or anyone on its network who sees the address) can read nothing else
+  const token = AuthService.generateCastToken(req.user!, file)
   // The file name last: some TVs guess the format from the end of the URL
   const url = `${baseUrlFor(device.host)}/api/files/stream?path=${encodeURIComponent(file)}&token=${encodeURIComponent(token)}` +
     `&name=${encodeURIComponent(path.basename(file))}`

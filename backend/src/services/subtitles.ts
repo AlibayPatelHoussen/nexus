@@ -3,6 +3,7 @@ import { promisify } from 'util'
 import fs from 'fs'
 import path from 'path'
 import { FFMPEG, FFPROBE, type ProbeResult } from './transcode'
+import { sharedRun, slotLimiter } from '../utils/slots'
 
 const execFileAsync = promisify(execFile)
 
@@ -217,10 +218,16 @@ export function shiftVtt(vtt: string, offset: number): string {
 
 const vttCache = new Map<string, string>()
 
-async function ffmpegVtt(args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync(FFMPEG, ['-v', 'error', '-nostdin', ...args, '-f', 'webvtt', '-'],
-    { timeout: 180_000, maxBuffer: 32 * 1024 * 1024 })
-  return stdout
+const vttRuns = new Map<string, Promise<string>>()
+const inVttSlot = slotLimiter(Number(process.env.SUBTITLE_PARALLEL) || 2)
+
+/** A track converted by ffmpeg: one run per track (shared by those asking), two at once. */
+function ffmpegVtt(key: string, args: string[]): Promise<string> {
+  return sharedRun(vttRuns, key, () => inVttSlot(async () => {
+    const { stdout } = await execFileAsync(FFMPEG, ['-v', 'error', '-nostdin', ...args, '-f', 'webvtt', '-'],
+      { timeout: 180_000, maxBuffer: 32 * 1024 * 1024 })
+    return stdout
+  }))
 }
 
 /** A track of `listSubtitles` as WebVTT (cached while the file does not change), or null when it is not there. */
@@ -240,13 +247,13 @@ export async function subtitleVtt(video: string, id: string, offset = 0): Promis
       const text = decodeText(await fs.promises.readFile(file))
       vtt = ext === '.vtt' && /^WEBVTT/.test(text) ? text : srtToVtt(text)
     } else {
-      vtt = await ffmpegVtt(['-i', file])
+      vtt = await ffmpegVtt(key, ['-i', file])
     }
     remember(key, vtt)
   } else {
     const st = await fs.promises.stat(video)
     const key = `${video}|${st.size}|${st.mtimeMs}|${id}`
-    vtt = vttCache.get(key) ?? await ffmpegVtt(['-i', video, '-map', `0:${Number(id.slice(2))}`])
+    vtt = vttCache.get(key) ?? await ffmpegVtt(key, ['-i', video, '-map', `0:${Number(id.slice(2))}`])
     remember(key, vtt)
   }
   return shiftVtt(vtt, offset)

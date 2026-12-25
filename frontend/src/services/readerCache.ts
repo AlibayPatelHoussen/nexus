@@ -55,6 +55,13 @@ async function touch(chapterId: string) {
   }
 }
 
+/** Signed out: every page read on this device goes (cache and its index), not only the chapters kept offline */
+export async function clearReaderCache(): Promise<void> {
+  try { localStorage.removeItem(INDEX_KEY) } catch { /* private mode */ }
+  if (!available()) return
+  try { await caches.delete(CACHE) } catch { /* nothing kept */ }
+}
+
 export async function getPage(chapterId: string, n: number): Promise<Blob | null> {
   const cache = await open()
   const res = await cache?.match(pageKey(chapterId, n)).catch(() => undefined)

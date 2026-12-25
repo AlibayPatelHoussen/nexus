@@ -1,7 +1,7 @@
 import { api } from './api'
 import { getStreamToken, withStreamToken } from './streamToken'
 import {
-  PAGE_WIDTH, available, deleteChapter, deleteKey, getJson, getPage, putJson, putPage, putPdf, storedNames,
+  PAGE_WIDTH, available, clearReaderCache, deleteChapter, deleteKey, getJson, getPage, putJson, putPage, putPdf, storedNames,
 } from './readerCache'
 import { clearIndex, keptMediaIds, readIndex, writeIndex, type OfflineCount, type OfflineIndex } from './offlineIndex'
 import { chapterVersions } from '@/components/media/chapterVersions'
@@ -154,7 +154,8 @@ export async function clearOffline() {
   for (const a of aborts.values()) a.abort()
   const index = readIndex()
   for (const id of Object.keys(index.chapters)) await deleteChapter(id)
-  for (const id of Object.keys(index.titles)) await deleteKey(mediaKey(id))
+  for (const id of new Set([...Object.keys(index.titles), ...keptMediaIds(index)])) await deleteKey(mediaKey(id))
+  await clearReaderCache()
   clearIndex()
   emit({ index: readIndex(), active: null, waiting: {} })
   tellServiceWorker()
@@ -262,7 +263,7 @@ async function syncTitle(mediaId: string) {
 
 /** Every page of a chapter into the device (three at a time), with its page list. */
 async function downloadChapter(mediaId: string, chapterId: string, signal: AbortSignal): Promise<{ bytes: number; pages: number }> {
-  const { data } = await api.get<PagesResponse>(`/media/chapters/${chapterId}/pages`, { signal, timeout: 30_000 })
+  const { data } = await api.get<PagesResponse>(`/media/chapters/${encodeURIComponent(chapterId)}/pages`, { signal, timeout: 30_000 })
   const token = await getStreamToken()
   const progress = (done: number, total: number) => emit({ active: { mediaId, chapterId, done, total } })
 

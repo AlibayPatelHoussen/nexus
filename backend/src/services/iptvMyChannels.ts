@@ -183,11 +183,13 @@ async function writeChannels(rows: MyRow[], run: Run = (sql, params) => query(sq
   await run(
     `INSERT INTO iptv_channels (id, name, country, logo, streams, mine_rank, updated_at)
      SELECT x.id, x.name, x.country, x.logo, x.streams, x.mine_rank, NOW()
-     FROM jsonb_to_recordset($1::jsonb) AS x(id text, name text, country text, logo text, streams jsonb, mine_rank int)
+     FROM jsonb_to_recordset($1::jsonb) AS x(id text, mine uuid, name text, country text, logo text, streams jsonb, mine_rank int)
+     -- Only channels still there: one removed while the logos were looked up is not written back
+     JOIN iptv_my_channels m ON m.id = x.mine
      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, country = EXCLUDED.country, logo = EXCLUDED.logo,
        streams = EXCLUDED.streams, mine_rank = EXCLUDED.mine_rank, updated_at = NOW()`,
     [JSON.stringify(rows.map((r) => ({
-      id: myChannelId(r.id), name: r.name, country: r.country, logo: r.logo ?? found.get(r.id) ?? null, mine_rank: r.position,
+      id: myChannelId(r.id), mine: r.id, name: r.name, country: r.country, logo: r.logo ?? found.get(r.id) ?? null, mine_rank: r.position,
       streams: [{ url: r.url, title: r.name, source: 'mine' }],
     })))],
   )
@@ -295,12 +297,16 @@ export async function importMine(body: unknown): Promise<ImportResult> {
 export async function refreshMine(): Promise<void> {
   const { rows } = await query<MyRow>('SELECT * FROM iptv_my_channels ORDER BY position')
   await writeChannels(rows)
+  // A catalogue row left by a channel removed in between goes
+  await query(`DELETE FROM iptv_channels c WHERE c.mine_rank IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM iptv_my_channels m WHERE 'my-' || m.id::text = c.id)`)
 }
 
 export async function removeMine(id: string): Promise<void> {
   if (!UUID.test(id)) throw new NotFoundError('Chaîne')
   const { rowCount } = await query('DELETE FROM iptv_my_channels WHERE id = $1', [id])
-  if (!rowCount) throw new NotFoundError('Chaîne')
+  // Its catalogue row goes even when the channel itself was already gone (a refresh wrote it back)
   // Its favourites stay (no foreign key), like any channel that leaves the catalogue
-  await query('DELETE FROM iptv_channels WHERE id = $1', [myChannelId(id)])
+  const { rowCount: listed } = await query('DELETE FROM iptv_channels WHERE id = $1', [myChannelId(id)])
+  if (!rowCount && !listed) throw new NotFoundError('Chaîne')
 }

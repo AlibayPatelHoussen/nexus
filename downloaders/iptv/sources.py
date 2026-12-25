@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-import gzip
+import zlib
 import hashlib
 import json
 import logging
@@ -95,7 +95,11 @@ def fetch(url: str, timeout: float = 30) -> bytes:
             if len(data) > MAX_BYTES:
                 raise FetchError(f'{url}: too big')
             if res.headers.get('Content-Encoding') == 'gzip':
-                data = gzip.decompress(data)
+                # Decompressed with the same cap: a few KB that grow into gigabytes are refused
+                unzip = zlib.decompressobj(16 + zlib.MAX_WBITS)
+                data = unzip.decompress(data, MAX_BYTES + 1)
+                if len(data) > MAX_BYTES or unzip.unconsumed_tail:
+                    raise FetchError(f'{url}: too big')
             tmp = body_path.with_suffix('.tmp')
             tmp.write_bytes(data)
             tmp.replace(body_path)
@@ -108,7 +112,7 @@ def fetch(url: str, timeout: float = 30) -> bytes:
         if err.code == 304 and body_path.exists():
             return body_path.read_bytes()
         raise FetchError(f'{url}: HTTP {err.code}') from err
-    except (urllib.error.URLError, OSError, ValueError) as err:   # DNS, refused, timeout, bad gzip
+    except (urllib.error.URLError, OSError, ValueError, zlib.error) as err:   # DNS, refused, timeout, bad gzip
         raise FetchError(f'{url}: {getattr(err, "reason", err)}') from err
 
 

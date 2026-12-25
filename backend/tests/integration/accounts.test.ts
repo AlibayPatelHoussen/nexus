@@ -25,15 +25,22 @@ const bearer = (t: string) => ({ Authorization: `Bearer ${t}` })
 
 let lucasId = ''
 
+/** Each browser's device cookie (what makes a device known), as the browser keeps it. */
+const jar = new Map<string, string>()
+
 /** Signs in as Cloudflare would forward it (the tests reach Nexus from this machine, like cloudflared). */
-function login(username: string, ua = IPHONE, password = PASSWORD) {
-  return request(app).post('/api/auth/login')
+async function login(username: string, ua = IPHONE, password = PASSWORD, cookie = jar.get(ua)) {
+  const req = request(app).post('/api/auth/login')
     .set('User-Agent', ua)
     .set('CF-Connecting-IP', '203.0.113.7')
     .set('CF-IPCountry', 'FR')
     .set('CF-IPCity', 'Lyon')
     .set('CF-Region', 'Auvergne-Rhône-Alpes')
-    .send({ username, password })
+  if (cookie) req.set('Cookie', cookie)
+  const res = await req.send({ username, password })
+  const set = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((c) => c.startsWith('nexus_device='))
+  if (set) jar.set(ua, set.split(';')[0])
+  return res
 }
 
 beforeAll(async () => {
@@ -50,8 +57,12 @@ afterEach(() => jest.restoreAllMocks())
 describe('Sign-in journal and devices', () => {
   it('records each sign-in with its device, IP and place; tells the admins about a new device', async () => {
     const push = jest.spyOn(webpush, 'sendNotification').mockResolvedValue({ statusCode: 201, body: '', headers: {} })
-    await query(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ($1, 'https://push.example.com/admin-device-0001', 'k', 'a')
-                 ON CONFLICT (endpoint) DO NOTHING`, [FIXTURES.admin.id])
+    const adminSession = (await query<{ id: string }>(
+      `INSERT INTO refresh_tokens (user_id, token, expires_at, session_version)
+       SELECT id, 'accounts-admin-device', NOW() + INTERVAL '1 day', session_version FROM users WHERE id = $1
+       ON CONFLICT (token) DO UPDATE SET expires_at = EXCLUDED.expires_at RETURNING id`, [FIXTURES.admin.id])).rows[0].id
+    await query(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, session_id) VALUES ($1, 'https://push.example.com/admin-device-0001', 'k', 'a', $2)
+                 ON CONFLICT (endpoint) DO NOTHING`, [FIXTURES.admin.id, adminSession])
 
     const res = await login('lucas')
     expect(res.status).toBe(200)
@@ -75,6 +86,12 @@ describe('Sign-in journal and devices', () => {
     expect((await request(app).get('/api/users/logins').set(admin).query({ user: lucasId })).body.data[0].newDevice).toBe(false)
     await new Promise((r) => setTimeout(r, 100))
     expect(push).not.toHaveBeenCalled()
+
+    // The same User-Agent without the browser's cookie (someone else with lucas' password): a new device
+    await login('lucas', IPHONE, PASSWORD, 'nexus_device=')
+    expect((await request(app).get('/api/users/logins').set(admin).query({ user: lucasId })).body.data[0].newDevice).toBe(true)
+    await new Promise((r) => setTimeout(r, 100))
+    expect(push).toHaveBeenCalled()
     await query(`DELETE FROM push_subscriptions WHERE endpoint = 'https://push.example.com/admin-device-0001'`)
   })
 

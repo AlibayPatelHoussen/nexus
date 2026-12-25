@@ -8,7 +8,7 @@ import { verifySession } from './middleware/auth'
 import type { JwtPayload } from './middleware/auth'
 import { checkSession } from './services/sessions'
 
-interface SocketUser { userId: string; role: 'admin' | 'user'; sid?: string; sv?: number }
+interface SocketUser { userId: string; role: 'admin' | 'user'; sid?: string; sv?: number; need: 'any' | 'admin' | 'media' }
 
 /** The account behind the socket's access token, if its session still holds (else null). */
 async function authenticateSocket(socket: Socket): Promise<JwtPayload | null> {
@@ -29,7 +29,7 @@ function guard(need: 'any' | 'admin' | 'media'): Guard {
       if (!user) { next(new Error('unauthorized')); return }
       if (need === 'admin' && user.role !== 'admin') { next(new Error('forbidden')); return }
       if (need === 'media' && user.role !== 'admin' && user.canMedia === false) { next(new Error('forbidden')); return }
-      socket.data = { userId: user.userId, role: user.role, sid: user.sid, sv: user.sv } satisfies SocketUser
+      socket.data = { userId: user.userId, role: user.role, sid: user.sid, sv: user.sv, need } satisfies SocketUser
       next()
     })
   }
@@ -37,12 +37,19 @@ function guard(need: 'any' | 'admin' | 'media'): Guard {
 
 /**
  * A socket stays open for hours: every 30 s its session is checked again, so a device
- * signed out (« Déconnecter », new password, account deleted or expired) loses it too.
+ * signed out (« Déconnecter », new password, account deleted or expired) loses it too, and so does
+ * an account whose access no longer opens the namespace.
  */
 function watchSession(socket: Socket) {
   const claims = socket.data as SocketUser
   const timer = setInterval(() => {
-    void checkSession(claims).catch(() => {
+    void checkSession(claims).then((user) => {
+      // Its access taken away meanwhile (« Médias » off, no longer an admin): out too
+      const allowed = claims.need === 'admin' ? user.role === 'admin' : claims.need === 'media' ? user.canMedia : true
+      if (allowed) return
+      logger.info(`Socket ${socket.nsp.name} ${socket.id}: access removed, disconnected`)
+      socket.disconnect(true)
+    }, () => {
       logger.info(`Socket ${socket.nsp.name} ${socket.id}: session ended, disconnected`)
       socket.disconnect(true)
     })

@@ -3,6 +3,11 @@ import os from 'os'
 import path from 'path'
 import { AppError } from './errors'
 
+/** A path in a command shown to copy: one shell word whatever it holds (quotes, $, `, ;), never run as code. */
+export function shellQuote(value: string): string {
+  return `'${value.replace(/[\r\n]/g, '').replace(/'/g, `'\\''`)}'`
+}
+
 let runAs = 'nexus'
 try { runAs = os.userInfo().username } catch { /* unknown */ }
 
@@ -20,7 +25,7 @@ export function fsError(err: unknown, target?: string): AppError | null {
     case 'EPERM':
       return new AppError(
         `Permission refusée sur ${name} : il appartient à un autre utilisateur que celui de Nexus (${runAs}). ` +
-        `Sur le serveur : sudo chown -R ${runAs}: "${path.dirname(p) || p}"`, 403)
+        `Sur le serveur : sudo chown -R ${runAs}: ${shellQuote(path.dirname(p) || p)}`, 403)
     case 'ENOENT':    return new AppError(`${name} n'existe plus (déjà supprimé ou déplacé ?)`, 404)
     case 'EBUSY':     return new AppError(`${name} est en cours d'utilisation, réessaie dans un instant`, 409)
     case 'ENOTEMPTY': return new AppError(`Le dossier ${name} n'est pas vide`, 409)
@@ -72,7 +77,7 @@ export function deletePermissionError(target: string, err: NodeJS.ErrnoException
   const what = path.basename(target)
   const e = new AppError(
     `Impossible de supprimer « ${what} » : Nexus (utilisateur ${runAs}) n'a pas le droit d'écrire dans ` +
-    `« ${blocking} », qui appartient à ${owner}. Sur le serveur : sudo chown -R ${runAs}: "${blocking}"`,
+    `« ${blocking} », qui appartient à ${owner}. Sur le serveur : sudo chown -R ${runAs}: ${shellQuote(blocking)}`,
     403,
   )
   // Inside the media library, the UI can offer to force it with the sudo password

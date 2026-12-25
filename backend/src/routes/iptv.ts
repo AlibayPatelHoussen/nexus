@@ -133,8 +133,11 @@ router.post('/history/:id', asyncHandler(async (req: Request, res: Response) => 
 }))
 
 // ─── Settings / refresh ──────────────────────────────────────────────────────
-router.get('/settings', asyncHandler(async (_req: Request, res: Response) => {
-  res.json({ success: true, data: { settings: await getSettings(), refresh: await refreshState() } })
+router.get('/settings', asyncHandler(async (req: Request, res: Response) => {
+  const settings = await getSettings()
+  // The guide's address may hold a subscription's name and password: admins only
+  const shown = req.user?.role === 'admin' ? settings : { ...settings, epgUrl: settings.epgUrl ? '' : null }
+  res.json({ success: true, data: { settings: shown, refresh: await refreshState() } })
 }))
 router.put('/settings', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await saveSettings(req.body ?? {}) })

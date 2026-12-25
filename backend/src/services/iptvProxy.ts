@@ -2,11 +2,14 @@ import crypto from 'crypto'
 import dns from 'dns/promises'
 import net from 'net'
 import { Readable } from 'stream'
-import type { Request, Response } from 'express'
+import type { Response } from 'express'
+import type { Request } from '../types/http'
 import { logger } from '../utils/logger'
 import { keyFor, seal, unseal } from '../utils/seal'
 import type { IptvStream } from './iptv'
 import { iptvFetch } from './iptvVpn'
+import { assertPublicLiteral, isPrivateAddress } from '../utils/netGuard'
+import { checkSession } from './sessions'
 
 /*
  * Relay of the IPTV streams for the browser player.
@@ -45,23 +48,16 @@ export function openUrl(id: string, s: number, sealed: unknown): string | null {
   return typeof sealed === 'string' && /^[\w-]{40,6000}$/.test(sealed) ? unseal('iptv address', sealed, bound(id, s)) : null
 }
 
-function privateIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number)
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224
-  }
-  const v6 = ip.toLowerCase()
-  return v6 === '::1' || v6 === '::' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80') ||
-    (v6.startsWith('::ffff:') && privateIp(v6.slice(7)))
-}
-
 async function assertPublic(url: URL) {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('protocole refusé')
   if (process.env.IPTV_ALLOW_PRIVATE === '1') return
+  // Every form of a local address (IPv4 inside IPv6 too); the connection itself goes to the address
+  // checked when it is made (iptvFetch: utils/netGuard.ts), so a name cannot change its answer between
   const host = url.hostname.replace(/^\[|\]$/g, '')
-  const addrs = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((a) => a.address)
-  if (!addrs.length || addrs.some(privateIp)) throw new Error('adresse locale refusée')
+  assertPublicLiteral(url)
+  if (net.isIP(host)) return
+  const addrs = (await dns.lookup(host, { all: true })).map((a) => a.address)
+  if (!addrs.length || addrs.some(isPrivateAddress)) throw new Error('adresse locale refusée')
 }
 
 /** One upstream GET (redirects followed, each hop checked). */
@@ -233,12 +229,16 @@ export async function relay(req: Request, res: Response, opts: {
     }
   }
 
-  // Segments, keys, direct streams: passed on as they come
+  // Segments, keys, direct streams: passed on as they come — but never with the type the stream's
+  // server chose: a text/html or SVG answer would run as a page of Nexus's own origin
   res.status(up.status)
-  for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+  for (const h of ['content-length', 'content-range', 'accept-ranges']) {
     const v = up.headers.get(h)
     if (v) res.setHeader(h, v)
   }
+  res.setHeader('Content-Type', safeType(type, path))
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
   res.setHeader('Cache-Control', 'no-store')
   if (head.length) res.write(head)
   if (first.done) { res.end(); return true }
@@ -258,5 +258,31 @@ export async function relay(req: Request, res: Response, opts: {
     res.destroy()
   })
   node.pipe(res)
+  watchSession(req, res)
   return true
+}
+
+/** The type a relayed body is sent with: a video / audio type as given, anything else fixed. */
+export function safeType(type: string | null, path: string): string {
+  const t = (type ?? '').split(';')[0].trim().toLowerCase()
+  if (/^(video|audio)\/[\w.+-]+$/.test(t) || t === 'application/mp4') return t
+  if (/\.(key|bin)$/.test(path)) return 'application/octet-stream'
+  if (/\.(vtt|webvtt)$/.test(path) || t === 'text/vtt') return 'text/vtt; charset=utf-8'
+  return /\.(m4s|mp4|m4v|m4a|cmfv|cmfa)$/.test(path) ? 'video/mp4' : t === 'application/octet-stream' ? t : 'video/mp2t'
+}
+
+const SESSION_CHECK_MS = () => Number(process.env.STREAM_SESSION_CHECK_MS) || 30_000
+
+/**
+ * A direct stream stays open for hours: its session is checked again every 30 s, so a device signed
+ * out, an account expired or deleted, or one whose IPTV was taken away stops receiving it.
+ */
+function watchSession(req: Request, res: Response) {
+  const user = req.user
+  if (!user) return
+  const timer = setInterval(() => {
+    void checkSession(user).then((u) => { if (!u.canIptv) res.destroy() }, () => res.destroy())
+  }, SESSION_CHECK_MS())
+  timer.unref()
+  res.on('close', () => clearInterval(timer))
 }

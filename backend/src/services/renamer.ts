@@ -10,6 +10,7 @@ import { MediaScanner, hintFor } from './scanner'
 import { groupEpisodeVersions } from './episodeVersions'
 import { listJobs, probe } from './transcode'
 import { onDownloadFinished } from './downloads'
+import { shellQuote } from '../utils/fsErrors'
 
 /**
  * The library under the names Jellyfin recognises (its « Movies » / « Shows » naming):
@@ -332,7 +333,7 @@ async function move(from: string, to: string) {
   try { await fs.promises.rename(from, to) } catch (err) {
     if (!isPermissionError(err) || !(await canSudo())) {
       if (isPermissionError(err)) {
-        throw new AppError(`Nexus ne peut pas renommer « ${path.basename(from)} » (droits). Sur le serveur : sudo chown -R ${owner} "${path.dirname(from)}"`, 409, true, 'NEEDS_RIGHTS')
+        throw new AppError(`Nexus ne peut pas renommer « ${path.basename(from)} » (droits). Sur le serveur : sudo chown -R ${owner} ${shellQuote(path.dirname(from))}`, 409, true, 'NEEDS_RIGHTS')
       }
       throw err
     }

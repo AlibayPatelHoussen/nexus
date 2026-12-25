@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { randomUUID } from 'crypto'
+import { createHash, randomBytes, randomUUID } from 'crypto'
 import { query } from '../config/database'
 import { AppError, UnauthorizedError, ConflictError, NotFoundError, WrongPasswordError } from '../utils/errors'
 import { secretFor, verifyToken } from '../middleware/auth'
@@ -10,6 +10,9 @@ import { sendPush } from './push'
 import { takeCode } from './twoFactor'
 import { logger } from '../utils/logger'
 import type { ClientInfo } from '../utils/device'
+
+/** What the journal keeps of a device's cookie: its hash, never the id itself. */
+const hashDeviceKey = (key: string) => createHash('sha256').update(`nexus-device:${key}`).digest('hex')
 
 const SALT_ROUNDS = 12
 /** « 15m », « 1h », « 900 » (seconds) → seconds; null when unreadable */
@@ -82,11 +85,16 @@ const NO_CLIENT: ClientInfo = { ip: null, userAgent: null, device: 'Appareil inc
 
 export class AuthService {
   // ─── Generate Tokens ──────────────────────────────
-  private static sign(payload: JwtPayload, typ: TokenType, expiresIn: string | number): string {
+  private static sign(payload: JwtPayload, typ: TokenType, expiresIn: string | number, extra: Record<string, string> = {}): string {
     const { userId, username, role, sid, sv } = payload
     // jwtid: two logins in the same second must not produce the same token
     // (refresh tokens are stored with a UNIQUE constraint)
-    return jwt.sign({ userId, username, role, sid, sv, typ }, secretFor(typ), { expiresIn, jwtid: randomUUID() } as jwt.SignOptions)
+    return jwt.sign({ userId, username, role, sid, sv, typ, ...extra }, secretFor(typ), { expiresIn, jwtid: randomUUID() } as jwt.SignOptions)
+  }
+
+  /** A TV's token: reads the one file sent to it (/api/files/stream), nothing else of the account. */
+  static generateCastToken(payload: JwtPayload, file: string): string {
+    return this.sign(payload, 'cast', process.env.JWT_CAST_EXPIRES_IN || '6h', { file })
   }
 
   static generateAccessToken(payload: JwtPayload): string {
@@ -119,10 +127,10 @@ export class AuthService {
   private static async journal(entry: { userId: string | null; username: string; reason: 'ok' | 'password' | 'unknown' | 'expired' | 'code' | 'badcode'; newDevice?: boolean }, client: ClientInfo) {
     try {
       await query(
-        `INSERT INTO login_events (user_id, username, success, reason, new_device, device, user_agent, ip, location)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        `INSERT INTO login_events (user_id, username, success, reason, new_device, device, user_agent, ip, location, device_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [entry.userId, entry.username.slice(0, 255), entry.reason === 'ok', entry.reason, !!entry.newDevice,
-          client.device, client.userAgent, client.ip, client.location],
+          client.device, client.userAgent, client.ip, client.location, client.deviceKey ? hashDeviceKey(client.deviceKey) : null],
       )
       await query(`DELETE FROM login_events WHERE created_at < NOW() - make_interval(days => $1)`, [JOURNAL_DAYS])
     } catch (err) {
@@ -188,12 +196,22 @@ export class AuthService {
            AND user_agent IS NOT DISTINCT FROM $2 AND ip IS NOT DISTINCT FROM $3`, [user.id, client.userAgent, client.ip])
     }
 
-    // A device this account never signed in from (same browser identity)
+    // A device this account never signed in from: known only by the random id its browser keeps
+    // (httpOnly cookie, never sent to a page), not by the User-Agent anyone can copy. Sign-ins of
+    // before the cookie count by their User-Agent for a month after the update, then no more.
+    const key = client.deviceKey ?? null
     const seen = await query(
-      'SELECT 1 FROM login_events WHERE user_id = $1 AND success AND user_agent IS NOT DISTINCT FROM $2 LIMIT 1',
-      [user.id, client.userAgent],
+      `SELECT 1 FROM login_events WHERE user_id = $1 AND success AND (
+         ($2::text IS NOT NULL AND device_key = $2)
+         OR (device_key IS NULL AND user_agent IS NOT DISTINCT FROM $3 AND created_at < (
+               SELECT (value #>> '{}')::timestamptz FROM app_settings WHERE key = 'device_cookie_since')
+             AND NOW() < (SELECT (value #>> '{}')::timestamptz + INTERVAL '30 days' FROM app_settings WHERE key = 'device_cookie_since'))
+       ) LIMIT 1`,
+      [user.id, key ? hashDeviceKey(key) : null, client.userAgent],
     )
     const newDevice = seen.rows.length === 0
+    const deviceKey = key ?? randomBytes(32).toString('base64url')
+    client = { ...client, deviceKey }
 
     await query('UPDATE users SET last_login = NOW() WHERE id = $1', [user.id])
     const session = await this.openSession(user, client)
@@ -204,6 +222,7 @@ export class AuthService {
       accessToken: session.accessToken,
       refreshToken: session.refreshToken,
       user: publicUser(user),
+      deviceKey,
     }
   }
 

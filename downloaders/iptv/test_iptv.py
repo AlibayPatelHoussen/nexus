@@ -324,6 +324,25 @@ print(json.dumps({'title': 'France 24 en direct', 'formats': formats}))
 '''
 
 
+class StreamAddresses(unittest.TestCase):
+    """A catalogue entry, a playlist or a redirect never makes the checker probe the server's network."""
+
+    def test_private_hosts(self):
+        saved = os.environ.pop('IPTV_ALLOW_PRIVATE', None)
+        try:
+            for host in ('127.0.0.1', '::ffff:127.0.0.1', '100.64.1.1', '169.254.169.254', 'localhost', 'box.local', '64:ff9b::7f00:1'):
+                self.assertTrue(stream_checker._private_host(host), host)
+            self.assertFalse(stream_checker._private_host('8.8.8.8'))
+            self.assertFalse(stream_checker._allowed('file:///etc/passwd'))
+            self.assertFalse(stream_checker._allowed('ftp://8.8.8.8/x'))
+            self.assertTrue(stream_checker._allowed('https://8.8.8.8/x.m3u8'))
+            with self.assertRaises(Exception):
+                stream_checker._CheckedRedirects().redirect_request(None, None, 302, '', {}, 'http://127.0.0.1/')
+        finally:
+            if saved is not None:
+                os.environ['IPTV_ALLOW_PRIVATE'] = saved
+
+
 class LocalServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -379,6 +398,11 @@ class Sources(LocalServer):
     def test_gzip_answers(self):
         _Handler.routes['/g.json'] = (200, gzip.compress(b'[3]'), {'Content-Encoding': 'gzip'})
         self.assertEqual(sources.fetch(f'{self.base}/g.json'), b'[3]')
+
+    def test_gzip_bomb_refused(self):
+        _Handler.routes['/bomb.json'] = (200, gzip.compress(b'0' * (sources.MAX_BYTES + 10)), {'Content-Encoding': 'gzip'})
+        with self.assertRaises(sources.FetchError):
+            sources.fetch(f'{self.base}/bomb.json')
 
 
 class Changed(LocalServer):

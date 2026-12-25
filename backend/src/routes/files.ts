@@ -7,9 +7,9 @@ import fs from 'fs'
 import os from 'os'
 import { owner, sudoRun, withSudo } from '../utils/sudo'
 
-import { authenticate, authenticateStream, requireAdmin, requireMedia } from '../middleware/auth'
+import { authenticate, authenticateCastStream, authenticateStream, requireAdmin, requireMedia } from '../middleware/auth'
 import { forgetPaths } from '../services/libraryDelete'
-import { sudoLimiter } from '../middleware/rateLimit'
+import { probeLimiter, sudoLimiter } from '../middleware/rateLimit'
 import { elevatedDelete } from '../services/elevatedDelete'
 import { FilesService, assertAllowed, sanitizePath, secretReason } from '../services/files'
 import { DLNA_STREAM_HEADERS } from '../services/cast'
@@ -87,7 +87,7 @@ async function readable(filePath: string): Promise<void> {
 }
 
 // ─── STREAM (video, PDF, images) — used by players & manga reader ──────────
-router.get('/stream', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
+router.get('/stream', authenticateCastStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
   const { handle, size } = await openToRead(filePath)
   const ext = path.extname(filePath).toLowerCase()
@@ -132,7 +132,7 @@ router.get('/stream', authenticateStream, requireMedia, asyncHandler(async (req:
 const capsFrom = (req: Request): ClientCaps => ({ webm: req.query.webm === '1' })
 
 /** How the player should read this video: direct stream, or converted (remux/transcode). */
-router.get('/play-info', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
+router.get('/play-info', authenticateStream, requireMedia, probeLimiter, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
   await readable(filePath)
   if (!(await hasFfmpeg())) {

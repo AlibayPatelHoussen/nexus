@@ -371,7 +371,7 @@ describe('Downloads: queue', () => {
     emitted.length = 0
     fs.writeFileSync(ARGS_LOG, '')
     const res = await request(app).post('/api/downloads').set(admin)
-      .send({ id: 'anisama:manga:one-piece', title: 'One Piece', lang: 'vf', chapters: [2, 1], poster_url: 'https://cdn.example/op.jpg' })
+      .send({ id: 'anisama:manga:one-piece', title: 'One Piece', lang: 'vf', chapters: [2, 1], poster_url: signedImage('https://cdn.example/op.jpg') })
     expect(res.status).toBe(201)
     const id = res.body.data.id
     await waitFor(async () => (await statusOf(id)) === 'done')
@@ -685,7 +685,12 @@ describe('Signed image proxy', () => {
   let base = ''
   beforeAll(async () => {
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
-    server = http.createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'image/png' }); res.end(png) })
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><script>alert(1)</script><rect width="4" height="4"/></svg>'
+    server = http.createServer((req, res) => {
+      if (req.url === '/logo.svg') { res.writeHead(200, { 'Content-Type': 'image/SVG+xml' }); res.end(svg); return }
+      if (req.url === '/page.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<script>alert(1)</script>'); return }
+      res.writeHead(200, { 'Content-Type': 'image/png' }); res.end(png)
+    })
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
   })
@@ -698,6 +703,15 @@ describe('Signed image proxy', () => {
     expect(ok.headers['content-type']).toBe('image/png')
     const forged = await request(app).get(`/api/images/remote?u=${encodeURIComponent(`${base}/other.png`)}&s=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA`)
     expect(forged.status).toBe(404)
+  })
+
+  it('never serves an SVG or a page from Nexus\'s origin, whatever the case of its type', async () => {
+    const svg = await request(app).get(signedImage(`${base}/logo.svg`)!)
+    expect(svg.status).toBe(200)
+    expect(svg.headers['content-type']).toBe('image/png')
+    expect(svg.headers['content-security-policy']).toMatch(/sandbox/)
+    expect(svg.headers['x-content-type-options']).toBe('nosniff')
+    expect((await request(app).get(signedImage(`${base}/page.html`)!)).status).toBe(404)
   })
 })
 

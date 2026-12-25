@@ -17,7 +17,7 @@ export const readingService = {
   },
   /** The reader: page `page` (0-based) of `total` reached (the last page makes it read) */
   async save(chapterId: string, page: number, total: number): Promise<void> {
-    await api.post(`/media/chapters/${chapterId}/reading`, { page, total })
+    await api.post(`/media/chapters/${encodeURIComponent(chapterId)}/reading`, { page, total })
   },
   /** « Marquer comme lu / non lu » */
   async mark(mediaId: string, chapterIds: string[], read: boolean): Promise<ChapterReading[]> {

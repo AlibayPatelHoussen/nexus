@@ -130,9 +130,10 @@ def choose_many(items, label_fn):
         print("  Format invalide.")
 
 def slugify(text):
-    text = re.sub(r'[<>:"/\\|?*]', '', text)
-    text = re.sub(r'\s+', ' ', text).strip()
-    return text.replace(' ', '_') or "video"
+    text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', text)
+    # Never « . », « .. » nor a hidden name (a title from TMDB / the site)
+    text = re.sub(r'\s+', ' ', text).strip().lstrip(".").strip()
+    return text.replace(' ', '_') if text.strip(".") else "video"
 
 # ── Session HTTP ──────────────────────────────────────────────────────────────
 
@@ -206,17 +207,12 @@ def _host(u):
 
 
 def _public(u):
-    """An address read on a page never sends the server to its own network"""
+    """An address read on a page never sends the server to its own network: its host, or every address
+    its name resolves to, is public (nexus_cli.public_host)"""
     if _ALLOW_PRIVATE:
         return True
-    import ipaddress
     host = _host(u)
-    if not host or host == "localhost" or host.endswith((".local", ".localhost", ".internal", ".lan", ".home")):
-        return False
-    try:
-        return ipaddress.ip_address(host).is_global
-    except ValueError:
-        return "." in host
+    return bool(host) and nexus_cli.public_host(host)
 
 
 def _probe(url):
@@ -662,6 +658,10 @@ def run_ffmpeg(m3u8_url, headers, output_file):
 async def download_from_embed(embed_url, output_file):
     m3u8_url     = None
     m3u8_headers = {}
+    # A player address from the API: Chromium never opens one of the server's network
+    if not _public(embed_url) or not re.match(r"https?://", embed_url or "", re.I):
+        err(f"Lecteur refusé : {str(embed_url)[:80]}")
+        return
 
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
@@ -683,7 +683,7 @@ async def download_from_embed(embed_url, output_file):
             ]
             if any(s in url for s in skip):
                 return
-            if any(x in url for x in [".m3u8", ".mp4", "/manifest", "/playlist"]):
+            if any(x in url for x in [".m3u8", ".mp4", "/manifest", "/playlist"]) and _public(url):
                 m3u8_url     = url
                 m3u8_headers = dict(request.headers)
                 ok(f"Flux video intercepte : {url[:80]}")
@@ -1322,16 +1322,11 @@ ISO_639_2 = {"en": ("eng",), "ja": ("jpn",), "ko": ("kor",), "es": ("spa",), "it
 
 
 def _stream_ok(url):
-    """An address given by a page never sends the server to its own network."""
-    import ipaddress
-    u = urlparse(url)
-    host = (u.hostname or "").lower()
-    if u.scheme != "https" or not host or host == "localhost" or host.endswith((".local", ".localhost", ".internal", ".lan", ".home")):
-        return False
-    try:
-        return ipaddress.ip_address(host).is_global
-    except ValueError:
-        return "." in host
+    """An address given by a page never sends the server to its own network: https, on a host whose
+    every address is public (the name is resolved; each redirect is checked again: _vodix_fetch)."""
+    if _ALLOW_PRIVATE:
+        return True
+    return nexus_cli.public_url(url, ("https",))
 
 
 def _audio_code(a):
@@ -1393,7 +1388,16 @@ def master_tracks(text, base, original=None):
                 best = (bw, uri, a.get("AUDIO"), a)
     if not best:
         return None
-    group = audio.get(best[2], [])
+    # Only addresses on the playlist's own host, or checked ones: a playlist chooses what ffmpeg reads
+    home = urlparse(base).netloc
+
+    def allowed(uri):
+        u = urljoin(base, uri or "")
+        return bool(uri) and urlparse(u).scheme in ("https",) + (("http",) if _ALLOW_PRIVATE else ()) \
+            and (urlparse(u).netloc == home or _stream_ok(u))
+    if not allowed(best[1]):
+        return None
+    group = [a for a in audio.get(best[2], []) if allowed(a.get("URI"))]
     vo, fr = _vo_audio(group, original), _fr_audio(group)
     size = re.fullmatch(r"(\d+)x(\d+)", best[3].get("RESOLUTION") or "")
     codec = next((VIDEO_CODECS[c.strip()[:4]] for c in (best[3].get("CODECS") or "").split(",") if c.strip()[:4] in VIDEO_CODECS), None)
@@ -1434,7 +1438,9 @@ def vtt_to_srt(text):
 
 
 def _vodix_fetch(url, **kw):
-    return requests.get(url, headers=VODIX_HEADERS, timeout=30, **kw)
+    if _ALLOW_PRIVATE:
+        return requests.get(url, headers=VODIX_HEADERS, timeout=30, **kw)
+    return nexus_cli.safe_get(requests, url, schemes=("https",), headers=VODIX_HEADERS, timeout=30, **kw)
 
 
 def vodix_french_subtitles(master, fetch=None):
@@ -1828,6 +1834,10 @@ def _ffmpeg_json(m3u8_url, headers, output_file):
     ref = headers.get("referer", "")
     origin = headers.get("origin", "")
     item = _CURRENT_ITEM["name"]
+    # The stream an API answer or a player page gave: never an address of the server's network
+    if not _public(m3u8_url) or not re.match(r"https?://", m3u8_url or "", re.I):
+        nexus_cli.emit("error", message="Adresse du flux refusée", item=item, fatal=False)
+        return
     http_headers = {"User-Agent": ua, **({"Referer": ref} if ref else {}), **({"Origin": origin} if origin else {})}
     fast = nexus_cli.hls_download(m3u8_url, output_file, item, http_headers)
     if fast:

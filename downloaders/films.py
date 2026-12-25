@@ -108,12 +108,29 @@ def _decode_body(raw, encodings):
     return raw
 
 
+def _checked_send(send):
+    """send(url, **kw) following redirects by hand: each address on the way must be public (_public)."""
+    def run(url, **kw):
+        for _ in range(6):
+            if not _public(url):
+                raise requests.RequestException(f"adresse locale refusée : {url[:80]}")
+            r = send(url, allow_redirects=False, **kw)
+            loc = r.headers.get("location")
+            if 300 <= r.status_code < 400 and loc:
+                url = urljoin(url, loc)
+                r.close()
+                continue
+            return r
+        raise requests.TooManyRedirects("trop de redirections")
+    return run
+
+
 def _request(method, url, data=None):
     """One request. Some sites announce a compression their page is not in (« Content-Encoding:
     gzip » on plain HTML, a double encoding…): requests then fails with ContentDecodingError.
     The page is asked again without compression, and decoded by hand if it still comes labelled
     wrongly (Nexus)."""
-    send = SESSION.post if method == "POST" else SESSION.get
+    send = _checked_send(SESSION.post if method == "POST" else SESSION.get)
     try:
         return send(url, data=data, timeout=20) if method == "POST" else send(url, timeout=20)
     except requests.exceptions.ContentDecodingError:
@@ -219,18 +236,15 @@ _ALLOW_PRIVATE = False   # (tests: local servers)
 
 
 def _public(u):
-    """An address found on a page never sends the server to its own network"""
+    """An address found on a page never sends the server to its own network: its host, or every
+    address its name resolves to, is public (nexus_cli.public_host)"""
     if _ALLOW_PRIVATE:
         return True
-    import ipaddress
-    host = (urlparse(u).hostname or "").lower()
-    if not host or host == "localhost" or host.endswith((".local", ".localhost", ".internal", ".lan", ".home")):
-        return False
     try:
-        ip = ipaddress.ip_address(host)
+        host = urlparse(u).hostname
     except ValueError:
-        return "." in host
-    return ip.is_global
+        return False
+    return bool(host) and nexus_cli.public_host(host)
 
 
 def _is_site(r):
@@ -706,7 +720,8 @@ async def playwright_download(url, titre):
 
         async def intercept(request):
             nonlocal m3u8_url, m3u8_headers
-            if ".m3u8" in request.url and m3u8_url is None:
+            # The player's stream only when it is on the Internet (a page's script chooses that address)
+            if ".m3u8" in request.url and m3u8_url is None and (_ALLOW_PRIVATE or nexus_cli.public_url(request.url, ("https", "http"))):
                 m3u8_url     = request.url
                 m3u8_headers = dict(request.headers)
                 ok("m3u8 intercepté !")
@@ -989,6 +1004,12 @@ def _ffmpeg_json(m3u8_url, m3u8_headers, cookies, referer, output_file):
 async def json_download(args):
     global FILMS_DIR, run_ffmpeg, CHOSEN_TITLE
     url = on_current_site(_decode_id(args.download))
+    # Chromium only opens the films site's own pages: never an address that was put in the id
+    site = site_url() or _load_site().get("url")
+    if not site or not _http_url(url) or urlparse(url).netloc.lower() != urlparse(site).netloc.lower() or not _public(url):
+        nexus_cli.emit("error", message="Adresse de film refusée (pas sur le site de films)", fatal=True)
+        nexus_cli.emit("done", ok=0, failed=1, skipped=0)
+        return 2
     if args.dest:
         FILMS_DIR = args.dest
         os.makedirs(FILMS_DIR, exist_ok=True)

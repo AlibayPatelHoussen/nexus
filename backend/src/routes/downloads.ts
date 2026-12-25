@@ -2,6 +2,7 @@ import { Router, Response } from 'express'
 import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import { authenticate, requireAdmin, requireMedia } from '../middleware/auth'
+import { scriptLimiter } from '../middleware/rateLimit'
 import {
   actOn, assertOwner, createDownload, deleteDownload, downloadSettings, getDetails, listDownloads, openTarget, setDownloadSettings,
   startSearch, type CreateInput,
@@ -20,12 +21,12 @@ const router = Router()
 router.use(authenticate, requireMedia)
 
 /** Starts the four scripts; results arrive over Socket.io (download:search_result). */
-router.post('/search', asyncHandler((req: Request, res: Response) => {
+router.post('/search', scriptLimiter, asyncHandler((req: Request, res: Response) => {
   const data = startSearch(req.body?.query, req.user!.userId)
   res.status(202).json({ success: true, data })
 }))
 
-router.get('/details', asyncHandler(async (req: Request, res: Response) => {
+router.get('/details', scriptLimiter, asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await getDetails(req.query.id) })
 }))
 

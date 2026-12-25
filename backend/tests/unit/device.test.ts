@@ -54,7 +54,7 @@ describe('place', () => {
 
   it('believes Cloudflare only through the tunnel (a request from this machine)', () => {
     expect(clientInfo(req('127.0.0.1', CF))).toEqual({
-      ip: '203.0.113.7', userAgent: UA.iphone, device: 'iPhone · Safari', location: 'Lyon, Auvergne-Rhône-Alpes, France',
+      ip: '203.0.113.7', userAgent: UA.iphone, device: 'iPhone · Safari', location: 'Lyon, Auvergne-Rhône-Alpes, France', deviceKey: null,
     })
     // Someone on the network cannot fake where they are
     expect(clientInfo(req('::ffff:198.51.100.4', CF))).toMatchObject({ ip: '198.51.100.4', location: null })
