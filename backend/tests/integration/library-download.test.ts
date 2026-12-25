@@ -67,13 +67,21 @@ let solo = ''
 
 const calls = () => (fs.existsSync(ARGS_LOG) ? fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]) : [])
 
+/** This file's jobs only (its folder, the titles it asks for): the other suites run at the same time on the same
+ *  database, and emptying the table took the job downloads.test.ts was cancelling */
+const MY_SOURCES = ['anisama:anime:frieren', 'anisama:manga:bone', 'anisama:manga:frieren', 'anisama:manga:na-honjaman',
+  'anisama:manga:ragnarok', 'anisama:manga:solo-leveling', 'comics:manga:bone_1995~t', 'movix:movie:94605', 'movix:tv:1',
+  'movix:tv:209867', 'movix:tv:94605', 'oxtorrent:group:serie:arcane', 'oxtorrent:serie:1-arcane-s01', 'oxtorrent:serie:77-the-bear-s01',
+  'scanmanga:manga:1-2~Solo-Leveling', 'torrent911:serie:51-arcane-s02-multi-1080p']
+const forgetMyJobs = () => query('DELETE FROM downloads WHERE starts_with(dest_path, $1) OR source_id = ANY($2::text[])', [OUT, MY_SOURCES])
+
 beforeAll(async () => {
   for (const f of ['anisama', 'comicstracker', 'films', 'movix', 'oxtorrent', 'scanmanga', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
   process.env.DOWNLOADERS_DIR = DIR
   process.env.SERIES_PATH = series
   process.env.ANIMES_PATH = animes
   process.env.DOWNLOADS_SEARCH_TIMEOUT_MS = '5000'
-  await query('DELETE FROM downloads')
+  await forgetMyJobs()
   // Arcane: season 1 from OxTorrent (VF, MULTi, a file whose language its name does not tell)
   const show = path.join(series, 'Arcane')
   const m = await query<{ id: string }>(
@@ -110,7 +118,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  await query('DELETE FROM downloads')
+  await forgetMyJobs()
   await query('DELETE FROM media_renames WHERE media_item_id = $1', [arcane])
   await query('DELETE FROM media_items WHERE id = ANY($1::uuid[])', [[arcane, frieren, bone, solo]])
 })
