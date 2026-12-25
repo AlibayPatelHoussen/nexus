@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module'
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
 
 const require = createRequire(import.meta.url)
 const { chromium } = require('playwright')
@@ -602,6 +603,68 @@ test('UI: manga reader — « Continuer » in vertical reading stays on its page
   const gap = await page.evaluate(() => document.querySelector('img[alt="Page 2"]').getBoundingClientRect().top - document.querySelector('img[alt="Page 1"]').getBoundingClientRect().bottom)
   assert(Math.abs(gap) < 0.1, `no space between two pages (${gap} px)`)
   await page.context().close()
+})
+
+test('library: an admin deletes one episode, then a selection; one chapter, then a selection — the title stays', async () => {
+  const dir = path.join(cfg.media, 'series', 'Supprimer Test')
+  const mdir = path.join(cfg.media, 'scans', 'Supprimer Manga')
+  const files = [1, 2, 3, 4].map((n) => path.join(dir, `S01E0${n}.mp4`))
+  const chapters = [1, 2, 3, 4].map((n) => path.join(mdir, `Chapitre ${n}.cbz`))
+  for (const f of [...files, ...chapters]) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x') }
+  sql(`DELETE FROM media_items WHERE file_path IN ('${dir}', '${mdir}')`)
+  const show = sql(`INSERT INTO media_items (type, title, file_path) VALUES ('serie', 'Supprimer Test', '${dir}') RETURNING id`).split('\n')[0]
+  const manga = sql(`INSERT INTO media_items (type, title, file_path) VALUES ('manga', 'Supprimer Manga', '${mdir}') RETURNING id`).split('\n')[0]
+  files.forEach((f, i) => sql(`INSERT INTO episodes (media_item_id, season, episode_number, title, file_path) VALUES ('${show}', 1, ${i + 1}, 'Épisode ${i + 1}', '${f}')`))
+  chapters.forEach((f, i) => sql(`INSERT INTO chapters (media_item_id, chapter_number, folder_path, page_count) VALUES ('${manga}', ${i + 1}, '${f}', 1)`))
+  const left = (table, col, id) => sql(`SELECT count(*) FROM ${table} WHERE ${col} = '${id}'`)
+  try {
+    const page = await newPage(admin)
+    const dlg = '[role="alertdialog"]'
+    // Series: one episode by its menu, then two at once
+    await page.goto(`${B}/media/${show}`, { waitUntil: 'networkidle' })
+    await page.locator('button[aria-label*="Saison 1 épisode 1 :"]').click({ button: 'right' })
+    await page.click('[role="menuitem"]:has-text("Supprimer l’épisode…")')
+    await page.click(`${dlg} button:has-text("Supprimer")`)
+    await page.waitForSelector('text=L’épisode 1 supprimé')
+    eq([fs.existsSync(files[0]), left('episodes', 'media_item_id', show)], [false, '3'], 'episode 1 deleted')
+    await page.getByRole('button', { name: 'Sélectionner', exact: true }).click()
+    await page.locator('button[aria-label*="Saison 1 épisode 2 :"]').click()
+    await page.locator('button[aria-label*="Saison 1 épisode 3 :"]').click()
+    await page.screenshot({ path: `${SHOTS}/episodes-delete-selection.png` })
+    await page.click('button[aria-label="Supprimer la sélection"]')
+    await page.waitForSelector(dlg)
+    await page.screenshot({ path: `${SHOTS}/episodes-delete-confirm.png` })
+    await page.click(`${dlg} button:has-text("Supprimer")`)
+    await page.waitForSelector('text=Ces 2 épisodes supprimés')
+    eq([fs.existsSync(files[1]), fs.existsSync(files[2]), fs.existsSync(files[3]), left('episodes', 'media_item_id', show)], [false, false, true, '1'], 'episodes 2 and 3 deleted')
+    await page.waitForSelector('button[aria-label*="Saison 1 épisode 2 :"]', { state: 'detached' })
+    // Manga: one chapter, then a selection
+    await page.goto(`${B}/media/${manga}`, { waitUntil: 'networkidle' })
+    await page.locator('[role="listitem"] button:has-text("Chapitre 1")').click({ button: 'right' })
+    await page.click('[role="menuitem"]:has-text("Supprimer le chapitre…")')
+    await page.click(`${dlg} button:has-text("Supprimer")`)
+    await page.waitForSelector('text=Le chapitre 1 supprimé')
+    await page.getByRole('button', { name: 'Sélectionner', exact: true }).click()
+    await page.locator('[role="listitem"] button:has-text("Chapitre 2")').click()
+    await page.locator('[role="listitem"] button:has-text("Chapitre 3")').click()
+    await page.click('button[aria-label="Supprimer la sélection"]')
+    await page.click(`${dlg} button:has-text("Supprimer")`)
+    await page.waitForSelector('text=Ces 2 chapitres supprimés')
+    eq([...chapters.map((f) => fs.existsSync(f)), left('chapters', 'media_item_id', manga), left('media_items', 'id', manga)],
+      [false, false, false, true, '1', '1'], 'chapters 1-3 deleted, the manga stays')
+    // A « user » account is never offered it, nor allowed it
+    const fresh = await login('alice', 'User12345')     // (an earlier test may have ended alice's first session)
+    const p2 = await newPage(fresh)
+    await p2.goto(`${B}/media/${manga}`, { waitUntil: 'networkidle' })
+    await p2.locator('[role="listitem"] button:has-text("Chapitre 4")').click({ button: 'right' })
+    assert(!(await p2.isVisible('[role="menuitem"]:has-text("Supprimer")')), 'no « Supprimer » for a user')
+    await p2.context().close()
+    eq((await api(`/api/media/${manga}/chapters/delete`, { method: 'POST', token: fresh.accessToken, body: { ids: ['00000000-0000-0000-0000-000000000000'] } })).status, 403, 'refused to a user')
+    await page.context().close()
+  } finally {
+    sql(`DELETE FROM media_items WHERE id IN ('${show}', '${manga}')`)
+    fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(mdir, { recursive: true, force: true })
+  }
 })
 
 test('UI: series — episodes marked as watched (one, a selection, a season), the play button follows', async () => {
@@ -2307,7 +2370,7 @@ test('files: permission refused → password asked, wrong then right password, c
   const dir = `${cfg.media}/root-owned`
   fs.mkdirSync(dir, { recursive: true })
   const page = await newPage(admin, { width: 1280, height: 800 })
-  const reason = `Impossible de supprimer « root-owned » : Nexus (utilisateur houssen) n'a pas le droit d'écrire dans « ${cfg.media} », qui appartient à root. Sur le serveur : sudo chown -R houssen: "${cfg.media}"`
+  const reason = `Impossible de supprimer « root-owned » : Nexus (utilisateur houssen) n'a pas le droit d'écrire dans « ${cfg.media} », qui appartient à root. Sur le serveur : sudo chown -R houssen: '${cfg.media}'`
   const sent = []
   // The E2E server runs as root (never refused): simulate a non-root server
   await page.route((u) => u.pathname === '/api/files' && u.searchParams.has('path'), (route) => route.request().method() === 'DELETE'
@@ -2332,7 +2395,7 @@ test('files: permission refused → password asked, wrong then right password, c
   await askDelete()
   await page.click(`${dlg} button:has-text("Annuler")`)
   await page.waitForSelector('text=À lancer sur le serveur')
-  assert(await page.isVisible(`code:has-text('sudo chown -R houssen: "${cfg.media}"')`), 'chown command shown')
+  assert(await page.isVisible(`code:has-text("sudo chown -R houssen: '${cfg.media}'")`), 'chown command shown')
   assert(sent.length === 0, 'nothing sent on cancel')
   // Wrong password → error in the dialog, stays open, field cleared
   await askDelete()

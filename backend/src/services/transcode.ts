@@ -5,6 +5,8 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { logger } from '../utils/logger'
+import { AppError } from '../utils/errors'
+import { sharedRun, slotLimiter } from '../utils/slots'
 import { buildIndex, indexProgress, readIndex, segmentCuts } from './keyframes'
 
 const execFileAsync = promisify(execFile)
@@ -61,12 +63,26 @@ export async function hasFfmpeg(): Promise<boolean> {
 
 const probeCache = new Map<string, ProbeResult>()
 
+const probeRuns = new Map<string, Promise<ProbeResult>>()
+const probeFailures = new Map<string, { at: number; err: Error }>()
+const inProbeSlot = slotLimiter(Number(process.env.PROBE_PARALLEL) || 4)
+
+/** What a video holds (ffprobe): one run per file at a time, a few files at once, a failure kept 30 s. */
 export async function probe(filePath: string): Promise<ProbeResult> {
   const st  = await fs.promises.stat(filePath)
   const key = `${filePath}|${st.size}|${st.mtimeMs}`
   const hit = probeCache.get(key)
   if (hit) return hit
+  const failed = probeFailures.get(key)
+  if (failed && Date.now() - failed.at < 30_000) throw failed.err
+  return sharedRun(probeRuns, key, () => inProbeSlot(() => probeNow(filePath, key)).catch((err: Error) => {
+    if (probeFailures.size > 500) probeFailures.delete(probeFailures.keys().next().value as string)
+    probeFailures.set(key, { at: Date.now(), err })
+    throw err
+  }))
+}
 
+async function probeNow(filePath: string, key: string): Promise<ProbeResult> {
   const { stdout } = await execFileAsync(FFPROBE, [
     '-v', 'error',
     '-show_entries', 'format=format_name,duration:stream=index,codec_type,codec_name,pix_fmt,width,height,channels:stream_tags=language,title:stream_disposition=default',
@@ -296,8 +312,16 @@ export async function startJob(
 ): Promise<TranscodeJob> {
   // One playback per user and file at a time, and a global cap for the CPU
   for (const j of jobs.values()) if (j.userId === userId && j.filePath === filePath) stopJob(j.id, 'replaced')
+  // At the cap: this account's own oldest conversion goes first, then one nobody has asked anything
+  // of for a while; another account's conversion being watched is never stopped for it
   const running = [...jobs.values()].filter((j) => !j.done).sort((a, b) => a.lastAccess - b.lastAccess)
-  while (running.length >= MAX_JOBS) stopJob(running.shift()!.id, 'too many transcodes')
+  while (running.length >= MAX_JOBS) {
+    const now = Date.now()
+    const victim = running.find((j) => j.userId === userId) ?? running.find((j) => now - j.lastAccess > IDLE_MS)
+    if (!victim) throw new AppError('Trop de conversions en cours sur le serveur : réessaie dans un moment', 429, true, 'TRANSCODE_BUSY')
+    running.splice(running.indexOf(victim), 1)
+    stopJob(victim.id, 'too many transcodes')
+  }
 
   const id  = crypto.randomBytes(12).toString('hex')
   const dir = path.join(ROOT, id)

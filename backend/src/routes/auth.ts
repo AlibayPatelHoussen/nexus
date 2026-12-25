@@ -1,12 +1,12 @@
 import { Router } from 'express'
 import asyncHandler from 'express-async-handler'
 import { authenticate, requireAdmin } from '../middleware/auth'
-import { authLimiter, passwordLimiter } from '../middleware/rateLimit'
+import { accountLoginLimiter, authLimiter, passwordLimiter } from '../middleware/rateLimit'
 import * as controller from '../controllers/auth'
 
 const router = Router()
 
-router.post('/login',    authLimiter, controller.loginValidators, asyncHandler(controller.login))
+router.post('/login',    authLimiter, accountLoginLimiter, controller.loginValidators, asyncHandler(controller.login))
 router.post('/logout',   asyncHandler(controller.logout))
 router.post('/refresh',  authLimiter, asyncHandler(controller.refresh))
 router.post('/register', authenticate, requireAdmin, controller.registerValidators, asyncHandler(controller.register))

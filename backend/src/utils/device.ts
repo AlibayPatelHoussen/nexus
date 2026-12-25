@@ -14,6 +14,22 @@ export interface ClientInfo {
   userAgent: string | null
   device: string
   location: string | null
+  /** The browser's own random id (httpOnly cookie set at sign-in): what makes a device known */
+  deviceKey?: string | null
+}
+
+/** The device cookie: set by the sign-in, read only by it (path /api/auth). */
+export const DEVICE_COOKIE = 'nexus_device'
+
+export function deviceCookie(req: Request): string | null {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
+    const [k, ...v] = part.trim().split('=')
+    if (k === DEVICE_COOKIE) {
+      const value = v.join('=')
+      return /^[\w-]{32,64}$/.test(value) ? value : null
+    }
+  }
+  return null
 }
 
 const OS: [RegExp, string][] = [
@@ -116,5 +132,5 @@ export function clientLocation(req: Request, ip = clientIp(req)): string | null 
 export function clientInfo(req: Request): ClientInfo {
   const ua = req.get('user-agent')?.slice(0, 400) ?? null
   const ip = clientIp(req)
-  return { ip, userAgent: ua, device: deviceLabel(ua), location: clientLocation(req, ip) }
+  return { ip, userAgent: ua, device: deviceLabel(ua), location: clientLocation(req, ip), deviceKey: deviceCookie(req) }
 }

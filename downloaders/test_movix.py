@@ -252,7 +252,7 @@ def vo_scope(**env):
     scope = {"re": re, "os": os, "html": html, "time": time, "asyncio": asyncio, "json": json, "urljoin": urljoin,
              "urlparse": urlparse, "nexus_cli": nexus_cli, "requests": None, "UA": "ua", "MOVIX_SITE": "https://movix.ninja",
              "async_playwright": async_playwright, "step": lambda *a: None, "french_subtitles": lambda *a, **k: None,
-             "shutil": shutil, "subprocess": subprocess, "subtitles_file": grab("subtitles_file")}
+             "shutil": shutil, "subprocess": subprocess, "subtitles_file": grab("subtitles_file"), "_ALLOW_PRIVATE": False}
     for name in ("_srt_text", "_srt_end"):
         scope[name] = grab(name, SRT_TIMES=re.compile(r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})"))
     exec(SRC[start:end], scope)

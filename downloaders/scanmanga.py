@@ -41,7 +41,6 @@ JSON_MODE = nexus_cli.early_json()
 import asyncio
 import base64
 import fcntl
-import ipaddress
 import json
 import os
 import queue
@@ -488,7 +487,7 @@ def get(path, tries=3, page=None, **kwargs):
         else:
             if r.status_code == 404:
                 return None
-            if r.status_code == 200:
+            if r.status_code == 200 or (kwargs.get("allow_redirects") is False and 300 <= r.status_code < 400):
                 return r
             last = f"erreur {r.status_code}"
             if r.status_code in (403, 503):
@@ -658,10 +657,8 @@ def public_image(url):
         return False
     if u.netloc == urlparse(SITE).netloc:
         return True
-    try:
-        return ipaddress.ip_address(u.hostname).is_global
-    except ValueError:
-        return "." in u.hostname and not u.hostname.endswith((".local", ".lan", ".internal", ".localhost"))
+    # The name resolved too: a host of the page's choice whose address is local is refused (nexus_cli)
+    return "@" not in u.netloc and nexus_cli.public_host(u.hostname)
 
 
 def pick_pages(images, base):
@@ -842,12 +839,33 @@ def image_ext(data):
     return None
 
 
+PAGE_MAX_BYTES = 50 * 1024 * 1024
+
+
+def _fetch_image(url, chapter_url):
+    """The picture at a public address, each redirect checked again (public_image), at most PAGE_MAX_BYTES."""
+    for _ in range(4):
+        if not public_image(url):
+            return None
+        r = get(url, page=chapter_url, allow_redirects=False, headers={
+            "Referer": SITE + "/", "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+            "Sec-Fetch-Dest": "image", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Site": "cross-site"})
+        if r is None:
+            return None
+        if 300 <= r.status_code < 400:
+            url = urljoin(url, r.headers.get("location") or "")
+            continue
+        length = r.headers.get("content-length") or ""
+        if (length.isdigit() and int(length) > PAGE_MAX_BYTES) or len(r.content) > PAGE_MAX_BYTES:
+            return None
+        return r
+    return None
+
+
 def fetch_page(url, chapter_url):
     """(bytes, extension) of a page, or None: the session's cookies, its User-Agent and the site as Referer."""
     for _ in range(2):
-        r = get(url, page=chapter_url, headers={
-            "Referer": SITE + "/", "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-            "Sec-Fetch-Dest": "image", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Site": "cross-site"})
+        r = _fetch_image(url, chapter_url)
         ext = image_ext(r.content) if r is not None else None
         if ext:
             return r.content, ext

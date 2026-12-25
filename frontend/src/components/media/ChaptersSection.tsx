@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { ArrowDownToLine, BookOpen, Check, CheckCheck, ChevronsUpDown, CircleArrowDown, CircleCheck, Circle, ListChecks, RotateCw } from 'lucide-react'
+import { ArrowDownToLine, BookOpen, Check, CheckCheck, ChevronsUpDown, CircleArrowDown, CircleCheck, Circle, ListChecks, RotateCw, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { Chapter } from '@/types'
 import { Group, ListRow } from '@/components/ui/GroupedList'
@@ -33,6 +33,8 @@ interface Props {
   onRead:    (chapterId: string, version?: string, page?: number) => void
   /** « Marquer comme lu / non lu » */
   onMark:    (chapterIds: string[], read: boolean) => Promise<void>
+  /** « Supprimer » (admins): the chapters' files; true once deleted */
+  onDelete?: (chapterIds: string[], name: string) => Promise<boolean>
   /** « Analyser les chapitres » (admins) */
   onScan?:   () => void
   scanning:  boolean
@@ -50,7 +52,7 @@ function kindOf(path: string): 'PDF' | 'CBZ' | null {
 /** Chapters of a manga: sorted by number, click to read; what is read is greyed with « Lu », a chapter
  *  started shows its page. Several versions (VF / VOSTFR, colour / black & white): one at a time.
  *  « Sélectionner » (or a long press / right click on a chapter) marks chapters read or unread at once. */
-export default function ChaptersSection({ media, chapters, reading, onRead, onMark, onScan, scanning }: Props) {
+export default function ChaptersSection({ media, chapters, reading, onRead, onMark, onDelete, onScan, scanning }: Props) {
   // A comic's albums are « tomes » / « numéros »
   const word = chapterNoun(chapters.map((c) => c.title))
   const chaptersWord = (n: number) => `${n} ${word}${n > 1 ? 's' : ''}`
@@ -106,6 +108,19 @@ export default function ChaptersSection({ media, chapters, reading, onRead, onMa
     } catch { toast.error('Impossible d’enregistrer : réessaie') }
     finally { setBusy(false) }
   }
+  async function remove(ids: string[]) {
+    if (!onDelete || !ids.length) return
+    const one = ids.length === 1 ? chapters.find((c) => c.id === ids[0]) : undefined
+    const name = one ? `le ${(one.title || `chapitre ${formatNumber(one.chapterNumber)}`).replace(/^\S/, (l) => l.toLowerCase())}` : `ces ${chaptersWord(ids.length)}`
+    setBusy(true)
+    try {
+      if (await onDelete(ids, name)) {
+        // A chapter kept on this device goes too
+        for (const id of ids) if (offline.stateOf(id)) void releaseChapter(media.id, id)
+        stopSelecting()
+      }
+    } finally { setBusy(false) }
+  }
   /** Every chapter up to this one (by number, in this version) */
   const upTo = (c: Chapter) => shown.filter((x) => x.chapterNumber <= c.chapterNumber).map((x) => x.id)
 
@@ -123,6 +138,7 @@ export default function ChaptersSection({ media, chapters, reading, onRead, onMa
       { label: `Marquer comme lus jusqu’au ${name.toLowerCase()}`, icon: <CheckCheck />, onSelect: () => void mark(upTo(c), true) },
       { separator: true },
       { label: 'Sélectionner', icon: <ListChecks />, onSelect: () => { setSelecting(true); toggle(c.id) } },
+      ...(onDelete ? [{ label: `Supprimer le ${word}…`, icon: <Trash2 />, destructive: true, onSelect: () => void remove([c.id]) }] : []),
     ]
   }
 
@@ -152,7 +168,7 @@ export default function ChaptersSection({ media, chapters, reading, onRead, onMa
         <div>
           <h2 className="text-title text-label">{word === 'tome' ? 'Tomes' : word === 'numéro' ? 'Numéros' : 'Chapitres'}</h2>
           <p className="text-subhead text-label2 mt-0.5 tabular">
-            {selecting ? (selected.size ? `${chaptersWord(selected.size)} sélectionné${selected.size > 1 ? 's' : ''}` : `Touche les ${word}s à marquer`)
+            {selecting ? (selected.size ? `${chaptersWord(selected.size)} sélectionné${selected.size > 1 ? 's' : ''}` : `Touche les ${word}s à choisir`)
               : `${chaptersWord(shown.length)}${readHere ? ` · ${readHere === shown.length ? 'tous lus' : `${readHere} lu${readHere > 1 ? 's' : ''}`}` : ''}`}
           </p>
         </div>
@@ -165,6 +181,11 @@ export default function ChaptersSection({ media, chapters, reading, onRead, onMa
                   <Button disabled={!selected.size || busy} onClick={() => void mark(selection, !selectionRead)}>
                     {selectionRead ? 'Marquer comme non lu' : 'Marquer comme lu'}
                   </Button>
+                  {onDelete && (
+                    <Button variant="destructive" icon={<Trash2 size={14} strokeWidth={1.75} />} disabled={!selected.size || busy} onClick={() => void remove(selection)}>
+                      Supprimer
+                    </Button>
+                  )}
                 </>
               )}
               <Button variant={phone ? 'plain' : 'primary'} className={phone ? 'font-semibold' : undefined} onClick={stopSelecting}>OK</Button>
@@ -226,10 +247,15 @@ export default function ChaptersSection({ media, chapters, reading, onRead, onMa
       {/* Phone: the selection's toolbar, above the tab bar */}
       {phone && selecting && (
         <SelectionBar>
-          <Button variant="plain" className="text-[17px]" onClick={selectAll}>{allSelected ? 'Tout désélectionner' : 'Tout sélectionner'}</Button>
-          <Button variant="plain" className="text-[17px] font-semibold" disabled={!selected.size || busy} onClick={() => void mark(selection, !selectionRead)}>
+          <Button variant="plain" className="text-[17px] px-2 -ml-2" onClick={selectAll}>{onDelete ? (allSelected ? 'Aucun' : 'Tout') : allSelected ? 'Tout désélectionner' : 'Tout sélectionner'}</Button>
+          <Button variant="plain" className="text-[17px] font-semibold px-2" disabled={!selected.size || busy} onClick={() => void mark(selection, !selectionRead)}>
             {selectionRead ? 'Non lu' : 'Marquer comme lu'}{selected.size ? ` (${selected.size})` : ''}
           </Button>
+          {onDelete && (
+            <Button variant="destructive-plain" className="px-2 -mr-2" aria-label="Supprimer la sélection" disabled={!selected.size || busy} onClick={() => void remove(selection)}>
+              <Trash2 size={22} strokeWidth={1.75} aria-hidden="true" />
+            </Button>
+          )}
         </SelectionBar>
       )}
       {menu.element}

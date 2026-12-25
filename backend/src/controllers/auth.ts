@@ -3,7 +3,7 @@ import { body, validationResult } from 'express-validator'
 import { AuthService } from '../services/auth'
 import * as twoFactor from '../services/twoFactor'
 import { ValidationError } from '../utils/errors'
-import { clientInfo } from '../utils/device'
+import { DEVICE_COOKIE, clientInfo } from '../utils/device'
 
 function validate(req: Request) {
   const errors = validationResult(req)
@@ -72,6 +72,15 @@ export async function login(req: Request, res: Response): Promise<void> {
   validate(req)
   const { username, password, code } = req.body
   const result = await AuthService.login(username, password, clientInfo(req), code)
+  if ('deviceKey' in result) {
+    const { deviceKey, ...data } = result
+    // The browser's own id, kept 400 days, sent back to the sign-in only (never readable by a page)
+    res.cookie(DEVICE_COOKIE, deviceKey, {
+      httpOnly: true, sameSite: 'strict', secure: req.secure, path: '/api/auth', maxAge: 400 * 24 * 3600_000,
+    })
+    res.json({ success: true, data })
+    return
+  }
   res.json({ success: true, data: result })
 }
 

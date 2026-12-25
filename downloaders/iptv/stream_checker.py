@@ -34,18 +34,53 @@ _PAGES = threading.Semaphore(2)      # yt-dlp is heavy: two look-ups at a time, 
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 
 
+def _global(text: str) -> bool:
+    """A public address of the Internet (IPv4 written inside IPv6 — ::ffff:a.b.c.d, NAT64… — read as IPv4)."""
+    try:
+        ip = ipaddress.ip_address(text.split('%')[0].strip('[]'))
+    except ValueError:
+        return False
+    inner = getattr(ip, 'ipv4_mapped', None) or getattr(ip, 'sixtofour', None)
+    if inner is None and ip.version == 6 and (ip.packed[:12] == bytes(12) and int(ip) > 1
+                                              or ip.packed[:12] == bytes.fromhex('0064ff9b0000000000000000')):
+        inner = ipaddress.ip_address(ip.packed[12:])
+    return (inner or ip).is_global
+
+
 def _private_host(host: str) -> bool:
+    """True for this machine, its network or any address that is not public (every address of the name)."""
     if os.environ.get('IPTV_ALLOW_PRIVATE') == '1':
         return False
+    host = (host or '').strip('[]').lower().rstrip('.')
+    if not host or host == 'localhost' or host.endswith(('.localhost', '.local', '.internal', '.lan', '.home.arpa')):
+        return True
+    try:
+        ipaddress.ip_address(host.split('%')[0])
+        return not _global(host)
+    except ValueError:
+        pass
     try:
         infos = socket.getaddrinfo(host, None)
     except OSError:
         return False          # the request will fail on its own
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0].split('%')[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            return True
-    return False
+    return not infos or any(not _global(info[4][0]) for info in infos)
+
+
+def _allowed(url: str) -> bool:
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme in ('http', 'https') and bool(parts.hostname) and not _private_host(parts.hostname)
+
+
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    """Each redirect is checked like the first address: http(s), a public host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _allowed(newurl):
+            raise urllib.error.URLError('adresse locale refusée')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_CheckedRedirects)
 
 
 def _get(url: str, ua: Optional[str], referrer: Optional[str], timeout: float):
@@ -53,7 +88,7 @@ def _get(url: str, ua: Optional[str], referrer: Optional[str], timeout: float):
     if referrer:
         headers['Referer'] = referrer
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as res:
+    with _OPENER.open(req, timeout=timeout) as res:
         return res.status, res.geturl(), res.headers.get('Content-Type', ''), res.read(READ_BYTES)
 
 
@@ -97,8 +132,8 @@ def check(url: str, user_agent: Optional[str] = None, referrer: Optional[str] = 
             line = line.strip()
             if line and not line.startswith('#'):
                 variant = urllib.parse.urljoin(final, line)
-                vparts = urllib.parse.urlsplit(variant)
-                if vparts.hostname and _private_host(vparts.hostname):
+                # http(s) on a public host only (a playlist could name file:, ftp: or the local network)
+                if not _allowed(variant):
                     return result('offline', 'adresse locale refusée', code)
                 vcode, _, _, vbody = _get(variant, user_agent, referrer, timeout)
                 ok = vbody.lstrip().startswith(b'#EXTM3U') and (b'#EXTINF' in vbody or b'#EXT-X-STREAM-INF' in vbody)

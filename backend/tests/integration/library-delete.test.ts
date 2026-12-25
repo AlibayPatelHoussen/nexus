@@ -143,3 +143,67 @@ describe('File manager deletion', () => {
     expect(await exists('media_items', id)).toBe(false)
   })
 })
+
+describe('POST /api/media/:id/episodes|chapters/delete — some episodes / chapters only', () => {
+  it('episodes: each with its versions and subtitles, the show and the other episodes stay', async () => {
+    const dir = path.join(ROOT, 'series', 'Une Série')
+    const vf1 = path.join(dir, 'VF', 'Saison_1', 'E01.mp4')
+    const vo1 = path.join(dir, 'VOSTFR', 'Saison_1', 'E01.mp4')
+    const sub = path.join(dir, 'VOSTFR', 'Saison_1', 'E01.fr.srt')
+    const vf2 = path.join(dir, 'VF', 'Saison_1', 'E02.mp4')
+    const vf3 = path.join(dir, 'VF', 'Saison_1', 'E03.mp4')
+    for (const f of [vf1, vo1, sub, vf2, vf3]) write(f)
+    const id = await media('serie', dir)
+    const ep = async (n: number, f: string, of: string | null = null) => (await query<{ id: string }>(
+      'INSERT INTO episodes (media_item_id, season, episode_number, file_path, version_of) VALUES ($1, 1, $2, $3, $4) RETURNING id',
+      [id, n, f, of])).rows[0].id
+    const e1 = await ep(1, vf1)
+    const e1vo = await ep(1, vo1, e1)
+    const e2 = await ep(2, vf2)
+    const e3 = await ep(3, vf3)
+
+    expect((await request(app).post(`/api/media/${id}/episodes/delete`).set(user).send({ ids: [e1] })).status).toBe(403)
+    expect((await request(app).post(`/api/media/${id}/episodes/delete`).set(admin).send({ ids: [] })).status).toBe(400)
+
+    const res = await request(app).post(`/api/media/${id}/episodes/delete`).set(admin).send({ ids: [e1, e2] })
+    expect(res.status).toBe(200)
+    expect(res.body.data.episodes).toBe(3)
+    for (const f of [vf1, vo1, sub, vf2]) expect(fs.existsSync(f)).toBe(false)
+    expect(fs.existsSync(vf3)).toBe(true)
+    for (const e of [e1, e1vo, e2]) expect(await exists('episodes', e)).toBe(false)
+    expect(await exists('episodes', e3)).toBe(true)
+    expect(await exists('media_items', id)).toBe(true)
+  })
+
+  it('episodes of another title are never touched', async () => {
+    const a = path.join(ROOT, 'series', 'A'), b = path.join(ROOT, 'series', 'B')
+    write(path.join(b, 'E01.mp4'))
+    const idA = await media('serie', a, 'A'), idB = await media('serie', b, 'B')
+    const { rows } = await query<{ id: string }>(
+      'INSERT INTO episodes (media_item_id, season, episode_number, file_path) VALUES ($1, 1, 1, $2) RETURNING id', [idB, path.join(b, 'E01.mp4')])
+    expect((await request(app).post(`/api/media/${idA}/episodes/delete`).set(admin).send({ ids: [rows[0].id] })).status).toBe(404)
+    expect(fs.existsSync(path.join(b, 'E01.mp4'))).toBe(true)
+  })
+
+  it('chapters: a .cbz, a folder of pages; the manga and the other chapters stay', async () => {
+    const dir = path.join(ROOT, 'manga', 'Un Manga')
+    const cbz = path.join(dir, 'VF', 'Chapitre 1.cbz')
+    const pages = path.join(dir, 'VF', 'Chapitre 2')
+    const keep = path.join(dir, 'VF', 'Chapitre 3.cbz')
+    write(cbz); write(path.join(pages, '001.jpg')); write(keep)
+    const id = await media('manga', dir)
+    const ch = async (n: number, f: string) => (await query<{ id: string }>(
+      `INSERT INTO chapters (media_item_id, chapter_number, folder_path, language) VALUES ($1, $2, $3, 'VF') RETURNING id`, [id, n, f])).rows[0].id
+    const c1 = await ch(1, cbz), c2 = await ch(2, pages), c3 = await ch(3, keep)
+
+    const res = await request(app).post(`/api/media/${id}/chapters/delete`).set(admin).send({ ids: [c1, c2] })
+    expect(res.status).toBe(200)
+    expect(res.body.data.chapters).toBe(2)
+    expect(fs.existsSync(cbz)).toBe(false)
+    expect(fs.existsSync(pages)).toBe(false)
+    expect(fs.existsSync(keep)).toBe(true)
+    expect(await exists('chapters', c1)).toBe(false)
+    expect(await exists('chapters', c3)).toBe(true)
+    expect(await exists('media_items', id)).toBe(true)
+  })
+})

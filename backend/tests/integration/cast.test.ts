@@ -5,7 +5,7 @@ import { AddressInfo } from 'net'
 import request from 'supertest'
 import { app } from '../../src/index'
 import { makeToken } from '../helpers'
-import { forgetDevices, parseDescription, parseSsdp, probeLocation } from '../../src/services/cast'
+import { acceptedLocation, forgetDevices, parseDescription, parseSsdp, probeLocation } from '../../src/services/cast'
 
 const user = { Authorization: `Bearer ${makeToken('user')}` }
 const FILE = path.join(process.env.MEDIA_ROOT!, 'cast', 'Film (2020).mkv')
@@ -48,6 +48,17 @@ describe('Cast to a TV (DLNA / Roku)', () => {
     const d = parseDescription(DLNA(), 'http://192.168.1.30:9197/desc.xml')
     expect(d).toMatchObject({ kind: 'dlna', name: 'TV du salon', url: 'http://192.168.1.30:9197/upnp/control/AVTransport1', host: '192.168.1.30' })
     expect(parseDescription('<root><device><friendlyName>Box</friendlyName></device></root>', 'http://1.2.3.4/')).toBeNull()
+    // Commands go to the device that described itself, never to another address it names
+    expect(parseDescription(DLNA().replace('/upnp/control/AVTransport1', 'http://127.0.0.1:3001/api/x'), 'http://192.168.1.30:9197/desc.xml')).toBeNull()
+    expect(parseDescription(DLNA().replace('<serviceList>', '<URLBase>http://10.0.0.9/</URLBase><serviceList>'), 'http://192.168.1.30:9197/desc.xml')).toBeNull()
+  })
+
+  it('reads an SSDP LOCATION only on the address that answered, on the local network', () => {
+    expect(acceptedLocation('http://192.168.1.30:9197/desc.xml', '192.168.1.30')).toBe(true)
+    expect(acceptedLocation('http://192.168.1.31:9197/desc.xml', '192.168.1.30')).toBe(false)
+    expect(acceptedLocation('http://127.0.0.1:3001/desc.xml', '127.0.0.1')).toBe(false)
+    expect(acceptedLocation('http://8.8.8.8/desc.xml', '8.8.8.8')).toBe(false)
+    expect(acceptedLocation('http://tv.local/desc.xml', '192.168.1.30')).toBe(false)
   })
 
   it('DLNA: the TV gets the stream URL, then play, pause, status', async () => {
@@ -69,6 +80,14 @@ describe('Cast to a TV (DLNA / Roku)', () => {
       const set = soap[1].body
       expect(set).toContain(`/api/files/stream?path=${encodeURIComponent(FILE)}`)
       expect(set).toMatch(/token=[\w.-]+/)
+      // The TV's token reads that file only, and nothing else of the account
+      const token = decodeURIComponent(/token=([\w.%-]+)/.exec(set)![1])
+      const other = path.join(path.dirname(FILE), 'autre.mkv')
+      fs.writeFileSync(other, 'y')
+      expect((await request(app).get('/api/files/stream').query({ path: FILE, token })).status).toBeLessThan(300)
+      expect((await request(app).get('/api/files/stream').query({ path: other, token })).status).toBe(401)
+      expect((await request(app).get('/api/files/download').query({ path: FILE, token })).status).toBe(401)
+      expect((await request(app).get('/api/files/play-info').query({ path: FILE, token })).status).toBe(401)
       expect(set).toContain('Film &amp;amp; co')          // DIDL inside SOAP: escaped twice
       expect(set).toContain('video/x-matroska')
 

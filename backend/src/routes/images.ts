@@ -34,7 +34,10 @@ async function send(res: Response, url: string | null | undefined, trusted = fal
   if (!url || !isRemote(url)) { res.status(404).end(); return }
   try {
     const { file, type } = await cachedImage(url, trusted)
-    res.setHeader('Content-Type', type)
+    // A cached file written before types were checked is never sent as anything but a picture
+    res.setHeader('Content-Type', /^image\/(jpeg|png|webp|gif|avif)$/.test(type) ? type : 'application/octet-stream')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
     // The ?v= parameter changes with the source URL, so the response can be cached long
     res.setHeader('Cache-Control', 'public, max-age=604800, immutable')
     res.sendFile(file, { dotfiles: 'allow' })

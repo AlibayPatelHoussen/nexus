@@ -1,7 +1,7 @@
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { deletePermissionError, fsError } from '../../src/utils/fsErrors'
+import { deletePermissionError, fsError, shellQuote } from '../../src/utils/fsErrors'
 
 const err = (code: string) => Object.assign(new Error(code), { code })
 
@@ -34,7 +34,7 @@ describe('deletePermissionError', () => {
       expect(e.statusCode).toBe(403)
       expect(e.message).toContain('« Naruto »')
       expect(e.message).toContain(`« ${dir} »`)
-      expect(e.message).toMatch(new RegExp(`Sur le serveur : sudo chown -R \\S+: "${dir}"$`))
+      expect(e.message).toMatch(new RegExp(`Sur le serveur : sudo chown -R \\S+: '${dir}'$`))
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 })
@@ -50,5 +50,13 @@ describe('sanitizePath with FILES_ROOT', () => {
       expect(() => sanitizePath('/etc')).toThrow(/en dehors/)
       delete process.env.FILES_ROOT
     })
+  })
+})
+
+describe('shellQuote', () => {
+  it('keeps a hostile path one shell word', () => {
+    expect(shellQuote('/media/a"; rm -rf ~; "b')).toBe(`'/media/a"; rm -rf ~; "b'`)
+    expect(shellQuote("/media/l'été $(id)")).toBe(`'/media/l'\\''été $(id)'`)
+    expect(shellQuote('/media/a\nb')).toBe(`'/media/ab'`)
   })
 })

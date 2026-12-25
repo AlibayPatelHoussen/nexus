@@ -197,7 +197,7 @@ export default function QueueView({ onSearch }: { onSearch: () => void }) {
     try {
       if (a === 'open') {
         const t = await downloadsService.open(d.id)
-        if (t.reader === 'reader') navigate(`/reader/${t.mediaId}${t.chapterId ? `?ch=${t.chapterId}` : ''}`)
+        if (t.reader === 'reader') navigate(`/reader/${encodeURIComponent(t.mediaId)}${t.chapterId ? `?ch=${encodeURIComponent(t.chapterId)}` : ''}`)
         else navigate(`/player/${t.mediaId}${t.episodeId ? `?ep=${t.episodeId}` : ''}`)
         return
       }

@@ -1,4 +1,6 @@
+import { signedImage } from './images'
 import fs from 'fs'
+import { isExpired } from './sessions'
 import { query } from '../config/database'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 import { collect, isTorrent, parseSourceId, SOURCES, langLabel, type Source } from './downloadScripts'
@@ -20,7 +22,10 @@ import { searchSql } from '../utils/search'
  * do in Nexus is exactly what that account may do in the interface.
  */
 
-export interface NexusUser { id: string; username: string; role: 'admin' | 'user' }
+export interface NexusUser {
+  id: string; username: string; role: 'admin' | 'user'
+  expires_at?: Date | null; can_media?: boolean; can_iptv?: boolean
+}
 
 type Args = Record<string, unknown>
 interface ToolDef {
@@ -29,6 +34,8 @@ interface ToolDef {
   parameters: { type: 'object'; properties: Record<string, { type: string; description?: string; enum?: string[] }>; required: string[] }
   /** Downloads and deletions: admins only (same rule as the interface) */
   adminOnly?: boolean
+  /** What a « user » account needs to have (its access, as in the interface); default the media */
+  need?: 'media' | 'iptv'
   /** Jarvis asks the user before running it */
   confirm?: boolean
   run: (args: Args, user: NexusUser) => Promise<string>
@@ -154,12 +161,12 @@ async function queueDownload(id: string, args: Args, user: NexusUser, media?: st
     if (hit.kind !== 'film') return 'Pour une série en torrent, utilise plutôt anime-sama ou movix (épisodes au choix).'
     const version = hit.versions.find((v) => v.id === id) ?? bestVersion(hit.versions, langWanted || undefined)
     if (!version) return 'Aucune version partagée en ce moment pour ce torrent.'
-    const job = await createDownload({ id: version.id, title: hit.title, poster_url: hit.poster_url ?? null, item: hit.id,
+    const job = await createDownload({ id: version.id, title: hit.title, poster_url: signedImage(hit.poster_url), item: hit.id,
       version: { resolution: version.resolution, language: version.language }, force }, user.id)
     return `« ${job.title} » ajouté à la file (${[version.resolution, version.language, version.size].filter(Boolean).join(' · ')}).`
   }
 
-  const base = { id, title: hit?.title ?? '', poster_url: hit?.poster_url ?? null, force, ...(media ? { media } : {}) }
+  const base = { id, title: hit?.title ?? '', poster_url: signedImage(hit?.poster_url), force, ...(media ? { media } : {}) }
   if (kind === 'film' || kind === 'youtube') {
     const title = base.title || String((await getDetails(id).catch(() => ({} as Record<string, unknown>))).title ?? '')
     const job = await createDownload({ ...base, title: title || id, ...(kind === 'film' && source !== 'films' && langWanted ? { lang: langWanted } : {}) }, user.id)
@@ -546,6 +553,7 @@ const TOOLS: ToolDef[] = [
   // ── IPTV ──
   {
     name: 'nexus_chercher_chaine',
+    need: 'iptv',
     description: 'Cherche une chaîne de télévision (IPTV) dans Nexus : nom, pays, état (en ligne / hors ligne), favori, identifiant.',
     parameters: { type: 'object', properties: {
       recherche: { type: 'string', description: 'Nom de la chaîne, ex. « TF1 », « France 24 », « BFM »' },
@@ -563,6 +571,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'nexus_ouvrir_chaine',
+    need: 'iptv',
     description: 'Met une chaîne IPTV : renvoie le lien qui l’ouvre dans le lecteur de Nexus. Donne ce lien tel quel à l’utilisateur, au format markdown [Regarder <nom>](<lien>).',
     parameters: { type: 'object', properties: {
       id: { type: 'string', description: 'Identifiant de la chaîne (nexus_chercher_chaine)' },
@@ -575,6 +584,7 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: 'nexus_favori_chaine',
+    need: 'iptv',
     description: 'Ajoute une chaîne IPTV aux favoris de l’utilisateur, ou l’en retire.',
     parameters: { type: 'object', properties: {
       id: { type: 'string', description: 'Identifiant de la chaîne (nexus_chercher_chaine)' },
@@ -618,19 +628,23 @@ export async function resolveUser(jarvisUser: unknown): Promise<NexusUser> {
   const id = typeof jarvisUser === 'string' ? jarvisUser : ''
   const owner = (process.env.JARVIS_OWNER || '').trim().toLowerCase()
   const { rows } = id === 'owner'
+    // The owner is an admin account: a « user » account renamed to that name is not the owner
     ? owner
-      ? await query<NexusUser>('SELECT id, username, role FROM users WHERE lower(username) = $1', [owner])
+      ? await query<NexusUser>(`SELECT ${USER_COLUMNS} FROM users WHERE lower(username) = $1 AND role = 'admin'`, [owner])
       : { rows: [] as NexusUser[] }
     : /^[0-9a-f-]{36}$/i.test(id)
-      ? await query<NexusUser>('SELECT id, username, role FROM users WHERE id = $1', [id])
+      ? await query<NexusUser>(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1`, [id])
       : { rows: [] as NexusUser[] }
   if (!rows[0]) {
     throw new ForbiddenError(id === 'owner'
       ? 'Ce compte Jarvis n’est relié à aucun compte Nexus (JARVIS_OWNER dans le .env de Nexus).'
       : 'Utilisateur inconnu de Nexus.')
   }
+  if (isExpired(rows[0].expires_at)) throw new ForbiddenError('Ce compte Nexus a expiré.')
   return rows[0]
 }
+
+const USER_COLUMNS = 'id, username, role, expires_at, can_media, can_iptv'
 
 /** Runs a tool for a Jarvis user. Errors become a readable sentence for the model. */
 export async function runTool(name: string, args: unknown, jarvisUser: unknown): Promise<string> {
@@ -638,6 +652,11 @@ export async function runTool(name: string, args: unknown, jarvisUser: unknown):
   if (!tool) throw new NotFoundError('Outil')
   const user = await resolveUser(jarvisUser)
   if (tool.adminOnly && user.role !== 'admin') return 'Refusé : cette action est réservée aux administrateurs de Nexus.'
+  if (user.role !== 'admin') {
+    const need = tool.need ?? 'media'
+    if (need === 'media' && user.can_media === false) return 'Refusé : ce compte n’a pas accès aux médias de Nexus.'
+    if (need === 'iptv' && user.can_iptv === false) return 'Refusé : ce compte n’a pas accès à l’IPTV de Nexus.'
+  }
   try {
     return await tool.run((args && typeof args === 'object' ? args : {}) as Args, user)
   } catch (err) {

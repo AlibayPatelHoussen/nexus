@@ -2,6 +2,8 @@ import fs from 'fs/promises'
 import path from 'path'
 import AdmZip from 'adm-zip'
 import { isGone } from '../utils/fsErrors'
+import { AppError } from '../utils/errors'
+import { sharedRun, slotLimiter } from '../utils/slots'
 
 export const IMAGE_EXTS   = ['.jpg', '.jpeg', '.png', '.webp', '.avif', '.gif']
 export const ARCHIVE_EXTS = ['.cbz', '.zip']
@@ -77,10 +79,20 @@ const zipCache = new Map<string, { mtime: number; zip: AdmZip; pages: string[] }
 
 /** Image entries of an archive, in reading order (kept open for a few archives). */
 export async function archivePages(file: string): Promise<{ zip: AdmZip; pages: string[] }> {
-  const { mtimeMs } = await fs.stat(file)
+  const { mtimeMs, size } = await fs.stat(file)
   const hit = zipCache.get(file)
   if (hit && hit.mtime === mtimeMs) return hit
+  // The archive is read whole into memory: a size that fits, one read per archive at a time
+  // (everyone asking for its pages waits for it), two archives at once
+  if (size > MAX_ARCHIVE_BYTES()) throw new AppError('Archive trop grande pour être lue', 413, true, 'ARCHIVE_TOO_LARGE')
+  return sharedRun(zipLoads, `${file}|${mtimeMs}`, () => inZipSlot(() => Promise.resolve().then(() => loadArchive(file, mtimeMs))))
+}
 
+const MAX_ARCHIVE_BYTES = () => (Number(process.env.ARCHIVE_MAX_MB) || 1024) * 1024 * 1024
+const zipLoads = new Map<string, Promise<{ zip: AdmZip; pages: string[] }>>()
+const inZipSlot = slotLimiter(2)
+
+function loadArchive(file: string, mtimeMs: number): { zip: AdmZip; pages: string[] } {
   const zip   = new AdmZip(file)
   const pages = zip.getEntries()
     .filter((e) => !e.isDirectory && isImage(e.entryName) && !e.entryName.split('/').some((p) => p.startsWith('.') || p === '__MACOSX'))

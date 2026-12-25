@@ -1,8 +1,10 @@
 import dgram from 'dgram'
+import net from 'net'
 import os from 'os'
 import path from 'path'
 import { logger } from '../utils/logger'
 import { NotFoundError, AppError } from '../utils/errors'
+import { isPrivateAddress } from '../utils/netGuard'
 
 /*
  * « Diffuser sur la TV » from the server: the TV fetches the video from Nexus itself, so it
@@ -75,7 +77,10 @@ export function parseDescription(xml: string, location: string): CastDevice | nu
     const control = tag(block, 'controlURL')
     if (!control) continue
     const base = tag(xml, 'URLBase') || location
-    return { id: `dlna:${udn}`, name, kind: 'dlna', model, host, url: new URL(control, base).toString(), service: type, seen: Date.now() }
+    const url = new URL(control, base)
+    // The commands go to the device that described itself, never to another address it names
+    if (url.hostname !== host || (url.protocol !== 'http:' && url.protocol !== 'https:')) return null
+    return { id: `dlna:${udn}`, name, kind: 'dlna', model, host, url: url.toString(), service: type, seen: Date.now() }
   }
   return null
 }
@@ -98,12 +103,33 @@ async function fetchText(url: string, init: RequestInit = {}, roku = false): Pro
   return text
 }
 
+/**
+ * An SSDP answer's LOCATION is only read when it is on the address that answered, a device of the
+ * local network (private IPv4, never the server itself): another machine cannot send the server's
+ * requests elsewhere, nor pass itself off as a TV at another address.
+ */
+export function acceptedLocation(location: string, from: string): boolean {
+  try {
+    const u = new URL(location)
+    const host = u.hostname
+    return (u.protocol === 'http:' || u.protocol === 'https:') && host === from && net.isIPv4(host) &&
+      isPrivateAddress(host) && !host.startsWith('127.') && !host.startsWith('0.') && !/^(22[4-9]|2[3-5]\d)\./.test(host)
+  } catch { return false }
+}
+
 /** Reads the description at `location` and remembers the device (SSDP answers and tests). */
 export async function probeLocation(location: string): Promise<CastDevice | null> {
   try {
     const xml = await fetchText(location)
     const d = parseDescription(xml, location)
     if (!d) return null
+    // A device known at another address a moment ago keeps its place: an answer from elsewhere using
+    // its id cannot take over the TV someone casts to
+    const known = devices.get(d.id)
+    if (known && known.host !== d.host && Date.now() - known.seen < FORGET_AFTER) {
+      logger.warn(`Cast: ${d.id} answered from ${d.host}, already known at ${known.host}: ignored`)
+      return known
+    }
     if (d.kind === 'roku') {
       // The name set by the owner (« TV du salon ») rather than the model
       try {
@@ -128,7 +154,10 @@ export async function discover(wait = 2500): Promise<CastDevice[]> {
     try { socket = dgram.createSocket({ type: 'udp4', reuseAddr: true }) } catch { resolve(); return }
     const done = () => { try { socket.close() } catch { /* closed */ } resolve() }
     socket.on('error', (err) => { logger.warn(`Cast search: ${err.message}`); done() })
-    socket.on('message', (buf) => { const r = parseSsdp(buf.toString()); if (r) locations.add(r.location) })
+    socket.on('message', (buf, rinfo) => {
+      const r = parseSsdp(buf.toString())
+      if (r && acceptedLocation(r.location, rinfo.address)) locations.add(r.location)
+    })
     socket.bind(0, () => {
       for (const st of SEARCH_TARGETS) {
         const msg = Buffer.from(`M-SEARCH * HTTP/1.1\r\nHOST: ${SSDP_ADDR}:${SSDP_PORT}\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: ${st}\r\n\r\n`)

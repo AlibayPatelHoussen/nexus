@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import fs from 'fs/promises'
 import path from 'path'
 import { query } from '../config/database'
+import { purgeExpiredSessions } from './push'
 import { logger } from '../utils/logger'
 import { imageCacheDir, isRemote } from './images'
 import { pageCacheDir } from './pageImages'
@@ -139,6 +140,8 @@ export async function cleanCaches() {
       logger.warn(`Cache ${name} clean-up: ${(err as Error).message}`)
     }
   }
+  // Device sessions past their end, with their notifications
+  await purgeExpiredSessions().catch((err: Error) => logger.warn(`Sessions clean-up: ${err.message}`))
 }
 
 let timer: NodeJS.Timeout | null = null

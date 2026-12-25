@@ -6,6 +6,7 @@ import { logger } from '../utils/logger'
 import { AppError, NotFoundError, ValidationError } from '../utils/errors'
 import { collect, scriptsDir, type ScriptEvent } from './downloadScripts'
 import { signedImage } from './images'
+import { sharedRun, slotLimiter } from '../utils/slots'
 import { setVpnEnabled } from './iptvVpn'
 import { refreshMine } from './iptvMyChannels'
 import { searchSqlAt } from '../utils/search'
@@ -546,10 +547,15 @@ export async function checkChannel(userId: string, id: string) {
   const { rows } = await query<{ streams: IptvStream[]; checked_at: Date | null }>('SELECT streams, checked_at FROM iptv_channels WHERE id = $1', [id])
   if (!rows[0]) throw new NotFoundError('Chaîne')
   if (!rows[0].checked_at || Date.now() - rows[0].checked_at.getTime() > 5 * 60_000) {
-    await saveChecks(await runChecks(checkItems(id, rows[0].streams, 3)))
+    // One check per channel at a time (others asking wait for it), two channels at once at most
+    const streams = rows[0].streams
+    await sharedRun(channelChecks, id, () => inCheckSlot(async () => saveChecks(await runChecks(checkItems(id, streams, 3)))))
   }
   return getChannel(userId, id)
 }
+
+const channelChecks = new Map<string, Promise<void>>()
+const inCheckSlot = slotLimiter(2)
 
 /**
  * Background pass. Whose turn: favourites and recently watched channels (every 6 hours), then

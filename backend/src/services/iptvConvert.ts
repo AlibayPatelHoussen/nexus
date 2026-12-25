@@ -6,6 +6,7 @@ import path from 'path'
 import { logger } from '../utils/logger'
 import { AppError } from '../utils/errors'
 import { FFMPEG, FFPROBE, TRANSCODE_ROOT, hasFfmpeg } from './transcode'
+import { sharedRun, slotLimiter } from '../utils/slots'
 
 /*
  * A stream the browser does not play well, converted by the server.
@@ -72,10 +73,25 @@ interface ProbeOut {
   format?: { format_name?: string }
 }
 
-async function probe(id: string, s: number, token: string): Promise<Content> {
+const probeRuns = new Map<string, Promise<Content>>()
+const inProbeSlot = slotLimiter(3)
+const probeFailures = new Map<string, { at: number; err: Error }>()
+
+/** What a stream holds: one ffprobe per stream at a time, three streams at once, a failure kept 30 s. */
+function probe(id: string, s: number, token: string): Promise<Content> {
   const key = `${id}|${s}`
   const hit = probes.get(key)
-  if (hit && Date.now() - hit.at < PROBE_TTL) return hit.content
+  if (hit && Date.now() - hit.at < PROBE_TTL) return Promise.resolve(hit.content)
+  const failed = probeFailures.get(key)
+  if (failed && Date.now() - failed.at < 30_000) return Promise.reject(failed.err)
+  return sharedRun(probeRuns, key, () => inProbeSlot(() => probeNow(key, id, s, token)).catch((err: Error) => {
+    if (probeFailures.size > 300) probeFailures.delete(probeFailures.keys().next().value as string)
+    probeFailures.set(key, { at: Date.now(), err })
+    throw err
+  }))
+}
+
+async function probeNow(key: string, id: string, s: number, token: string): Promise<Content> {
   const run = async (flags: string[]) => {
     const { stdout } = await execFileAsync(FFPROBE, [
       '-v', 'error', ...flags, '-rw_timeout', '25000000',

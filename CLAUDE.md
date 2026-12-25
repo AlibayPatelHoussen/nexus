@@ -204,7 +204,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   « Marquer comme vu / non vu » (`services/watchedEpisodes.ts`, `POST /api/media/:id/episodes/watched`; non vu deletes the row).
   `components/media/watchState.ts` (watched, `next` = in progress else after the furthest watched, specials aside) drives the play
   button (`MediaDetailPage`) and `PlayerPage` without `?ep`; long-press menu and « Sélectionner » in `EpisodesSection`
-  (iPhone toolbar `components/ui/SelectionBar.tsx`, shared with the chapters).
+  (iPhone toolbar `components/ui/SelectionBar.tsx`, shared with the chapters). Admins delete episodes (each with its versions and subtitles) or chapters there too, one or a selection (`deleteEpisodes` / `deleteChapters` in `services/libraryDelete.ts`, `POST /api/media/:id/episodes|chapters/delete`, `useDeleteParts` in `components/media/mediaActions.tsx`, sudo password when needed): the title, its downloads and its follow stay.
 - **Reading progress** (mangas, per account): `read_history` (page reached per chapter, `completed`), `services/readProgress.ts`
   (`GET|POST /api/media/:id/reading` « Marquer comme lu / non lu » — non lu clears that number in every version —,
   `POST /api/media/chapters/:id/reading` from the reader, debounced; the last page = read). Frontend:
@@ -234,7 +234,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   unreadable one is an answer, not a crash; closed when the reader leaves), never `createReadStream().pipe(res)`; logs never hold a
   `token=`; a wrong current password is `WRONG_PASSWORD` (`passwordLimiter`, per account); `trust proxy` = loopback (cloudflared on this machine); http visitors via Cloudflare are
   redirected to https; JSON bodies 1 MB (11 MB for `/api/files/write` and `/api/iptv/my-channels/import`), uploads 5 GB per file (20 GB per
-  transfer); passwords 8–72 characters. Backups:
+  transfer); passwords 8–72 characters. Addresses chosen by a page, a playlist or a user (images proxy, IPTV relay / checks, push, scripts) never reach the server's network: `utils/netGuard.ts` (every resolved address public, IPv4 in IPv6 too, each redirect checked; `IMAGE_PROXY_ALLOW_LOCAL`, `IPTV_ALLOW_PRIVATE` for tests) and `nexus_cli.public_url` / `safe_get` / `guard_browser_requests` in `downloaders/` (`NEXUS_ALLOW_PRIVATE=1` for tests); a poster sent back by the browser is only the signed `/api/images/remote` form (`acceptPoster`). The relayed / proxied bodies get a fixed Content-Type, `nosniff` and a sandbox CSP. Cast devices get a short token for one file (`generateCastToken`, `typ: 'cast'`). A device is known by its httpOnly `nexus_device` cookie (`login_events.device_key`), not its User-Agent. Push endpoints: known push services only (`PUSH_SERVICE_HOSTS` adds some), tied to a live session, 20 per account. Heavy work (searches, ffprobe, subtitles, CBZ, IPTV checks) is shared per key and limited (`utils/slots.ts`). Backups:
   `scripts/backup.sh` (nightly and before pending migrations: pg_dump + settings to `/var/backups/nexus`; with
   `backup.sh drive`, each one also encrypted (gpg) to Google Drive through rclone, `drive.file` scope, token and
   passphrase in `/etc/nexus-backup`; with `backup.sh serveur`, a restic copy of the whole server (minus `/usr`, caches,

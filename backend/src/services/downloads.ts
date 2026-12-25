@@ -5,7 +5,8 @@ import type { Namespace } from 'socket.io'
 import { query } from '../config/database'
 import { logger } from '../utils/logger'
 import { AppError, ConflictError, NotFoundError, ValidationError } from '../utils/errors'
-import { signedImage } from './images'
+import { acceptPoster, signedImage } from './images'
+import { sharedRun, slotLimiter } from '../utils/slots'
 import { MediaScanner, hintFor } from './scanner'
 import { indexLibrarySoon } from './keyframeIndexer'
 import { enrichNewTitles } from './imdb'
@@ -60,6 +61,9 @@ export function withImages<T extends Record<string, unknown>>(obj: T): T {
   return out as T
 }
 
+/** Searches and details of every account: this many scripts at once, the others wait their turn. */
+const inScriptSlot = slotLimiter(Number(process.env.SEARCH_SCRIPTS_PARALLEL) || 12)
+
 /**
  * Starts the four scripts in parallel. Results are sent to the user's room
  * as they arrive (download:search_result), then one download:search_done
@@ -74,14 +78,14 @@ export function startSearch(rawQuery: unknown, userId: string): { searchId: stri
     const t0 = Date.now()
     let count = 0
     let error: string | null = null
-    collect(source, ['--search', q], SEARCH_TIMEOUT(), (e) => {
+    inScriptSlot(() => collect(source, ['--search', q], SEARCH_TIMEOUT(), (e) => {
       if (e.type === 'result') {
         count++
         emit('download:search_result', { searchId, source, result: withImages(e) }, room)
       } else if (e.type === 'error') {
         error = String(e.message || 'Erreur')
       }
-    }).then(({ code, log }) => {
+    })).then(({ code, log }) => {
       if (code !== 0 && !error) error = code === null ? 'Délai dépassé' : 'Le script a échoué'
       if (error) logger.warn(`Download search ${source} "${q}": ${error} — ${log.slice(-3).join(' | ')}`)
       emit('download:search_done', { searchId, source, count, error, ms: Date.now() - t0 }, room)
@@ -93,6 +97,7 @@ export function startSearch(rawQuery: unknown, userId: string): { searchId: stri
 }
 
 const detailsCache = new Map<string, { at: number; data: unknown }>()
+const detailsRuns = new Map<string, Promise<Record<string, unknown>>>()
 
 /** Seasons / episodes / chapters of a title, with what is already downloaded. */
 export async function getDetails(id: unknown, fresh = false): Promise<Record<string, unknown>> {
@@ -100,7 +105,12 @@ export async function getDetails(id: unknown, fresh = false): Promise<Record<str
   const key = String(id)
   const hit = detailsCache.get(key)
   if (!fresh && hit && Date.now() - hit.at < 60_000) return hit.data as Record<string, unknown>
-  const { events, code, log } = await collect(source, ['--details', key], DETAILS_TIMEOUT())
+  // Everyone asking for the same title at once shares one run of its script
+  return sharedRun(detailsRuns, key, () => loadDetails(source, key))
+}
+
+async function loadDetails(source: Source, key: string): Promise<Record<string, unknown>> {
+  const { events, code, log } = await inScriptSlot(() => collect(source, ['--details', key], DETAILS_TIMEOUT()))
   const details = events.find((e) => e.type === 'details')
   if (!details) {
     const err = events.find((e) => e.type === 'error')
@@ -176,7 +186,7 @@ function cleanInput(input: CreateInput) {
   const { source, kind } = parseSourceId(input.id)
   const title = typeof input.title === 'string' ? input.title.trim().slice(0, 300) : ''
   if (!title) throw new ValidationError('Titre manquant')
-  const poster = typeof input.poster_url === 'string' && /^https?:\/\/\S+$/.test(input.poster_url) ? input.poster_url.slice(0, 2000) : null
+  const poster = acceptPoster(input.poster_url)
   const options: DownloadRow['options'] = {}
   if (input.lang != null) {
     const lang = String(input.lang).toUpperCase()
@@ -333,8 +343,13 @@ export async function createDownload(input: CreateInput, userId: string | null) 
       Object.assign(err, { details: { duplicate: true, replaceable: true, items: [], versions: had, downloads: different.map((r) => r.id) } })
       throw err
     }
-    // « Remplacer »: the other versions' files are deleted once this one is complete
-    if (input.replace === true && different.length) c.options.replaces = different.map((r) => r.id)
+    // « Remplacer »: the other versions' files are deleted once this one is complete — for a « user »
+    // account, only the versions it downloaded itself (never another account's files)
+    if (input.replace === true && different.length) {
+      const admin = !userId || (await query<{ role: string }>('SELECT role FROM users WHERE id = $1', [userId])).rows[0]?.role === 'admin'
+      const mine = admin ? different : different.filter((r) => r.created_by === userId)
+      if (mine.length) c.options.replaces = mine.map((r) => r.id)
+    }
   } else if (input.force !== true) {
     const dup = await findDuplicates(String(input.id), c.options, c.selection)
     if (dup.rows.length) {

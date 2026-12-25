@@ -35,7 +35,7 @@ import Button from '@/components/ui/Button'
 import EmptyState from '@/components/ui/EmptyState'
 import { Group, ListRow } from '@/components/ui/GroupedList'
 import { useAuthStore } from '@/stores/authStore'
-import { rating, useDeleteFromLibrary } from '@/components/media/mediaActions'
+import { rating, useDeleteFromLibrary, useDeleteParts } from '@/components/media/mediaActions'
 import { cn } from '@/utils'
 
 /** Where the back button leads (the library of this kind of title) */
@@ -71,6 +71,7 @@ export default function MediaDetailPage() {
   const [chosenLang, setChosenLang] = useState<string | null>(null)
   const versionMenu = useContextMenu()
   const removeFromLibrary = useDeleteFromLibrary()
+  const deleteParts = useDeleteParts()
 
   const { data: media, isLoading, isError, refetch, isPlaceholderData } = useQuery({
     queryKey: ['media', id],
@@ -244,7 +245,7 @@ export default function MediaDetailPage() {
         ? { id: continueTo.chapter.id, version: continueTo.chapter.language ?? undefined, page: continueTo.page }
         : null
       if (!target) { toast.error(isAdmin ? 'Aucun chapitre : lance une analyse.' : 'Aucun chapitre pour le moment.'); return }
-      navigate(`/reader/${id}?ch=${target.id}${target.version ? `&lang=${encodeURIComponent(target.version)}` : ''}${target.page ? `&page=${target.page}` : ''}`)
+      navigate(`/reader/${id}?ch=${encodeURIComponent(target.id)}${target.version ? `&lang=${encodeURIComponent(target.version)}` : ''}${target.page ? `&page=${target.page}` : ''}`)
     } else if (isShow) {
       // A series is never played as a whole: always open a specific episode
       const epId = episodeId || resumeEpisode?.id || episodes[0]?.id
@@ -411,6 +412,7 @@ export default function MediaDetailPage() {
           nextEpisodeId={watch.finished ? undefined : nextEpisode?.id}
           onPlay={(epId, versionId) => play(epId, undefined, versionId)}
           onMark={markEpisodes}
+          onDelete={isAdmin ? (ids, name) => deleteParts(id!, 'episodes', ids, name) : undefined}
         />
       )}
       {isShow && episodes.length === 0 && !isPlaceholderData && (
@@ -429,7 +431,8 @@ export default function MediaDetailPage() {
       {/* Chapters (manga / webtoon) */}
       {isReading && !isPlaceholderData && (
         <ChaptersSection media={media} chapters={chapters} reading={reading} onMark={markChapters}
-          onRead={(chapterId, version, page) => play(undefined, chapterId, version, page)} onScan={isAdmin ? scan : undefined} scanning={scanning} />
+          onRead={(chapterId, version, page) => play(undefined, chapterId, version, page)} onScan={isAdmin ? scan : undefined} scanning={scanning}
+          onDelete={isAdmin ? (ids, name) => deleteParts(id!, 'chapters', ids, name) : undefined} />
       )}
 
       {/* Automatic downloads of what comes next (off unless switched on) */}

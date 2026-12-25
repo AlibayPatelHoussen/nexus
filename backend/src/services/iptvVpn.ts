@@ -1,4 +1,5 @@
 import { fetch as undiciFetch, ProxyAgent } from 'undici'
+import { publicDispatcher } from '../utils/netGuard'
 import { logger } from '../utils/logger'
 import { countryName } from '../utils/device'
 
@@ -54,7 +55,11 @@ function dispatcher(url: string) {
 /** fetch() for the IPTV: through the VPN when it is set, else direct. */
 export function iptvFetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
   const proxy = iptvProxyUrl()
-  if (!proxy) return fetch(input, init)
+  if (!proxy) {
+    if (process.env.IPTV_ALLOW_PRIVATE === '1') return fetch(input, init)
+    // Direct: the connection goes only to a public address, checked when it is made (DNS rebinding)
+    return undiciFetch(input, { ...(init as object), dispatcher: publicDispatcher } as Parameters<typeof undiciFetch>[1]) as unknown as Promise<Response>
+  }
   return undiciFetch(input, { ...(init as object), dispatcher: dispatcher(proxy) } as Parameters<typeof undiciFetch>[1]) as unknown as Promise<Response>
 }
 

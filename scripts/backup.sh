@@ -402,7 +402,11 @@ server_send() {
         && send_part sync snapshots && send_part sync keys && send_part sync index && send_part sync data; } || rc=$?
   fi
   if [ "$rc" = 0 ]; then
-    # What rebuilds it, next to it (no secret in them)
+    # What rebuilds it, next to it (no secret in them). Its fingerprint stays on the server too: the
+    # Drive folder can be changed by anyone who got the server's Drive access (LISEZ-MOI says to check it)
+    if [ -f "$NEXUS_DIR/scripts/restaurer-serveur.sh" ]; then
+      (cd "$NEXUS_DIR/scripts" && sha256sum restaurer-serveur.sh) > "$BACKUP_DIR/restaurer-serveur.sh.sha256" 2>/dev/null || true
+    fi
     for f in restaurer-serveur.sh LISEZ-MOI-restauration.txt; do
       if [ -f "$NEXUS_DIR/scripts/$f" ]; then
         rclone_ copyto "$NEXUS_DIR/scripts/$f" "$DRIVE_REMOTE/${f/LISEZ-MOI-restauration/LISEZ-MOI}" 2>/dev/null || true

@@ -121,11 +121,10 @@ export interface LibraryTarget {
   chapters: LibraryChapter[]
 }
 
-/** The image proxy URL keeps the original address in ?u= (needed to queue a job) */
+/** The poster to send with a job or a follow */
 export function originalImage(url: string | null | undefined): string | null {
-  if (!url) return null
-  if (!url.startsWith('/api/images/remote')) return url
-  try { return new URL(url, window.location.origin).searchParams.get('u') } catch { return null }
+  // Sent back as the server gave it: it only keeps posters it signed itself (acceptPoster)
+  return url || null
 }
 
 /** Where a result comes from: the site and the script that downloads it */

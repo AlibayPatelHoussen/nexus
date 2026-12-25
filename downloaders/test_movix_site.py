@@ -76,7 +76,7 @@ class SiteAddressTest(unittest.TestCase):
                    "urljoin": urljoin, "urlparse": urlparse, "info": lambda *_: None, "__file__": os.path.join(self.dir, "movix.py"),
                    "DEFAULT_SITE_URL": "https://movix.ninja", "DEFAULT_API_URL": "https://api.movix.ninja/api",
                    "MOVIX_SITE": "https://movix.ninja", "MOVIX_API": "https://api.movix.ninja/api",
-                   "VODIX_HEADERS": {}, "PAGE_API": types.SimpleNamespace(site=None)}
+                   "VODIX_HEADERS": {}, "PAGE_API": types.SimpleNamespace(site=None), "nexus_cli": __import__("nexus_cli")}
         exec(SRC[start:end], self.ns)
         self.ns["SITE_FILE"] = os.path.join(self.dir, "data", "movix_site.json")
         self.ns["OFFICIAL_URL"] = "https://movix.online"

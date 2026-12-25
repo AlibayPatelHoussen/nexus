@@ -23,7 +23,15 @@ Il te faut : ta PHRASE DE PASSE des sauvegardes, ton compte Google, et un PC.
      scp $HOME\Downloads\restaurer-serveur.sh houssen@ADRESSE:
      ssh houssen@ADRESSE
 
-   puis, sur le serveur :
+   puis, sur le serveur, vérifie d'abord que c'est bien le script de Nexus (le dossier Google
+   Drive peut être modifié par quiconque a eu l'accès du serveur à Drive) : son empreinte doit
+   être celle de la copie sur GitHub (fichier scripts/restaurer-serveur.sh du dépôt nexus,
+   branche main, bouton « Raw ») ou celle notée dans le fichier restaurer-serveur.sh.sha256 de
+   ta dernière sauvegarde locale (/var/backups/nexus) :
+
+     sha256sum restaurer-serveur.sh
+
+   En cas de doute, prends plutôt la copie de GitHub. Puis :
 
      sudo bash restaurer-serveur.sh
 

@@ -73,10 +73,13 @@ CREATE TABLE IF NOT EXISTS login_events (
   user_agent  VARCHAR(400),
   ip          VARCHAR(64),
   location    VARCHAR(160),
+  -- hash of the browser's own id (httpOnly cookie): what makes a device known
+  device_key  VARCHAR(64),
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_login_events_created ON login_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_login_events_user    ON login_events(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_login_events_device  ON login_events(user_id, device_key) WHERE device_key IS NOT NULL;
 
 -- ─── MEDIA ITEMS ─────────────────────────────────────
 CREATE TABLE IF NOT EXISTS media_items (

@@ -197,8 +197,10 @@ def page_rgb(img):
 
 
 def slugify(text: str) -> str:
-    text = re.sub(r'[<>:"/\\|?*]', '', text)
-    return re.sub(r'\s+', ' ', text).strip()
+    text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', text)
+    # Never « . » or « .. » (the library's folder or its parent) nor a hidden name: a site chose the title
+    text = re.sub(r'\s+', ' ', text).strip().lstrip(".").strip()
+    return text if text.strip(".") else "Sans titre"
 
 
 def choose_one(items, label_fn, prompt="Choix"):
@@ -640,13 +642,15 @@ def _resolve_with_playwright(embed_url: str) -> str:
                 },
             )
             page = context.new_page()
+            # The player's page chooses what Chromium loads: never the server's network
+            nexus_cli.guard_browser_requests(page)
 
             def on_request(request):
                 nonlocal found_url
                 if found_url:
                     return
                 url = request.url
-                if re.search(r"\.(m3u8|mp4)(\?|$)", url, re.I):
+                if re.search(r"\.(m3u8|mp4)(\?|$)", url, re.I) and nexus_cli.public_url(url):
                     found_url = url
 
             def on_response(response):
@@ -743,13 +747,16 @@ def resolve_lien(entry: str, ep: dict = None) -> str:
 
 
 def resolve_direct_url(embed_url: str) -> str:
+    # A player's address given by the site: only one of the Internet is opened
+    if not nexus_cli.public_url(embed_url):
+        return ""
     url_lower = embed_url.lower()
     if "sibnet" in url_lower:
         headers = {"User-Agent": SESSION.headers["User-Agent"], "Referer": BASE_URL + "/"}
         try:
-            r = requests.get(embed_url, headers=headers, timeout=15)
+            r = nexus_cli.safe_get(requests, embed_url, headers=headers, timeout=15)
             text = r.text
-            m = re.search(r"https://video[.]sibnet[.]ru[^\x22\x27\s]+[.]mp4", text)
+            m = re.search(r"https://video[.]sibnet[.]ru/[^\x22\x27\s]+[.]mp4", text)
             if m:
                 return m.group(0)
         except Exception:
@@ -1792,10 +1799,11 @@ def _download_episode_json(ep, n, total, title, seg, lang, root=None):
     part = nexus_cli.part_path(final)
     for url in [ep["url"]] + ep.get("alt_urls", []):
         url = resolve_lien(url, ep)
-        if not url:
+        # Every address the site gives (player, stream) is of the Internet, never the server's network
+        if not url or not nexus_cli.public_url(url):
             continue
         direct = resolve_direct_url(url)
-        if direct and direct != url:
+        if direct and direct != url and nexus_cli.public_url(direct):
             if ".m3u8" in direct.lower():
                 hdr = f"Referer: {BASE_URL}/\r\nUser-Agent: {SESSION.headers['User-Agent']}\r\n"
                 done = nexus_cli.ffmpeg_download(direct, part, item, hdr)

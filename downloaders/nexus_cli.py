@@ -13,6 +13,7 @@ Without --json the scripts do not touch any of this and behave as before.
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -193,6 +194,134 @@ def finish(part: Path, final: Path) -> bool:
 
 # ── Progress ──────────────────────────────────────────────────────────────────
 
+# ── Addresses found on pages ──────────────────────────────────────────────────
+# A page, an API answer or a playlist chooses the addresses the scripts then fetch (players, streams,
+# images): never the server itself nor its local network. A name is resolved and every address it has
+# must be public; each redirect is checked the same way (safe_get).
+
+ALLOW_PRIVATE = os.environ.get("NEXUS_ALLOW_PRIVATE") == "1"     # (tests: local servers)
+_LOCAL_NAMES = (".local", ".localhost", ".internal", ".lan", ".home", ".home.arpa")
+
+
+def _global_ip(text) -> bool:
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(str(text).split("%")[0].strip("[]"))
+    except ValueError:
+        return False
+    mapped = getattr(ip, "ipv4_mapped", None) or getattr(ip, "sixtofour", None)
+    if mapped is not None:
+        ip = mapped
+    elif ip.version == 6 and ip.packed[:12] == b"\x00" * 12 and int(ip) > 1:     # ::a.b.c.d
+        ip = ipaddress.ip_address(ip.packed[12:])
+    elif ip.version == 6 and ip.packed[:12] == bytes.fromhex("0064ff9b0000000000000000"):  # NAT64
+        ip = ipaddress.ip_address(ip.packed[12:])
+    return ip.is_global
+
+
+def public_host(host) -> bool:
+    """A host of the Internet: written as a public address, or a name whose every address is public."""
+    if ALLOW_PRIVATE:
+        return True
+    host = (host or "").strip("[]").lower().rstrip(".")
+    if not host or host == "localhost" or host.endswith(_LOCAL_NAMES):
+        return False
+    import ipaddress
+    try:
+        ipaddress.ip_address(host.split("%")[0])
+        return _global_ip(host)
+    except ValueError:
+        pass
+    return _public_name(host)
+
+
+@functools.lru_cache(maxsize=512)
+def _public_name(host) -> bool:
+    import socket
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return "." in host        # not found: the request fails on its own
+    return bool(infos) and all(_global_ip(i[4][0]) for i in infos)
+
+
+def guard_browser_requests(page):
+    """A Playwright page (sync or async) that never reaches the server's network: requests to an address
+    that is not public are aborted (a page's scripts choose them)."""
+    import inspect
+
+    def allowed(url):
+        scheme = url.split(":", 1)[0].lower()
+        return scheme in ("data", "blob", "about") or (scheme in ("http", "https", "ws", "wss") and public_url(
+            "http" + url[url.index(":"):] if scheme in ("ws", "wss") else url, ("http", "https")))
+
+    if inspect.iscoroutinefunction(getattr(page, "goto", None)):
+        async def handle(route):
+            if allowed(route.request.url):
+                await route.continue_()
+            else:
+                await route.abort()
+    else:
+        def handle(route):
+            if allowed(route.request.url):
+                route.continue_()
+            else:
+                route.abort()
+    if not ALLOW_PRIVATE:
+        page.route("**/*", handle)
+
+
+def public_url(url, schemes=("http", "https")) -> bool:
+    """An address of `schemes` on a public host (no name and password in it)."""
+    from urllib.parse import urlparse
+    if not isinstance(url, str):
+        return False
+    try:
+        u = urlparse(url.strip())
+    except ValueError:
+        return False
+    return u.scheme.lower() in schemes and bool(u.hostname) and "@" not in u.netloc and public_host(u.hostname)
+
+
+class PrivateAddress(Exception):
+    """An address of the server's own network, refused."""
+
+
+def safe_get(session, url, max_redirects=5, schemes=("http", "https"), **kw):
+    """GET following redirects by hand: every address on the way is checked (public_url)."""
+    from urllib.parse import urljoin
+    kw["allow_redirects"] = False
+    for _ in range(max_redirects + 1):
+        if not public_url(url, schemes):
+            raise PrivateAddress(f"adresse refusée : {url[:80]}")
+        r = session.get(url, **kw)
+        if r.is_redirect or (300 <= r.status_code < 400 and r.headers.get("location")):
+            url = urljoin(url, r.headers["location"])
+            r.close()
+            continue
+        return r
+    raise PrivateAddress("trop de redirections")
+
+
+def read_capped(response, limit):
+    """The body of a streamed response, refused past `limit` bytes."""
+    length = response.headers.get("content-length")
+    if length and length.isdigit() and int(length) > limit:
+        raise ValueError(f"réponse trop grande ({int(length)} octets)")
+    chunks, size = [], 0
+    for chunk in response.iter_content(65536):
+        size += len(chunk)
+        if size > limit:
+            response.close()
+            raise ValueError("réponse trop grande")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+# Protocols ffmpeg may open for an address read on a page (never file:, data:, concat…)
+REMOTE_PROTOCOLS = "http,https,tls,tcp,crypto"
+
+
 def human_speed(bps) -> str:
     if not bps or bps <= 0:
         return ""
@@ -249,6 +378,8 @@ def probe_duration(url, headers_arg=None):
     cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"]
     if headers_arg:
         cmd += ["-headers", headers_arg]
+    if re.match(r"https?://", str(url), re.I):
+        cmd += ["-protocol_whitelist", REMOTE_PROTOCOLS]
     cmd += ["-rw_timeout", str(FFMPEG_RW_TIMEOUT_S * 1_000_000), url]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
@@ -266,6 +397,9 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
 
     def source(url):
         args = ["-headers", headers_arg] if headers_arg else []
+        # An address read on a page opens nothing of this machine (file:, data:…)
+        if re.match(r"https?://", str(url), re.I):
+            args += ["-protocol_whitelist", REMOTE_PROTOCOLS]
         # A host that stops answering ends the download after a minute (the job fails, it can be
         # tried again) instead of leaving ffmpeg waiting forever
         return args + ["-rw_timeout", str(FFMPEG_RW_TIMEOUT_S * 1_000_000)]
@@ -321,6 +455,16 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
 
 HLS_WORKERS = 8
 HLS_RETRIES = 4
+HLS_MAX_PLAYLIST = 4 * 1024 * 1024        # a playlist is text: a few hundred KB at most
+HLS_MAX_SEGMENTS = 50_000
+HLS_MAX_SEGMENT = 512 * 1024 * 1024
+HLS_MAX_KEY = 1024
+# Tags of the remote playlist copied into the local one (ffmpeg reads it with file: allowed): only
+# these, never one that names a file or another playlist
+HLS_KEPT_TAGS = ("#EXTM3U", "#EXTINF", "#EXT-X-TARGETDURATION", "#EXT-X-MEDIA-SEQUENCE", "#EXT-X-PLAYLIST-TYPE",
+                 "#EXT-X-DISCONTINUITY", "#EXT-X-ENDLIST", "#EXT-X-VERSION", "#EXT-X-INDEPENDENT-SEGMENTS",
+                 "#EXT-X-DISCONTINUITY-SEQUENCE", "#EXT-X-PROGRAM-DATE-TIME")
+_HLS_IV = re.compile(r"^0[xX][0-9A-Fa-f]{1,32}$")
 
 
 def _hls_attrs(line):
@@ -401,13 +545,14 @@ def hls_local_playlist(entries):
                 continue
             n_key += 1
             line = f'#EXT-X-KEY:METHOD=AES-128,URI="key{n_key}.bin"'
-            if a.get("IV"):
+            if a.get("IV") and _HLS_IV.match(a["IV"]):
                 line += f",IV={a['IV']}"
             out.append(line)
         elif e[0] == "map":
             n_map += 1
             out.append(f'#EXT-X-MAP:URI="init{n_map}.mp4"')
-        else:
+        elif re.match(r"#EXTINF:[\d.]+,?[^\r\n,\"]*$", e[1]) or (e[1].split(":")[0] in HLS_KEPT_TAGS and e[1].split(":")[0] != "#EXTINF"
+                                                              and re.match(r"^#[A-Z0-9-]+(:[\w.:+-]*)?$", e[1])):
             out.append(e[1])
     return "\n".join(out) + "\n"
 
@@ -431,15 +576,17 @@ def _hls_files(entries):
 _HLS_LOCAL = threading.local()
 
 
-def _hls_get(url, headers, timeout=(10, 30)):
-    """GET with one HTTP session per thread (connections kept open between segments)."""
+def _hls_get(url, headers, timeout=(10, 30), limit=HLS_MAX_SEGMENT):
+    """GET with one HTTP session per thread (connections kept open between segments): a public address
+    only (each redirect too), at most `limit` bytes. -> (body, final url, encoding)"""
     import requests
     session = getattr(_HLS_LOCAL, "session", None)
     if session is None:
         session = _HLS_LOCAL.session = requests.Session()
-    r = session.get(url, headers=headers, timeout=timeout)
-    r.raise_for_status()
-    return r
+    r = safe_get(session, url, headers=headers, timeout=timeout, stream=True)
+    with r:
+        r.raise_for_status()
+        return read_capped(r, limit), r.url, r.encoding
 
 
 def hls_download(url, output, item, headers=None, workers=HLS_WORKERS):
@@ -452,12 +599,14 @@ def hls_download(url, output, item, headers=None, workers=HLS_WORKERS):
     import requests
     try:
         # stream=True: a direct MP4 is only peeked at, never fetched whole here
-        with requests.get(url, headers=headers, timeout=(10, 30), stream=True) as r:
+        with safe_get(requests, url, headers=headers, timeout=(10, 30), stream=True) as r:
             r.raise_for_status()
             head = r.raw.read(64, decode_content=True) or b""
             if not head.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"#EXTM3U"):
                 return None
-            body = head + r.raw.read(decode_content=True)
+            body = head + (r.raw.read(HLS_MAX_PLAYLIST + 1, decode_content=True) or b"")
+            if len(body) > HLS_MAX_PLAYLIST:
+                raise ValueError("playlist trop grande")
             text, base = body.decode(r.encoding or "utf-8", "replace").lstrip("\ufeff"), r.url
     except Exception as e:
         print(f"hls: playlist {url[:80]}: {e}")
@@ -473,11 +622,11 @@ def hls_download(url, output, item, headers=None, workers=HLS_WORKERS):
             print("hls: separate audio track, left to ffmpeg")
             return None
         try:
-            r = _hls_get(variant, headers)
+            body, base, encoding = _hls_get(variant, headers, limit=HLS_MAX_PLAYLIST)
         except Exception as e:
             print(f"hls: variant {variant[:80]}: {e}")
             return None
-        text, base = r.text, r.url
+        text = body.decode(encoding or "utf-8", "replace").lstrip("\ufeff")
     entries, reason = hls_parse_media(text, base)
     if entries is None:
         print(f"hls: {reason}, left to ffmpeg")
@@ -490,6 +639,9 @@ def hls_download(url, output, item, headers=None, workers=HLS_WORKERS):
     work.mkdir(parents=True, exist_ok=True)
     files = _hls_files(entries)
     segs = sum(1 for name, _ in files if name.startswith("seg"))
+    if segs > HLS_MAX_SEGMENTS:
+        print(f"hls: {segs} segments, too many")
+        return False
     state = {"done": 0, "bytes": 0, "new": 0}
     lock = threading.Lock()
     stop = threading.Event()
@@ -519,7 +671,7 @@ def hls_download(url, output, item, headers=None, workers=HLS_WORKERS):
             if stop.is_set():
                 return
             try:
-                data = _hls_get(src, headers).content
+                data = _hls_get(src, headers, limit=HLS_MAX_KEY if name.startswith("key") else HLS_MAX_SEGMENT)[0]
                 if not data:
                     raise ValueError("réponse vide")
                 tmp.write_bytes(data)
@@ -554,7 +706,7 @@ def hls_download(url, output, item, headers=None, workers=HLS_WORKERS):
     playlist.write_text(hls_local_playlist(entries), encoding="utf-8")
     emit("progress", item="Assemblage de la vidéo…", percent=100)
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y",
-           "-allowed_extensions", "ALL", "-protocol_whitelist", "file,crypto,data",
+           "-allowed_extensions", "ALL", "-protocol_whitelist", "file,crypto",
            "-i", str(playlist), "-c", "copy", "-f", "mp4", str(output)]
     try:
         done = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=sys.stderr).returncode == 0
@@ -570,7 +722,7 @@ def http_download(session, url, output, item, headers=None, timeout=30):
     """Plain HTTP download with progress. True when complete."""
     throttle = Throttle()
     try:
-        r = session.get(url, headers=headers, stream=True, timeout=timeout)
+        r = safe_get(session, url, headers=headers, stream=True, timeout=timeout)
         if r.status_code >= 400:
             return False
         total = int(r.headers.get("content-length", 0)) or None
@@ -848,6 +1000,10 @@ def series_folder(dest, title: str, default_name: str, tmdb_id=None, merge=True,
     if found:
         return found
     dest = Path(dest)
+    # A name chosen by a site (TMDB title « .. », a « / » in it): never a folder outside `dest`, never hidden
+    if not isinstance(default_name, str) or not default_name.strip(". ") or default_name != Path(default_name).name:
+        default_name = Path(str(default_name or "")).name.lstrip(".").strip() or "Sans titre"
+    default_name = default_name.lstrip(".").strip() or "Sans titre"
     default = dest / default_name
     names = {norm_title(title), norm_title(default_name)} - {""}
     matches = []
@@ -930,6 +1086,10 @@ def manga_folder(dest, title: str, default_name: str, folder=None, mine=None) ->
     if found:
         return found
     dest = Path(dest)
+    # A name chosen by a site (TMDB title « .. », a « / » in it): never a folder outside `dest`, never hidden
+    if not isinstance(default_name, str) or not default_name.strip(". ") or default_name != Path(default_name).name:
+        default_name = Path(str(default_name or "")).name.lstrip(".").strip() or "Sans titre"
+    default_name = default_name.lstrip(".").strip() or "Sans titre"
     default = dest / default_name
     try:
         dirs = [d for d in sorted(dest.iterdir()) if d.is_dir() and not d.name.startswith(".")]

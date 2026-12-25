@@ -3,7 +3,7 @@ import path from 'path'
 import * as webpush from 'web-push'
 import { query } from '../config/database'
 import { logger } from '../utils/logger'
-import { ValidationError } from '../utils/errors'
+import { UnauthorizedError, ValidationError } from '../utils/errors'
 
 /**
  * Web Push (PWA notifications): the browser of each device gives a
@@ -50,22 +50,49 @@ export const publicKey = () => vapid().publicKey
 
 export interface PushSubscriptionInput { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }
 
+/**
+ * The browsers' push services (Apple, Google, Mozilla, Microsoft): the only addresses a subscription
+ * may give, so the server never sends its requests anywhere else (PUSH_SERVICE_HOSTS adds others).
+ */
+const PUSH_HOSTS = [
+  /^web\.push\.apple\.com$/, /^([a-z0-9-]+\.)*push\.apple\.com$/, /^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/,
+  /^updates\.push\.services\.mozilla\.com$/, /^([a-z0-9-]+\.)*push\.services\.mozilla\.com$/, /^([a-z0-9-]+\.)*notify\.windows\.com$/,
+]
+export function isPushService(endpoint: string): boolean {
+  try {
+    const u = new URL(endpoint)
+    const extra = (process.env.PUSH_SERVICE_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)
+    return u.protocol === 'https:' && (u.port === '' || u.port === '443') && !u.username && !u.password &&
+      (PUSH_HOSTS.some((re) => re.test(u.hostname)) || extra.includes(u.hostname))
+  } catch { return false }
+}
+
+/** Devices kept per account: the oldest goes when one more subscribes. */
+const MAX_DEVICES = 20
+
 /** sessionId: the device's session, so its notifications end with it (sign-out, « Déconnecter »). */
 export async function subscribe(userId: string, sub: PushSubscriptionInput, userAgent?: string, sessionId?: string) {
   const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint : ''
   const p256dh = typeof sub?.keys?.p256dh === 'string' ? sub.keys.p256dh : ''
   const auth = typeof sub?.keys?.auth === 'string' ? sub.keys.auth : ''
-  if (!/^https:\/\/\S{10,2000}$/.test(endpoint) || !p256dh || !auth || p256dh.length > 200 || auth.length > 100) {
+  if (!/^https:\/\/\S{10,2000}$/.test(endpoint) || !isPushService(endpoint) || !p256dh || !auth || p256dh.length > 200 || auth.length > 100) {
     throw new ValidationError('Abonnement invalide')
   }
-  await query(
+  // Only for a device session that still exists: a subscription without one would outlive every sign-out
+  const { rowCount } = await query(
     `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent, session_id)
-     SELECT $1, $2, $3, $4, $5, (SELECT id FROM refresh_tokens WHERE id = $6::uuid AND user_id = $1)
+     SELECT $1, $2, $3, $4, $5, r.id FROM refresh_tokens r
+      WHERE r.id = $6::uuid AND r.user_id = $1 AND r.expires_at > NOW()
      ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth,
        session_id = EXCLUDED.session_id`,
-    [userId, endpoint, p256dh, auth, (userAgent || '').slice(0, 300), sessionId ?? null],
+    [userId, endpoint, p256dh, auth, (userAgent || '').slice(0, 300), sessionId && UUID.test(sessionId) ? sessionId : null],
   )
+  if (!rowCount) throw new UnauthorizedError('Session expired')
+  await query(
+    `DELETE FROM push_subscriptions WHERE user_id = $1 AND id NOT IN (
+       SELECT id FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2)`, [userId, MAX_DEVICES])
 }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function unsubscribe(userId: string, endpoint: unknown) {
   if (typeof endpoint !== 'string') return
@@ -86,13 +113,19 @@ export async function sendPush(userIds: string[], msg: PushMessage, opts: { exce
 export async function sendPushDetailed(userIds: string[], msg: PushMessage, opts: { exceptSession?: string } = {}): Promise<PushResult> {
   if (!userIds.length) return { devices: 0, sent: 0, errors: [] }
   vapid()
+  // Only devices whose session still holds (not expired, not ended by a new password) of accounts
+  // that have not expired
   const { rows } = await query<{ id: string; endpoint: string; p256dh: string; auth: string }>(
-    `SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ANY($1::uuid[])
-       AND ($2::uuid IS NULL OR session_id IS DISTINCT FROM $2::uuid)`, [userIds, opts.exceptSession ?? null],
+    `SELECT p.id, p.endpoint, p.p256dh, p.auth FROM push_subscriptions p
+       JOIN refresh_tokens r ON r.id = p.session_id
+       JOIN users u ON u.id = p.user_id
+      WHERE p.user_id = ANY($1::uuid[]) AND r.expires_at > NOW() AND r.session_version = u.session_version
+        AND (u.expires_at IS NULL OR u.expires_at > NOW())
+        AND ($2::uuid IS NULL OR p.session_id IS DISTINCT FROM $2::uuid)`, [userIds, opts.exceptSession ?? null],
   )
   let sent = 0
   const errors: string[] = []
-  await Promise.all(rows.map(async (s) => {
+  await pool(rows, 8, async (s) => {
     try {
       await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
         JSON.stringify(msg), { TTL: 24 * 3600 })
@@ -109,9 +142,22 @@ export async function sendPushDetailed(userIds: string[], msg: PushMessage, opts
         logger.warn(`Push to ${new URL(s.endpoint).host} failed: ${status ?? ''} ${(err as Error).message} ${body}`)
       }
     }
-  }))
+  })
   logger.info(`Push ${msg.tag ?? msg.title}: sent to ${sent}/${rows.length} device(s)${errors.length ? `, ${errors.length} error(s)` : ''}`)
   return { devices: rows.length, sent, errors }
+}
+
+/** Runs `fn` on every item, `size` at a time. */
+async function pool<T>(items: T[], size: number, fn: (item: T) => Promise<void>) {
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length) await fn(items[next++])
+  }))
+}
+
+/** Device sessions past their end: removed (their subscriptions go with them). Daily. */
+export async function purgeExpiredSessions() {
+  await query('DELETE FROM refresh_tokens WHERE expires_at <= NOW()')
 }
 
 export async function deviceCount(userId: string) {
