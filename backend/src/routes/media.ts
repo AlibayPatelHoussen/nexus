@@ -5,7 +5,7 @@ import { authenticate, requireAdmin, requireMedia } from '../middleware/auth'
 import { syncImdb } from '../services/imdb'
 import { logger } from '../utils/logger'
 import { MediaService } from '../services/media'
-import { deleteMediaEverywhere } from '../services/libraryDelete'
+import { deleteChapters, deleteEpisodes, deleteMediaEverywhere } from '../services/libraryDelete'
 import { MediaScanner, hasTmdbKey } from '../services/scanner'
 import { isLibraryType, quickScan, scanLibrary } from '../services/libraryScan'
 import { missingSummary } from '../services/missingTitles'
@@ -166,6 +166,14 @@ router.get('/:id/manga-matches', requireAdmin, asyncHandler(async (req: Request,
 }))
 router.post('/:id/manga-match', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await setMangaMatch(req.params.id, req.body?.mangadexId) })
+}))
+
+// « Supprimer » on episodes (with their versions) / chapters of a title: their files and rows, the title stays
+router.post('/:id/episodes/delete', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await deleteEpisodes(req.params.id, req.body?.ids) })
+}))
+router.post('/:id/chapters/delete', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await deleteChapters(req.params.id, req.body?.ids) })
 }))
 
 // Deletes the title everywhere: files on the disk, library, downloads, follow (services/libraryDelete.ts);

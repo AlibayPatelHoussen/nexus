@@ -63,8 +63,13 @@ export async function mediaPaths(row: { type: string; file_path: string }, versi
     const alongside = versions.filter((v) => path.dirname(path.resolve(v)) === dir).map((v) => path.basename(v))
     if (await onlyVideoOf(dir, path.basename(target), alongside)) return [dir]
   }
-  // Else the file and what goes with it: same name (« Film.srt », « Film.fr.srt », « Film.info.json »,
-  // « Film.jpg »…) and the hint left by the download (« .Film.mkv.nexus.json »)
+  return withCompanions(target)
+}
+
+/** A video and what goes with it: same name (« Film.srt », « Film.fr.srt », « Film.info.json »,
+ *  « Film.jpg »…) and the hint left by the download (« .Film.mkv.nexus.json »), never another video */
+async function withCompanions(target: string): Promise<string[]> {
+  const dir = path.dirname(target)
   const base = path.basename(target)
   const stem = base.slice(0, base.length - path.extname(base).length)
   const names = await fs.readdir(dir).catch(() => [] as string[])
@@ -167,4 +172,68 @@ export async function deleteMediaEverywhere(id: string, only = false): Promise<D
     `${only ? ' (this version only)' : ''} deleted everywhere (${present.length} path(s), ` +
     `${forgotten.downloads} download(s), ${forgotten.follows} follow(s))`)
   return { files: present, media: Math.max(group.length, forgotten.media), downloads: forgotten.downloads, follows: forgotten.follows }
+}
+
+/** Files first, as for a title: one Nexus may not delete stops everything (NEEDS_PASSWORD with `paths`) */
+async function deleteFiles(paths: string[]): Promise<string[]> {
+  for (const p of paths) checkPath(p)
+  const present: string[] = []
+  for (const p of paths) if (await fs.lstat(p).then(() => true, () => false)) present.push(p)
+  const { failed } = await FilesService.deleteMany(present)
+  if (failed.length) {
+    const e = new AppError(failed[0].error, 403, true, failed.every((f) => f.code === 'NEEDS_PASSWORD') ? 'NEEDS_PASSWORD' : undefined)
+    ;(e as AppError & { details?: unknown }).details = { paths: failed.map((f) => f.path) }
+    throw e
+  }
+  return present
+}
+
+function idList(ids: unknown): string[] {
+  const list = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x)) : []
+  if (!list.length || list.length > 2000) throw new AppError('Aucun élément choisi', 400)
+  return [...new Set(list)]
+}
+
+const stopPlaying = (files: string[]) => {
+  for (const job of listJobs()) if (files.some((p) => inside(path.resolve(job.filePath), p))) stopJob(job.id, 'file deleted')
+}
+
+/**
+ * « Supprimer » on episodes of a series / anime (admins): each episode with all its versions (VF, VOSTFR…),
+ * its files and their subtitles on the disk, and its row (« vu », progress). The show, its other episodes,
+ * its downloads and its follow stay (a follow knows what the site had: a deleted episode is not fetched again).
+ */
+export async function deleteEpisodes(mediaId: string, ids: unknown): Promise<{ files: string[]; episodes: number }> {
+  if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new NotFoundError('Titre')
+  const wanted = idList(ids)
+  const { rows } = await query<{ id: string; file_path: string }>(
+    `WITH picked AS (SELECT COALESCE(version_of, id) AS ep FROM episodes WHERE media_item_id = $1 AND id = ANY($2::uuid[]))
+     SELECT id, file_path FROM episodes WHERE media_item_id = $1 AND (id IN (SELECT ep FROM picked) OR version_of IN (SELECT ep FROM picked))`,
+    [mediaId, wanted])
+  if (!rows.length) throw new NotFoundError('Épisode')
+  const videos = rows.map((r) => path.resolve(r.file_path))
+  const paths = [...new Set((await Promise.all(videos.map(withCompanions))).flat())]
+  await Promise.all(videos.map((f) => forgetIndex(f)))
+  stopPlaying(videos)
+  const files = await deleteFiles(paths)
+  await query('DELETE FROM episodes WHERE id = ANY($1::uuid[])', [rows.map((r) => r.id)])
+  logger.info(`Library: ${rows.length} episode file(s) of ${mediaId} deleted (${files.length} path(s))`)
+  return { files, episodes: rows.length }
+}
+
+/**
+ * « Supprimer » on chapters of a manga (admins): each chapter of the version chosen (its .pdf / .cbz or its
+ * folder of pages) and its row (reading progress). The manga, its other chapters and versions stay.
+ */
+export async function deleteChapters(mediaId: string, ids: unknown): Promise<{ files: string[]; chapters: number }> {
+  if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new NotFoundError('Titre')
+  const wanted = idList(ids)
+  const { rows } = await query<{ id: string; folder_path: string }>(
+    'SELECT id, folder_path FROM chapters WHERE media_item_id = $1 AND id = ANY($2::uuid[])', [mediaId, wanted])
+  if (!rows.length) throw new NotFoundError('Chapitre')
+  const paths = [...new Set(rows.map((r) => path.resolve(r.folder_path)))]
+  const files = await deleteFiles(paths)
+  await query('DELETE FROM chapters WHERE id = ANY($1::uuid[])', [rows.map((r) => r.id)])
+  logger.info(`Library: ${rows.length} chapter(s) of ${mediaId} deleted (${files.length} path(s))`)
+  return { files, chapters: rows.length }
 }

@@ -80,6 +80,68 @@ export function useDeleteFromLibrary() {
   }
 }
 
+/**
+ * « Supprimer » on episodes (each with its versions) or chapters of a title (admins): their files on the disk
+ * and their rows; the title, its other episodes / chapters, downloads and follow stay. Forced with the server's
+ * sudo password when Nexus may not delete them. Resolves true once deleted.
+ */
+export function useDeleteParts() {
+  const qc = useQueryClient()
+  const confirm = useConfirm()
+
+  return async (mediaId: string, kind: 'episodes' | 'chapters', ids: string[], name: string): Promise<boolean> => {
+    if (!ids.length) return false
+    const url = `/media/${encodeURIComponent(mediaId)}/${kind}/delete`
+    const episodes = kind === 'episodes'
+    const ok = await confirm({
+      title: `Supprimer ${name} ?`,
+      message: (episodes
+        ? 'Les fichiers sont supprimés du disque, dans toutes leurs langues (VF, VOSTFR…), avec leurs sous-titres, et « vu » avec eux. '
+        : 'Les fichiers sont supprimés du disque, et la lecture avec eux. ') +
+        'Le titre reste dans la bibliothèque avec le reste, son suivi aussi. C’est définitif.',
+      confirmLabel: 'Supprimer',
+      danger: true,
+    })
+    if (!ok) return false
+    const done = () => {
+      toast.success(`${name.charAt(0).toUpperCase()}${name.slice(1)} supprimé${ids.length > 1 ? 's' : ''}`)
+      for (const key of [['media', mediaId], ['media'], ['episodes-progress', mediaId], ['reading', mediaId]]) void qc.invalidateQueries({ queryKey: key })
+    }
+    try {
+      await api.post(url, { ids })
+      done()
+      return true
+    } catch (err) {
+      const data = (err as { response?: { data?: { code?: string; details?: { paths?: string[] } } } })?.response?.data
+      const paths = data?.details?.paths ?? []
+      if (data?.code !== 'NEEDS_PASSWORD' || !paths.length) { showError('Suppression impossible', serverError(err)); return false }
+      const forced = await confirm({
+        title: `Forcer la suppression de ${name} ?`,
+        message: 'Nexus n’a pas les droits pour supprimer ces fichiers (ils appartiennent à un autre utilisateur, souvent root). ' +
+                 'Entre le mot de passe du serveur (celui que tu utilises pour sudo) pour les supprimer quand même. Il n’est pas enregistré.',
+        details: paths,
+        confirmLabel: 'Supprimer',
+        danger: true,
+        password: {
+          label: 'Mot de passe du serveur (sudo)',
+          submit: async (password) => {
+            try {
+              const { failed } = await filesService.deleteElevated(paths, password)
+              if (failed.length) return failed[0].error
+              // The files gone: the rows go with this second call (404 when the scan already forgot them)
+              await api.post(url, { ids }, { validateStatus: (s) => s === 200 || s === 404 })
+              return null
+            } catch (e) { return serverError(e) }
+          },
+        },
+      })
+      if (forced) { done(); return true }
+      showError('Suppression impossible', serverError(err))
+      return false
+    }
+  }
+}
+
 /** Menu of a title (right click on desktop, long press on touch). */
 export function useMediaActions() {
   const navigate = useNavigate()
