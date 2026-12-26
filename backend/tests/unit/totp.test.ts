@@ -46,7 +46,9 @@ describe('Sealed texts', () => {
     expect(unseal('a use', sealed, 'chaîne 1')).toBe('MOTDEPASSE')
     expect(unseal('a use', sealed, 'chaîne 2')).toBeNull()
     expect(unseal('another use', sealed, 'chaîne 1')).toBeNull()
-    expect(unseal('a use', `${sealed.slice(0, -2)}AA`, 'chaîne 1')).toBeNull()
+    // One byte of the tag changed (replacing the last characters by « AA » left it as it was ~1 time in 256)
+    const bytes = Buffer.from(sealed, 'base64url'); bytes[bytes.length - 1] ^= 1
+    expect(unseal('a use', bytes.toString('base64url'), 'chaîne 1')).toBeNull()
     expect(unseal('a use', '')).toBeNull()
     process.env.JWT_SECRET = 'another_secret_for_the_unit_tests_long_enough'
     expect(unseal('a use', sealed, 'chaîne 1')).toBeNull()
