@@ -418,25 +418,6 @@ video::cue {
   [role="list"] > :not(:first-child) > .nx-row-inset::before { left: 60px; }
 }
 
-/* Home-screen app on iPhone: the status bar is translucent with white text
-   (black-translucent, needed for full-screen artwork). In light mode a soft
-   shade behind it keeps the clock and battery readable on light pages. */
-@media (display-mode: standalone) and (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) body::before { content: ''; }
-}
-@media (display-mode: standalone) {
-  :root[data-theme="light"] body::before { content: ''; }
-  body::before {
-    position: fixed; inset: 0 0 auto 0; z-index: 45; pointer-events: none;
-    height: calc(env(safe-area-inset-top, 0px) + 10px);
-    background: linear-gradient(rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0));
-  }
-}
-/* …except in the manga reader: the pages go up to the top, nothing over them */
-@media (display-mode: standalone) {
-  :root[data-reader] body::before { content: none !important; }
-}
-
 /* iOS 26 tab bar lens (while the finger is on the bar): clear glass, a crisp
    bright edge, strong saturation of what is under it, a faint chromatic fringe */
 .tab-lens {
