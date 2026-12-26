@@ -432,6 +432,10 @@ video::cue {
     background: linear-gradient(rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0));
   }
 }
+/* …except in the manga reader: the pages go up to the top, nothing over them */
+@media (display-mode: standalone) {
+  :root[data-reader] body::before { content: none !important; }
+}
 
 /* iOS 26 tab bar lens (while the finger is on the bar): clear glass, a crisp
    bright edge, strong saturation of what is under it, a faint chromatic fringe */

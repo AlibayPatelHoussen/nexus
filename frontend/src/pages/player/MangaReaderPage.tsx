@@ -169,6 +169,12 @@ export default function MangaReaderPage() {
     uiTimer.current = setTimeout(() => setShowUI(false), 3000)
   }
 
+  // Home-screen app: no shade behind the status bar while reading (index.css, `data-reader`)
+  useEffect(() => {
+    document.documentElement.dataset.reader = ''
+    return () => { delete document.documentElement.dataset.reader }
+  }, [])
+
   // Keyboard navigation (page mode)
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
