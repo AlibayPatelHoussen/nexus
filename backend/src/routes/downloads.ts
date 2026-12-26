@@ -10,7 +10,7 @@ import {
 import { ValidationError } from '../utils/errors'
 import { catalogueInfo, refreshCatalogue } from '../services/catalogue'
 import { SITE_NAMES, setSite, siteInfo } from '../services/sites'
-import { checkDueFollows, followTarget, getFollow, listFollows, setFollow, type FollowInput } from '../services/follows'
+import { checkDueFollows, followTarget, getFollow, listFollows, setFollow, setFollowAlert, type FollowInput } from '../services/follows'
 import { checkInfo, startCheck, stopCheck, tapCheck } from '../services/siteCheck'
 import { libraryTarget } from '../services/libraryDownload'
 
@@ -32,13 +32,13 @@ router.get('/details', scriptLimiter, asyncHandler(async (req: Request, res: Res
 
 // « Télécharger automatiquement les nouveautés » (off unless switched on)
 router.get('/follows', asyncHandler(async (req: Request, res: Response) => {
-  if (req.query.id) { res.json({ success: true, data: await getFollow(req.query.id) }); return }
+  if (req.query.id) { res.json({ success: true, data: await getFollow(req.query.id, req.user!.userId) }); return }
   res.json({ success: true, data: await listFollows() })
 }))
 
 // Where a library title comes from (its « Télécharger » button, its follow switch)
 router.get('/follows/media/:mediaId', asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await followTarget(req.params.mediaId) })
+  res.json({ success: true, data: await followTarget(req.params.mediaId, req.user!.userId) })
 }))
 
 // « Télécharger » on a library title: the same title on one site (?source=), by default the one its files came from
@@ -48,6 +48,12 @@ router.get('/media/:mediaId/target', asyncHandler(async (req: Request, res: Resp
 
 router.put('/follows', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await setFollow((req.body ?? {}) as FollowInput, req.user!.userId) })
+}))
+
+// « Me prévenir » on a title someone switched on: this account is told when its new episodes / chapters are downloaded
+router.put('/follows/alert', asyncHandler(async (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as { id?: unknown; on?: unknown }
+  res.json({ success: true, data: await setFollowAlert(body.id, body.on, req.user!.userId) })
 }))
 
 router.post('/follows/check', requireAdmin, asyncHandler(async (_req: Request, res: Response) => {

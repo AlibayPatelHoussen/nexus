@@ -139,6 +139,21 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
     }
   }
 
+  // Switched on by another account: it downloads for everyone, this one only chooses to be told
+  async function toggleAlert(on: boolean) {
+    if (!r) return
+    setFollowing(true)
+    try {
+      await downloadsService.setFollowAlert(r.id, on)
+      await refetchFollow()
+      toast.success(on ? 'Tu seras prévenu à chaque téléchargement' : 'Plus de notification pour ce titre')
+    } catch (err) {
+      toast.error(isAxiosError(err) ? err.response?.data?.error ?? 'Impossible de changer ce réglage.' : 'Impossible de changer ce réglage.')
+    } finally {
+      setFollowing(false)
+    }
+  }
+
   // Seasons (anime: one entry per season + language) / languages
   const seasonIds = useMemo(() => [...new Map((details?.seasons ?? []).map((s) => [String(s.id), s.label.split(' — ')[0]])).entries()], [details])
   const langsForSeason = useMemo(() => {
@@ -319,12 +334,21 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
                   <p className="text-body text-label">Télécharger automatiquement les nouveaux {noun}s</p>
                   <p className="text-caption text-label2 mt-0.5">
                     {follow?.enabled
-                      ? `${[follow.options.season ? seasonIds.find(([id]) => id === String(follow.options.season))?.[1] ?? follow.options.season : null, follow.options.lang && langName(follow.options.lang)].filter(Boolean).join(' · ')} · ${followCadence(r.id)}${follow.last_error ? ` · dernier essai : ${follow.last_error}` : ''}`
+                      ? `${!follow.mine && follow.by ? `Activé par ${follow.by} pour tout le monde · ` : ''}${[follow.options.season ? seasonIds.find(([id]) => id === String(follow.options.season))?.[1] ?? follow.options.season : null, follow.options.lang && langName(follow.options.lang)].filter(Boolean).join(' · ')} · ${followCadence(r.id)}${follow.last_error ? ` · dernier essai : ${follow.last_error}` : ''}`
                       : 'Désactivé : rien ne se télécharge sans toi.'}
                   </p>
                 </div>
                 <Toggle checked={!!follow?.enabled} disabled={following || !lang || (r.kind !== 'manga' && !season)}
                   onChange={(v) => { void toggleFollow(v) }} label="Télécharger automatiquement les nouveautés" />
+              </div>
+            )}
+            {followable && follow?.enabled && !follow.mine && (
+              <div className="flex items-start justify-between gap-4 rounded-[10px] bg-fill2 px-3 py-2.5">
+                <div className="min-w-0">
+                  <p className="text-body text-label">Me prévenir</p>
+                  <p className="text-caption text-label2 mt-0.5">Une notification quand les nouveaux {noun}s sont téléchargés</p>
+                </div>
+                <Toggle checked={!!follow.alert} disabled={following} onChange={(v) => { void toggleAlert(v) }} label="Me prévenir des téléchargements de ce titre" />
               </div>
             )}
           </div>

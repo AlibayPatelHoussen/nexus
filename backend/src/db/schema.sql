@@ -342,6 +342,16 @@ CREATE TABLE IF NOT EXISTS follows (
   created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- « Me prévenir »: the accounts told when a followed title's new episodes / chapters are downloaded
+-- (the follow is the same for everyone; whoever switched it on is always told, the others choose)
+CREATE TABLE IF NOT EXISTS follow_alerts (
+  follow_id  UUID NOT NULL REFERENCES follows(id) ON DELETE CASCADE,
+  user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (follow_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_follow_alerts_user ON follow_alerts(user_id);
+
 -- ─── IPTV ─────────────────────────────────────────────
 -- IPTV (iptv-org catalogue + the Free-TV playlist): channels, per-user favourites / history,
 -- guide, settings. Channel ids are iptv-org ids (« TF1.fr »), « stream-<hash> » for iptv-org

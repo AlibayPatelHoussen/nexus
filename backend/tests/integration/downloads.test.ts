@@ -10,6 +10,7 @@ import {
   requeueInterrupted, setDownloadsNamespace, startDownloadWorker, stopDownloadWorker, _test,
 } from '../../src/services/downloads'
 import { checkDueFollows, checkLatest, forgetLatest } from '../../src/services/follows'
+import { recipients } from '../../src/services/downloadNotifications'
 import { MediaScanner } from '../../src/services/scanner'
 import { FIXTURES, makeToken } from '../helpers'
 
@@ -461,7 +462,7 @@ describe('Downloads: queue', () => {
     const { rows } = await query<{ source_script: string; kind: string }>('SELECT source_script, kind FROM downloads WHERE id = $1', [res.body.data.id])
     expect(rows[0]).toEqual({ source_script: 'scanmanga', kind: 'manga' })
     const call = await waitFor(async () => fs.readFileSync(ARGS_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as string[])
-      .find((c) => c[0] === 'scanmanga' && c.includes('--download')) ?? null, 10000)
+      .find((c) => c[0] === 'scanmanga' && c.includes('--download') && c.includes(id)) ?? null, 10000)
     expect(call.slice(0, 4)).toEqual(['scanmanga', '--json', '--download', id])
     expect(call[call.indexOf('--chapters') + 1]).toBe('1-2,2.5')
     for (const bad of ['scanmanga:manga:12', 'scanmanga:manga:12~../x', 'scanmanga:manga:12~a b', 'scanmanga:anime:12~a']) {
@@ -556,15 +557,17 @@ describe('Follow a title (automatic downloads, off by default)', () => {
     expect(on.status).toBe(200)
     expect(on.body.data).toEqual(expect.objectContaining({ enabled: true, known: [1, 2, 3], options: { lang: 'VF' } }))
     // Nothing new: nothing queued
-    const before = (await query<{ n: number }>('SELECT COUNT(*)::int AS n FROM downloads')).rows[0].n
+    // (this title's jobs only: the other suites add theirs to the same table meanwhile)
+    const mine = async () => (await query<{ n: number }>('SELECT COUNT(*)::int AS n FROM downloads WHERE source_id = $1', [id])).rows[0].n
+    const before = await mine()
     expect(await checkDueFollows(true)).toBe(0)
     // Two chapters come out on the site
     fs.writeFileSync(path.join(DIR, 'count.txt'), '5')
     expect(await checkDueFollows(true)).toBe(2)
     const { rows } = await query<{ selection: { chapters: number[] }; status: string }>(
-      'SELECT selection, status FROM downloads ORDER BY created_at DESC LIMIT 1')
+      'SELECT selection, status FROM downloads WHERE source_id = $1 ORDER BY created_at DESC LIMIT 1', [id])
     expect(rows[0].selection.chapters).toEqual([4, 5])
-    expect((await query('SELECT COUNT(*)::int AS n FROM downloads')).rows[0].n).toBe(before + 1)
+    expect(await mine()).toBe(before + 1)
     // Switched off: no more checks
     await request(app).put('/api/downloads/follows').set(admin).send({ id, enabled: false })
     fs.writeFileSync(path.join(DIR, 'count.txt'), '7')
@@ -645,6 +648,50 @@ describe('Follow a title (automatic downloads, off by default)', () => {
     expect(rows[0].selection.chapters).toEqual([4])
     await request(app).put('/api/downloads/follows').set(admin).send({ id, enabled: false })
     latest([])
+  })
+
+  it('one follow for everyone: switched on by one account, the others see it on and choose « Me prévenir »', async () => {
+    const id = 'anisama:manga:shared-follow'
+    await query('DELETE FROM follows WHERE source_id = $1', [id])
+    const u = await query<{ id: string }>(
+      `INSERT INTO users (username, email, password, role) VALUES ('dl-bob', 'bob@test.io', 'x', 'user')
+       ON CONFLICT (username) DO UPDATE SET role = 'user', can_media = TRUE, expires_at = NULL RETURNING id`)
+    const bobId = u.rows[0].id
+    const bob = { Authorization: `Bearer ${makeToken('user', 'access', bobId)}` }
+    fs.writeFileSync(path.join(DIR, 'count.txt'), '3')
+    const on = await request(app).put('/api/downloads/follows').set(admin).send({ id, title: 'Partagé', lang: 'VF', enabled: true })
+    expect(on.body.data).toMatchObject({ enabled: true, mine: true, alert: true, by: 'dl-admin' })
+    // Bob: already on (switched on by dl-admin), not told unless he asks
+    let seen = (await request(app).get('/api/downloads/follows').set(bob).query({ id })).body.data
+    expect(seen).toMatchObject({ enabled: true, mine: false, alert: false, by: 'dl-admin' })
+    // Switching it « on » again changes nothing (not his, what is known stays)
+    fs.writeFileSync(path.join(DIR, 'count.txt'), '4')
+    seen = (await request(app).put('/api/downloads/follows').set(bob).send({ id, title: 'Partagé', lang: 'VF', enabled: true })).body.data
+    expect(seen).toMatchObject({ mine: false, by: 'dl-admin', known: [1, 2, 3] })
+    // The owner only: told whatever happens; Bob once he asks
+    const follow = seen.id as string
+    expect(await recipients({ created_by: adminId, options: { follow } })).toEqual([adminId])
+    const alert = await request(app).put('/api/downloads/follows/alert').set(bob).send({ id, on: true })
+    expect(alert.status).toBe(200)
+    expect(alert.body.data).toMatchObject({ alert: true, mine: false })
+    expect((await recipients({ created_by: adminId, options: { follow } })).sort()).toEqual([adminId, bobId].sort())
+    // A manual download of the same title: only whoever asked
+    expect(await recipients({ created_by: bobId, options: {} })).toEqual([bobId])
+    // An account that lost the media is no longer told
+    await query('UPDATE users SET can_media = FALSE, can_iptv = TRUE WHERE id = $1', [bobId])
+    expect(await recipients({ created_by: adminId, options: { follow } })).toEqual([adminId])
+    await query('UPDATE users SET can_media = TRUE WHERE id = $1', [bobId])
+    // He changes his mind
+    expect((await request(app).put('/api/downloads/follows/alert').set(bob).send({ id, on: false })).body.data.alert).toBe(false)
+    expect(await recipients({ created_by: adminId, options: { follow } })).toEqual([adminId])
+    // The queued job carries its follow (the notification finds who to tell)
+    expect(await checkDueFollows(true)).toBeGreaterThanOrEqual(1)
+    const job = (await query<{ options: { follow?: string } }>('SELECT options FROM downloads WHERE source_id = $1 ORDER BY created_at DESC LIMIT 1', [id])).rows[0]
+    expect(job.options.follow).toBe(follow)
+    // Nothing followed by that id: 404
+    expect((await request(app).put('/api/downloads/follows/alert').set(bob).send({ id: 'anisama:manga:personne-2', on: true })).status).toBe(404)
+    await request(app).put('/api/downloads/follows').set(admin).send({ id, enabled: false })
+    await query('DELETE FROM users WHERE id = $1', [bobId])
   })
 
   it('finds the source of a library title: from its downloads, else by its name', async () => {

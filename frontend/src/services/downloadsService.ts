@@ -143,6 +143,9 @@ export interface Follow {
   id: string; source_id: string; kind: DownloadKind; title: string
   options: { lang?: string; season?: string }; enabled: boolean
   last_checked_at: string | null; last_error: string | null
+  /** Who switched it on (one follow per title, the same for everyone); `mine`: this account (always told);
+   *  `alert`: this account gets the push when something is downloaded (« Me prévenir » for the others) */
+  by?: string | null; mine?: boolean; alert?: boolean
 }
 
 /** How fast a followed title's new episodes / chapters are found: anime-sama's latest additions and
@@ -197,6 +200,7 @@ export const downloadsService = {
   follow: async (id: string) => (await api.get<{ data: Follow | null }>('/downloads/follows', { params: { id } })).data.data,
   setFollow: async (body: { id: string; title?: string; poster_url?: string | null; lang?: string; season?: string | number; enabled: boolean }) =>
     (await api.put<{ data: Follow | null }>('/downloads/follows', body)).data.data,
+  setFollowAlert: async (id: string, on: boolean) => (await api.put<{ data: Follow }>('/downloads/follows/alert', { id, on })).data.data,
   search: async (query: string) =>
     (await api.post<{ data: { searchId: string; sources: DownloadSource[] } }>('/downloads/search', { query })).data.data,
   details: async (id: string) => (await api.get<{ data: Details }>('/downloads/details', { params: { id } })).data.data,

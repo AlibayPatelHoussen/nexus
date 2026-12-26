@@ -10,6 +10,8 @@ import { isTorrent, langLabel } from './downloadScripts'
  * account that asked for it, and a live toast in its open Nexus — only there: another
  * account's download never notifies anyone else (automatic downloads: the account that
  * switched them on; nobody left: the admins).
+ * A followed title's downloads (one follow per title, the same storage for everyone): its owner (who
+ * switched it on) always, plus the other accounts that chose « Me prévenir » on it (follow_alerts).
  *   « Film terminé » — « Deadpool & Wolverine · 1080p MULTI »
  * Touching it opens the title in the library (once the rescan found it).
  */
@@ -78,6 +80,20 @@ export async function urlOf(row: DownloadRow): Promise<string> {
   return '/downloads?tab=queue'
 }
 
+/** Who gets the push: the account that asked; for a followed title, the accounts that want to be told. */
+export async function recipients(row: Pick<DownloadRow, 'created_by' | 'options'>): Promise<string[]> {
+  const admins = async () => (await query<{ id: string }>(`SELECT id FROM users WHERE role = 'admin'`)).rows.map((r) => r.id)
+  const owner = row.created_by ? [row.created_by] : await admins()
+  const follow = row.options.follow
+  if (!follow || !/^[0-9a-f-]{36}$/i.test(follow)) return owner
+  // Still allowed to see it: the media (« user » accounts), not expired
+  const { rows } = await query<{ user_id: string }>(
+    `SELECT a.user_id FROM follow_alerts a JOIN users u ON u.id = a.user_id
+     WHERE a.follow_id = $1 AND (u.role = 'admin' OR (u.can_media AND (u.expires_at IS NULL OR u.expires_at > NOW())))`, [follow])
+  const told = rows.map((r) => r.user_id)
+  return [...new Set([...owner, ...told])]
+}
+
 const LIBRARY_WAIT_MS = () => Number(process.env.DOWNLOAD_NOTIFY_WAIT_MS) || 90_000
 
 onDownloadFinished((row, libraryUpdated) => {
@@ -87,9 +103,7 @@ onDownloadFinished((row, libraryUpdated) => {
     const url = await urlOf(row).catch(() => '/downloads?tab=queue')
     const { ok, title, body } = message(row)
     tellOwner(row, 'download:finished', { id: row.id, ok, title, body, url })
-    const to = row.created_by
-      ? [row.created_by]
-      : (await query<{ id: string }>(`SELECT id FROM users WHERE role = 'admin'`)).rows.map((r) => r.id)
-    await sendPush(to, { title, body, url, tag: `download-${row.id}` })
+    const to = await recipients(row)
+    if (to.length) await sendPush(to, { title, body, url, tag: `download-${row.id}` })
   })().catch((err: Error) => logger.warn(`Download notification: ${err.message}`))
 })

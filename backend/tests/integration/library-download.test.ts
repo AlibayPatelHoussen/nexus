@@ -74,6 +74,8 @@ const MY_SOURCES = ['anisama:anime:frieren', 'anisama:manga:bone', 'anisama:mang
   'movix:tv:209867', 'movix:tv:94605', 'oxtorrent:group:serie:arcane', 'oxtorrent:serie:1-arcane-s01', 'oxtorrent:serie:77-the-bear-s01',
   'scanmanga:manga:1-2~Solo-Leveling', 'torrent911:serie:51-arcane-s02-multi-1080p']
 const forgetMyJobs = () => query('DELETE FROM downloads WHERE starts_with(dest_path, $1) OR source_id = ANY($2::text[])', [OUT, MY_SOURCES])
+/** …those still to run (another suite's queue would start them), the finished ones set up by beforeAll stay */
+const forgetMyQueue = () => query(`DELETE FROM downloads WHERE status IN ('queued', 'running') AND (starts_with(dest_path, $1) OR source_id = ANY($2::text[]))`, [OUT, MY_SOURCES])
 
 beforeAll(async () => {
   for (const f of ['anisama', 'comicstracker', 'films', 'movix', 'oxtorrent', 'scanmanga', 'torrent911', 'youtube']) fs.writeFileSync(path.join(DIR, `${f}.py`), FAKE)
@@ -116,6 +118,9 @@ beforeAll(async () => {
       [solo, n, title, version, path.join(sl, version ?? '', `${title ?? `Chapitre ${n}`}.cbz`)])
   }
 })
+
+// Its jobs are only looked at, never run: gone before another suite's queue (same database) starts them
+afterEach(() => forgetMyQueue())
 
 afterAll(async () => {
   await forgetMyJobs()

@@ -40,7 +40,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   terminal (node-pty), download progress. Admin-only areas use `requireAdmin`.
 - **Accounts and sessions**: `admin` has everything; `user` accounts get médias, manga, their own downloads
   (queue, socket events and notifications only for the account that asked), automatic downloads (one follow per
-  title, owned by whoever switched it on), their own settings (appearance, name, password) and the storage (stats
+  title, the same for everyone — same storage —, owned by whoever switched it on and always told; the other accounts choose « Me prévenir »:
+  `follow_alerts`, the job's `options.follow`, `recipients` in `downloadNotifications.ts`), their own settings (appearance, name, password) and the storage (stats
   reduced to `disk` + `mediaStorage`); the frontend hides the rest (`adminOnly` in `components/shell/nav.ts`,
   `AdminOnly` routes). Admin accounts are only made / deleted in the terminal (`scripts/create-admin.sh`,
   `scripts/delete-account.sh`, which keeps the last admin; both are out of Git on purpose — `.gitignore`, kept on the

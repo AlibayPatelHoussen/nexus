@@ -139,6 +139,8 @@ export interface DownloadRow {
     part?: string; item?: string; replaces?: string[]
     /** The library title's own folder in dest_path: every site saves its episodes / chapters there */
     folder?: string
+    /** Queued by a followed title (its follows.id): the accounts that asked to be told get the notification */
+    follow?: string
   }
   selection: { episodes?: number[]; chapters?: number[] }
   status: Status
@@ -321,9 +323,11 @@ async function libraryShowFor(c: { source: Source; kind: Kind; title: string }, 
   return byName.length === 1 ? byName[0].id : null
 }
 
-/** userId: the account that asked (null: an automatic download whose owner was deleted). */
-export async function createDownload(input: CreateInput, userId: string | null) {
+/** userId: the account that asked (null: an automatic download whose owner was deleted).
+ *  from: set by the server only (a followed title's check), never from a request. */
+export async function createDownload(input: CreateInput, userId: string | null, from: { follow?: string } = {}) {
   const c = cleanInput(input)
+  if (from.follow) c.options.follow = from.follow
   const library = await libraryDest(input.media ?? await libraryShowFor(c, String(input.id), input.tmdb_id), c)
   const dest = library?.dest ?? destFor(c.kind)
   // Each site names its folders its own way: it is told the title's (its episodes / chapters join the others)
