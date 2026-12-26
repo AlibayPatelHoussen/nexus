@@ -462,7 +462,7 @@ describe('Downloads: queue', () => {
     const { rows } = await query<{ source_script: string; kind: string }>('SELECT source_script, kind FROM downloads WHERE id = $1', [res.body.data.id])
     expect(rows[0]).toEqual({ source_script: 'scanmanga', kind: 'manga' })
     const call = await waitFor(async () => fs.readFileSync(ARGS_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as string[])
-      .find((c) => c[0] === 'scanmanga' && c.includes('--download')) ?? null, 10000)
+      .find((c) => c[0] === 'scanmanga' && c.includes('--download') && c.includes(id)) ?? null, 10000)
     expect(call.slice(0, 4)).toEqual(['scanmanga', '--json', '--download', id])
     expect(call[call.indexOf('--chapters') + 1]).toBe('1-2,2.5')
     for (const bad of ['scanmanga:manga:12', 'scanmanga:manga:12~../x', 'scanmanga:manga:12~a b', 'scanmanga:anime:12~a']) {
