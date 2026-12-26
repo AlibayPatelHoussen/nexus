@@ -34,6 +34,10 @@ export interface FollowRow {
   created_at: string
 }
 
+/** What a page gets: the follow (one per title, the same for everyone), who switched it on, whether it is
+ *  this account (`mine`: always told) and, for the others, whether they chose to be told (« Me prévenir ») */
+export type FollowView = FollowRow & { by: string | null; mine: boolean; alert: boolean }
+
 const CHECK_EVERY_MS = () => Number(process.env.FOLLOW_CHECK_INTERVAL_MS) || 6 * 3600_000
 const LATEST_EVERY_MS = () => Number(process.env.FOLLOW_LATEST_INTERVAL_MS) || 10 * 60_000
 
@@ -53,10 +57,23 @@ async function available(sourceId: string, kind: FollowRow['kind'], options: Fol
   return (s?.episodes ?? []).filter((e) => e.available !== false && (!e.langs || !options.lang || e.langs.includes(options.lang))).map((e) => e.n)
 }
 
-export async function getFollow(sourceId: unknown): Promise<FollowRow | null> {
+export async function getFollow(sourceId: unknown, userId: string | null = null): Promise<FollowView | null> {
   parseSourceId(sourceId)
-  const { rows } = await query<FollowRow>('SELECT * FROM follows WHERE source_id = $1', [String(sourceId)])
+  const { rows } = await query<FollowView>(
+    `SELECT f.*, u.username AS by, (f.created_by = $2) IS TRUE AS mine,
+            (f.created_by = $2) IS TRUE OR EXISTS (SELECT 1 FROM follow_alerts a WHERE a.follow_id = f.id AND a.user_id = $2) AS alert
+     FROM follows f LEFT JOIN users u ON u.id = f.created_by WHERE f.source_id = $1`, [String(sourceId), userId])
   return rows[0] ?? null
+}
+
+/** « Me prévenir » (the accounts that did not switch it on: its owner is always told): this account
+ *  gets a push when the title's new episodes / chapters are downloaded, or not. */
+export async function setFollowAlert(sourceId: unknown, on: unknown, userId: string): Promise<FollowView> {
+  const f = await getFollow(sourceId, userId)
+  if (!f) throw new NotFoundError('Suivi')
+  if (on === true) await query('INSERT INTO follow_alerts (follow_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [f.id, userId])
+  else await query('DELETE FROM follow_alerts WHERE follow_id = $1 AND user_id = $2', [f.id, userId])
+  return { ...f, alert: f.mine || on === true }
 }
 
 export async function listFollows(): Promise<FollowRow[]> {
@@ -66,15 +83,18 @@ export async function listFollows(): Promise<FollowRow[]> {
 export interface FollowInput { id: unknown; title: unknown; poster_url?: unknown; lang?: unknown; season?: unknown; enabled: unknown }
 
 /** Turns following on (remembering what exists today) or off. */
-export async function setFollow(input: FollowInput, userId: string): Promise<FollowRow | null> {
+export async function setFollow(input: FollowInput, userId: string): Promise<FollowView | null> {
   const { source, kind } = parseSourceId(input.id)
   if (source !== 'anisama' && source !== 'comics' && source !== 'movix') throw new ValidationError('Ce titre ne peut pas être suivi')
   if (kind !== 'anime' && kind !== 'manga' && kind !== 'serie') throw new ValidationError('Seuls les animes, séries et mangas peuvent être suivis')
   const id = String(input.id)
   if (input.enabled !== true) {
     await query('UPDATE follows SET enabled = FALSE WHERE source_id = $1', [id])
-    return getFollow(id)
+    return getFollow(id, userId)
   }
+  // Already on (switched on by someone else: the same storage for everyone): left as it is and theirs
+  const current = await getFollow(id, userId)
+  if (current?.enabled) return current
   const title = typeof input.title === 'string' ? input.title.trim().slice(0, 300) : ''
   if (!title) throw new ValidationError('Titre manquant')
   const lang = String(input.lang ?? '').toUpperCase()
@@ -88,17 +108,16 @@ export async function setFollow(input: FollowInput, userId: string): Promise<Fol
   const poster = acceptPoster(input.poster_url)
   // What exists today is not downloaded automatically: only what comes next
   const known = await available(id, kind, options)
-  const { rows } = await query<FollowRow>(
+  await query(
     `INSERT INTO follows (source_id, source_script, kind, title, poster_url, options, known, enabled, created_by, last_checked_at, last_error)
      VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8, NOW(), NULL)
      ON CONFLICT (source_id) DO UPDATE SET title = EXCLUDED.title, poster_url = COALESCE(EXCLUDED.poster_url, follows.poster_url),
        options = EXCLUDED.options, known = EXCLUDED.known, enabled = TRUE, last_checked_at = NOW(), last_error = NULL,
        -- whoever switches it on owns it: the downloads and their notifications are theirs
-       created_by = EXCLUDED.created_by
-     RETURNING *`,
+       created_by = EXCLUDED.created_by`,
     [id, source, kind, title, poster, JSON.stringify(options), JSON.stringify(known), userId],
   )
-  return rows[0]
+  return getFollow(id, userId)
 }
 
 /** Checks one followed title and queues what is new. Returns the new numbers. */
@@ -112,7 +131,7 @@ export async function checkFollow(f: FollowRow): Promise<number[]> {
       await createDownload({
         id: f.source_id, title: f.title, poster_url: signedImage(f.poster_url), lang: f.options.lang, season: f.options.season,
         ...(f.kind === 'manga' ? { chapters: fresh } : { episodes: fresh }), force: true,
-      }, f.created_by)
+      }, f.created_by, { follow: f.id })
       logger.info(`Follow ${f.title}: ${fresh.length} new item(s) queued`)
     }
     await query('UPDATE follows SET known = $2, last_checked_at = NOW(), last_error = NULL WHERE id = $1',
@@ -206,7 +225,7 @@ export interface FollowTarget {
   poster_url: string | null
   lang: string
   season?: string
-  follow: FollowRow | null
+  follow: FollowView | null
 }
 
 const norm = (t: string) => t.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
@@ -217,7 +236,7 @@ const targets = new Map<string, { at: number; target: Omit<FollowTarget, 'follow
  * created its files, else a search by its title (same kind, same name).
  * Season to follow: the one downloaded last, else the latest one.
  */
-export async function followTarget(mediaId: string): Promise<FollowTarget> {
+export async function followTarget(mediaId: string, userId: string | null = null): Promise<FollowTarget> {
   if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new NotFoundError('Titre')
   const { rows } = await query<{ type: string; title: string; file_path: string; origin: string | null }>(
     'SELECT type, title, file_path, origin FROM media_items WHERE id = $1', [mediaId])
@@ -227,7 +246,7 @@ export async function followTarget(mediaId: string): Promise<FollowTarget> {
   if (kind !== 'anime' && kind !== 'manga' && kind !== 'serie') throw new ValidationError('Seuls les animes, séries et mangas peuvent être suivis')
 
   const cached = targets.get(mediaId)
-  if (cached && Date.now() - cached.at < 3600_000) return { ...cached.target, follow: await getFollow(cached.target.sourceId) }
+  if (cached && Date.now() - cached.at < 3600_000) return { ...cached.target, follow: await getFollow(cached.target.sourceId, userId) }
 
   let sourceId: string | null
   let lang: string | undefined
@@ -287,5 +306,5 @@ export async function followTarget(mediaId: string): Promise<FollowTarget> {
   if (poster && !poster.startsWith('/api/images/remote')) poster = signedImage(poster)
   const target = { sourceId: sourceId!, title, poster_url: poster, lang, ...(season != null ? { season: String(season) } : {}) }
   targets.set(mediaId, { at: Date.now(), target })
-  return { ...target, follow: await getFollow(target.sourceId) }
+  return { ...target, follow: await getFollow(target.sourceId, userId) }
 }
