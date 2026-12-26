@@ -556,15 +556,17 @@ describe('Follow a title (automatic downloads, off by default)', () => {
     expect(on.status).toBe(200)
     expect(on.body.data).toEqual(expect.objectContaining({ enabled: true, known: [1, 2, 3], options: { lang: 'VF' } }))
     // Nothing new: nothing queued
-    const before = (await query<{ n: number }>('SELECT COUNT(*)::int AS n FROM downloads')).rows[0].n
+    // (this title's jobs only: the other suites add theirs to the same table meanwhile)
+    const mine = async () => (await query<{ n: number }>('SELECT COUNT(*)::int AS n FROM downloads WHERE source_id = $1', [id])).rows[0].n
+    const before = await mine()
     expect(await checkDueFollows(true)).toBe(0)
     // Two chapters come out on the site
     fs.writeFileSync(path.join(DIR, 'count.txt'), '5')
     expect(await checkDueFollows(true)).toBe(2)
     const { rows } = await query<{ selection: { chapters: number[] }; status: string }>(
-      'SELECT selection, status FROM downloads ORDER BY created_at DESC LIMIT 1')
+      'SELECT selection, status FROM downloads WHERE source_id = $1 ORDER BY created_at DESC LIMIT 1', [id])
     expect(rows[0].selection.chapters).toEqual([4, 5])
-    expect((await query('SELECT COUNT(*)::int AS n FROM downloads')).rows[0].n).toBe(before + 1)
+    expect(await mine()).toBe(before + 1)
     // Switched off: no more checks
     await request(app).put('/api/downloads/follows').set(admin).send({ id, enabled: false })
     fs.writeFileSync(path.join(DIR, 'count.txt'), '7')
