@@ -18,6 +18,7 @@ import RenameRows from './RenameRows'
 import ParallelRow from './ParallelRow'
 import SiteRows from './SiteRows'
 import TwoFactorGroup from './TwoFactorGroup'
+import ServerGroup from './ServerGroup'
 import { useAccess } from '@/components/shell/access'
 import { ACCESS_LABEL } from '@/services/usersService'
 import { DevicesGroup, SignInsGroup, UsersGroup } from './AccountsGroups'
@@ -126,6 +127,9 @@ export default function SettingsPage() {
           <SiteRows name="films" />
           <SiteRows name="movix" />
         </Group>}
+
+        {/* The machine itself: admins */}
+        {isAdmin && !access.iptvHost && <ServerGroup />}
 
         {/* Notifications: the downloads (and, for admins, new devices): with the media */}
         {access.media && <NotificationsGroup />}

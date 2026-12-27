@@ -253,7 +253,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   Node.js: 26 LTS on the server and in the CI (`scripts/node-upgrade.sh [major]`: runs as its own systemd unit `nexus-node-upgrade` —
   Nexus, hence its Terminal, restarts during it —, NodeSource, `pm2 update`, deploy.sh under the auto-deploy lock);
   @types/node follows the server's major (Dependabot ignores ≥ 27); undici ≥ 7 needs `proxyTunnel: true` for the IPTV VPN.
-  Settings › Version compares interface and server commits.
+  Settings › Version compares interface and server commits. Réglages › Serveur « Écran du serveur » (admins): the same pattern —
+  `services/serverScreen.ts` (`GET|PUT /api/system/screen`) only writes `logs/.screen-request`, the root unit `nexus-server-screen.path`
+  (`scripts/server-screen.sh`, installed by deploy.sh when `sudo -n` works, else once by hand) runs setterm on tty1 and answers in
+  `logs/.screen-state` (written through a renamed new file, never a link); the last choice again at boot.
 - **Frontend** (`frontend/src`): React Router pages in `pages/` (lazy, except Aperçu / login; `vite.config.ts` puts the libraries
   the shell needs in `react` / `motion` / `libs` chunks, kept in the cache across deploys — a library of one page stays out of them), React Query for server state,
   Zustand (`stores/authStore.ts`: session, appearance), API calls in `services/`. Shell:

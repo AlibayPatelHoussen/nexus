@@ -303,6 +303,15 @@ if [ -d /etc/logrotate.d ]; then
   fi
 fi
 
+# ── The server's screen on / off from Réglages › Serveur (a root unit: scripts/server-screen.sh) ──
+if [ -d /etc/systemd/system ] && [ ! -e /etc/systemd/system/nexus-server-screen.path ]; then
+  if sudo -n true 2>/dev/null && sudo -n bash scripts/server-screen.sh install >/dev/null 2>&1; then
+    echo "🖥️  Server screen: on / off from Réglages › Serveur"
+  else
+    echo "⚠️  Server screen switch not installed yet. Once:  sudo bash scripts/server-screen.sh install"
+  fi
+fi
+
 # ── Apply schema / pending migrations (as postgres superuser) ──
 echo "🗄️  Running DB migrations..."
 bash scripts/migrate-db.sh nexus
