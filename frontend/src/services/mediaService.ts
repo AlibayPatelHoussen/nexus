@@ -1,5 +1,6 @@
 import { api } from './api'
 import { isOfflineTitle, offlineMedia } from './offlineManga'
+import { isOfflineVideoTitle } from './offlineVideo'
 import type { MediaItem, Episode, Chapter } from '@/types'
 
 export interface WatchHistoryItem extends Pick<MediaItem, 'id' | 'type' | 'title' | 'posterPath' | 'year'> {
@@ -67,12 +68,13 @@ export const mediaService = {
   },
 
   async getById(id: string): Promise<MediaItem & { episodes?: Episode[]; chapters?: Chapter[] }> {
-    // A manga kept offline: shown as last seen when the server cannot be reached (a short wait at most)
-    const kept = isOfflineTitle(id)
+    // A manga / a film / episodes kept offline: shown as last seen when the server cannot be reached (a short wait at most)
+    const kept = isOfflineTitle(id) || isOfflineVideoTitle(id)
     try {
       const { data } = await api.get<{ success: boolean; data: MediaItem & { episodes?: Episode[]; chapters?: Chapter[] } }>(`/media/${id}`, kept ? { timeout: 8000 } : undefined)
       return data.data
     } catch (err) {
+      // (the same store for both: services/readerCache)
       const copy = kept && !(err as { response?: unknown }).response ? await offlineMedia(id) : null
       if (copy) return copy
       throw err

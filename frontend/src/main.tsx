@@ -11,6 +11,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { registerServiceWorker } from '@/services/pushService'
 import { installNativeFeel } from '@/services/nativeFeel'
 import { clearOffline } from '@/services/offlineManga'
+import { clearOfflineVideos } from '@/services/offlineVideo'
 import './index.css'
 
 // Errors nothing caught go to the server's log
@@ -32,7 +33,7 @@ const queryClient = new QueryClient({
 
 // Signed out: nothing of that account stays in memory for the next one (its queue, its lists)
 useAuthStore.subscribe((state, prev) => {
-  if (prev.isAuth && !state.isAuth) { queryClient.clear(); void clearOffline() }
+  if (prev.isAuth && !state.isAuth) { queryClient.clear(); void clearOffline(); void clearOfflineVideos() }
 })
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

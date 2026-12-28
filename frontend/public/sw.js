@@ -5,7 +5,9 @@
  * - the app itself (index.html + the build's files listed in /app-files.json) is kept in
  *   « nexus-app-<version> » and opens without the server; online, the server's version always wins;
  * - the pictures of the kept mangas (poster, backdrop) are kept in « nexus-offline-images ».
- * The pages of the chapters are kept by the page itself (Cache Storage « nexus-reader-v1 »).
+ * The pages of the chapters are kept by the page itself (Cache Storage « nexus-reader-v1 »), and so are
+ * the films / episodes kept (« nexus-offline-videos », services/offlineVideo.ts): the player's requests
+ * for such a file are answered from the device, any part of it (Range), online too.
  * Switched off everywhere: those caches are deleted, nothing else stays.
  */
 const APP_PREFIX = 'nexus-app-'
@@ -121,6 +123,35 @@ async function picture(request, mediaId) {
   }
 }
 
+/** A film / an episode kept on this device: its file from there (« bytes=a-b » parts, as the server answers) */
+const VIDEOS = 'nexus-offline-videos'
+async function keptVideo(request, path) {
+  let kept = null
+  try {
+    if (await caches.has(VIDEOS)) kept = await caches.match(`/__offline/video?path=${encodeURIComponent(path)}`, { cacheName: VIDEOS })
+  } catch { /* no cache */ }
+  if (!kept) return fetch(request)
+  const blob = await kept.blob()
+  const type = kept.headers.get('Content-Type') || 'video/mp4'
+  const size = blob.size
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '')
+  if (!range) {
+    return new Response(blob, { status: 200, headers: { 'Content-Type': type, 'Content-Length': String(size), 'Accept-Ranges': 'bytes' } })
+  }
+  const start = range[1] === '' ? Math.max(0, size - Number(range[2] || 0)) : Number(range[1])
+  const end = range[1] !== '' && range[2] !== '' ? Math.min(Number(range[2]), size - 1) : size - 1
+  if (start >= size || start > end) {
+    return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } })
+  }
+  return new Response(blob.slice(start, end + 1), {
+    status: 206,
+    headers: {
+      'Content-Type': type, 'Content-Length': String(end - start + 1), 'Accept-Ranges': 'bytes',
+      'Content-Range': `bytes ${start}-${end}/${size}`,
+    },
+  })
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET') return
@@ -128,6 +159,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return
   if (req.mode === 'navigate' && !url.pathname.startsWith('/api/')) { event.respondWith(page(req)); return }
   if (url.pathname.startsWith('/assets/')) { event.respondWith(asset(req)); return }
+  if (url.pathname === '/api/files/stream' && url.searchParams.get('path')) {
+    event.respondWith(keptVideo(req, url.searchParams.get('path')))
+    return
+  }
   const m = url.pathname.match(/^\/api\/images\/media\/([^/]+)\//)
   if (m) event.respondWith(picture(req, m[1]))
 })

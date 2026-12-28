@@ -27,6 +27,7 @@ import { useFavorites } from '@/hooks/useFavorites'
 import { useAutoScan } from '@/hooks/useAutoScan'
 import { useLibraryScan } from '@/hooks/useLibraryScan'
 import { offlineTitles } from '@/services/offlineManga'
+import { offlineVideoTitles } from '@/services/offlineVideo'
 
 export interface BrowserTab {
   key:       string
@@ -119,8 +120,12 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
     enabled: hasFilters,
   })
 
-  // No connection: the mangas kept on this device (« Hors ligne ») can still be read
-  const { data: keptTitles } = useQuery({ queryKey: ['offline-titles'], queryFn: offlineTitles, enabled: books && isError, gcTime: 0 })
+  // No connection: the mangas / films / episodes kept on this device (« Hors ligne ») still open
+  const { data: keptTitles } = useQuery({
+    queryKey: ['offline-titles', books ? 'books' : type],
+    queryFn:  async () => books ? offlineTitles() : (await offlineVideoTitles()).filter((m) => m.type === type),
+    enabled:  isError, gcTime: 0,
+  })
 
   const items = useMemo(() => catalog?.items ?? [], [catalog])
   const favorites = useFavorites()
@@ -276,7 +281,7 @@ export default function MediaBrowser({ title, tabs, yearFilter, emptyIcon, video
     content = (
       <div>
         <EmptyState className="py-8" icon={<WifiOff strokeWidth={1.25} />} title="Pas de connexion"
-          message="Les mangas gardés sur cet appareil restent lisibles." />
+          message={books ? 'Les mangas gardés sur cet appareil restent lisibles.' : 'Ce qui est gardé sur cet appareil se regarde quand même.'} />
         <MediaRow title="Sur cet appareil" items={keptTitles} kind={shelf} />
       </div>
     )

@@ -221,6 +221,13 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   Scans library (/manga, « Manga » before) shows « Sur cet appareil » without a connection. `public/sw.js` keeps the app shell (`app-files.json`
   from the Vite plugin, cache `nexus-app-<version>`, matched with `ignoreVary`) and the kept titles' artwork, only
   while a title is kept (page → SW message `offline`). Only Nexus refusing the session (401 on the refresh, `sessionRefused` in `services/api.ts`) signs out: no connection, a server restarting (500 / 502 / Cloudflare 52x) or 429 never does.
+- **Films / episodes offline** (PWA, chosen one by one, kept until removed): the round ↓ of a film's `DetailHero`, « Garder sur
+  cet appareil » in an episode's menu (`EpisodesSection`, badge on its still), `components/media/deviceVideo.tsx`.
+  `services/offlineVideo.ts` puts the file itself (the version the player would pick; only files played as they are — `play-info`
+  `direct`) in Cache Storage `nexus-offline-videos` under its path (`videoKey`), the title's JSON beside the mangas' (`media/<id>`),
+  the list in localStorage (`offlineIndex.ts` `readVideos`); `public/sw.js` answers `/api/files/stream?path=` for a kept file from
+  the device, Range parts included (jumps offline). Offline: `getById` falls back to the copy, `PlayerPage` plays with a placeholder
+  stream token, the libraries show « Sur cet appareil »; a file the system took back is downloaded again (`checkKept`).
 - **Names for Jellyfin** (`services/renamer.ts`, `routes/rename.ts` → `/api/library/rename`, admins; UI
   `pages/settings/RenameRows.tsx`): films `Titre (Année) [tmdbid-N]/Titre (Année).ext`, shows `Titre (Année) [tmdbid-N]/Season NN/Titre
   SNNEMM.ext`. `planRenames` (preview) / `applyRenames` (under `MediaScanner.exclusive('rename')`): files moved (sudo fallback),

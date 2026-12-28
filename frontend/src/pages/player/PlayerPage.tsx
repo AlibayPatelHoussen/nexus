@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft } from 'lucide-react'
 import { mediaService } from '@/services/mediaService'
 import { getStreamToken } from '@/services/streamToken'
+import { isOfflineVideoTitle } from '@/services/offlineVideo'
 import { useAuthStore } from '@/stores/authStore'
 import { formatBytes, formatDuration } from '@/utils'
 import VideoPlayer from './VideoPlayer'
@@ -16,6 +17,9 @@ import type { Episode } from '@/types'
 import { regularEpisodes, watchState } from '@/components/media/watchState'
 import { pickEpisodeVersion, pickVersion, readSeriesLang, readVersionPref, saveSeriesLang, saveVersionPref, versionDetails, versionLang } from '@/components/media/filmVersions'
 import { readAudioPref } from './subtitleChoice'
+
+/** The stream token without a connection (a kept file: the service worker does not check it) */
+const OFFLINE_TOKEN = 'offline'
 
 /** Human-readable reason why the playback authorisation failed. */
 function describeTokenError(err: unknown): string {
@@ -101,8 +105,13 @@ export default function PlayerPage() {
   const userId = useAuthStore((s) => s.user?.id)
   const { data: streamToken, error: streamTokenError, refetch: retryToken } = useQuery({
     queryKey:  ['stream-token', userId],
-    queryFn:   getStreamToken,
-    staleTime: 60 * 60 * 1000,
+    // Without a connection, a film / an episode kept on this device still plays (the service worker
+    // answers from the device: any token will do), the next attempt asks the server again
+    queryFn:   () => getStreamToken().catch((err: unknown) => {
+      if (id && isOfflineVideoTitle(id) && !(err as { response?: unknown }).response) return OFFLINE_TOKEN
+      throw err
+    }),
+    staleTime: (q) => (q.state.data === OFFLINE_TOKEN ? 0 : 60 * 60 * 1000),
     retry:     1,
   })
 

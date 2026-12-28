@@ -59,3 +59,44 @@ export function keptMediaIds(index = readIndex()): string[] {
 export function pinnedChapterIds(): Set<string> {
   return new Set(Object.keys(readIndex().chapters))
 }
+
+// ─── Videos kept on this device (films, episodes: services/offlineVideo.ts) ───
+export interface OfflineVideo {
+  mediaId:  string
+  /** The episode (null: the film) */
+  episodeId: string | null
+  /** The file kept (the player asks for it by its path: the service worker answers from the device) */
+  path:     string
+  title:    string
+  /** « S1 · É3 — Titre » for an episode */
+  label:    string | null
+  bytes:    number
+  /** Downloaded whole (false: chosen, still to come or stopped) */
+  done:     boolean
+  at:       number
+}
+
+const VIDEOS_KEY = 'nexus-offline-videos-v1'
+
+export function readVideos(): Record<string, OfflineVideo> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(VIDEOS_KEY) || 'null') as Record<string, OfflineVideo> | null
+    return raw && typeof raw === 'object' ? raw : {}
+  } catch { return {} }
+}
+
+export function writeVideos(change: (videos: Record<string, OfflineVideo>) => void): Record<string, OfflineVideo> {
+  const videos = readVideos()
+  change(videos)
+  try { localStorage.setItem(VIDEOS_KEY, JSON.stringify(videos)) } catch { /* private mode, full */ }
+  return videos
+}
+
+export function clearVideos() {
+  try { localStorage.removeItem(VIDEOS_KEY) } catch { /* private mode */ }
+}
+
+/** Titles with a video kept (or chosen) on this device */
+export function keptVideoMediaIds(videos = readVideos()): string[] {
+  return [...new Set(Object.values(videos).map((v) => v.mediaId))]
+}
