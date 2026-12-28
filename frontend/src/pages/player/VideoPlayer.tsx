@@ -19,6 +19,7 @@ import {
 import {
   browserPick, channelsLabel, pickAudio, pickTrack, readAudioPref, readPref, saveAudioPref, savePref, variantOf,
 } from './subtitleChoice'
+import { trickplayTile, useTrickplay } from './trickplay'
 
 interface Props {
   /** Video file on the server */
@@ -137,6 +138,9 @@ export default function VideoPlayer({
   const [showControls, setShowControls] = useState(true)
   const [scrubbing,    setScrubbing]    = useState(false)
   const [scrubHover,   setScrubHover]   = useState(false)
+  /** Mouse over the bar: the time under it (its picture shows above) */
+  const [hoverTime,    setHoverTime]    = useState<number | null>(null)
+  const trick = useTrickplay(filePath, streamToken)
   const [buffered,     setBuffered]     = useState(0)
   const [error,        setError]        = useState<string | null>(null)
   const [loading,      setLoading]      = useState(true)
@@ -1186,7 +1190,8 @@ export default function VideoPlayer({
             style={{ height: 24, touchAction: 'none' }}
             onPointerDown={onScrubStart}
             onMouseEnter={() => setScrubHover(true)}
-            onMouseLeave={() => setScrubHover(false)}
+            onMouseLeave={() => { setScrubHover(false); setHoverTime(null) }}
+            onPointerMove={(e) => { if (e.pointerType === 'mouse') setHoverTime(scrubPosition(e.clientX)) }}
             role="slider"
             aria-label="Position dans la vidéo"
             aria-valuemin={0}
@@ -1200,6 +1205,29 @@ export default function VideoPlayer({
             <div className="absolute left-0 rounded-full" style={{ width: `${bufPct}%`, height: thumbVisible ? 6 : 4, background: 'rgba(255,255,255,.32)', transition: 'height 150ms' }} />
             <div className="absolute left-0 rounded-full bg-white" style={{ width: `${pct}%`, height: thumbVisible ? 6 : 4, transition: 'height 150ms' }} />
             <div className="absolute rounded-full bg-white pointer-events-none" style={{ left: `${pct}%`, transform: 'translateX(-50%)', width: thumbVisible ? 12 : 0, height: thumbVisible ? 12 : 0, boxShadow: '0 1px 4px rgba(0,0,0,.4)', transition: 'width 150ms, height 150ms' }} />
+            {trick && duration > 0 && (scrubbing || hoverTime != null) && (() => {
+              // The picture at the time under the finger / the mouse, above the bar (Apple TV, Jellyfin)
+              const t = scrubbing ? current : hoverTime!
+              const tile = trickplayTile(trick.info, t)
+              const w = touch ? 144 : 192
+              const h = Math.round(w / Math.min(2.4, Math.max(1, trick.info.aspect)))
+              // Above the whole control bar, not over its buttons
+              const lift = scrubberRef.current && barRef.current
+                ? Math.max(0, scrubberRef.current.getBoundingClientRect().top - barRef.current.getBoundingClientRect().top) : 0
+              return (
+                <div className="absolute pointer-events-none flex flex-col items-center gap-1" aria-hidden="true"
+                  style={{ bottom: `calc(100% + ${lift + 10}px)`, left: `clamp(${w / 2}px, ${(t / duration) * 100}%, calc(100% - ${w / 2}px))`, transform: 'translateX(-50%)' }}>
+                  <div className="rounded-small overflow-hidden bg-black"
+                    style={{
+                      width: w, height: h, boxShadow: '0 0 0 1px rgba(255,255,255,.25), 0 6px 20px rgba(0,0,0,.5)',
+                      backgroundImage: `url("${trick.url(tile.sheet)}")`,
+                      backgroundSize: `${trick.info.cols * 100}% ${trick.info.rows * 100}%`,
+                      backgroundPosition: `${tile.x}% ${tile.y}%`,
+                    }} />
+                  <span className="text-[12px] font-semibold text-white tabular" style={{ textShadow: '0 1px 3px rgba(0,0,0,.8)' }}>{fmt(t)}</span>
+                </div>
+              )
+            })()}
           </div>
           <span className="w-[40px] sm:w-[44px]">-{fmt(Math.max(0, duration - current))}</span>
           <button type="button" className={`${touch ? '' : 'sm:hidden '}w-9 h-9 -mr-1 grid place-items-center rounded-full active:bg-white/20 text-white`} onClick={toggleFullscreen} aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}>

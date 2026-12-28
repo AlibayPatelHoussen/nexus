@@ -21,6 +21,7 @@ import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../uti
 import { query } from '../config/database'
 import { archivePages, chapterKind } from '../services/chapters'
 import { audioTracks, listSubtitles, subtitleVtt } from '../services/subtitles'
+import { sheetFile, trickplay } from '../services/trickplay'
 import {
   decide, getJob, hasFfmpeg, jobStatus, probe, rewritePlaylist, segmentFile, startJob, stopJob,
   vodPlaylist, waitForPlaylist, type ClientCaps,
@@ -148,6 +149,27 @@ router.get('/play-info', authenticateStream, requireMedia, probeLimiter, asyncHa
     // Unreadable by ffprobe: let the browser try the file as-is
     res.json({ success: true, data: { mode: 'direct', duration: null, video: null, audio: null, reason: `probe failed: ${(err as Error).message}`, ffmpeg: true, audioTracks: [] } })
   }
+}))
+
+// ─── SCRUB PICTURES: the picture at each time, above the player's bar (services/trickplay.ts) ──
+router.get('/trickplay', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  const filePath = await resolveReadable(req)
+  await readable(filePath)
+  res.json({ success: true, data: await trickplay(filePath) })
+}))
+
+router.get('/trickplay/sheet', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  const filePath = await resolveReadable(req)
+  await readable(filePath)
+  const sheet = await sheetFile(filePath, Number(req.query.n))
+  if (!sheet) throw new NotFoundError('Sheet')
+  const { handle, size } = await openToRead(sheet)
+  // Same file, same pictures (a replaced video gets other ones): the browser keeps them
+  res.writeHead(200, {
+    'Content-Length': size, 'Content-Type': 'image/jpeg', 'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, max-age=604800',
+  })
+  await send(req, res, handle)
 }))
 
 // ─── SUBTITLES: files next to the video and text tracks inside it, as WebVTT ──

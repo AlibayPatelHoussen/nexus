@@ -282,6 +282,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   (`pages/player/subtitleChoice.ts`, localStorage). « Langue » (same panel) for several sound tracks: `play-info.audioTracks`,
   Safari's `audioTracks`, else converted with `POST /api/files/transcode?audio=N` (`-map 0:a:N`); the sound kept per device
   (`nexus-audio`: fr / vo), subtitles per folder and sound (`pickTrack(…, audioLang)`).
+  Pictures on the player's bar (`pages/player/trickplay.ts`, Jellyfin's « trickplay »): `services/trickplay.ts` makes once per video
+  (first opening, background, one at a time, `nice`) sheets of 10 × 10 pictures 240 px wide, one every 10 s (more for long films:
+  720 at most), from the keyframes only, counted (none after the last keyframe); `GET /api/files/trickplay|trickplay/sheet`;
+  `cache/trickplay/<key>`, trimmed by `cacheCleanup.ts` (60 days unopened, 2 Go). Shown above the control bar while dragging / hovering.
   Manga reader (`pages/player/MangaReaderPage.tsx`): on touch screens its own zoom (`components/media/readerZoom.ts`:
   pinch, double tap via `utils/doubleTap.ts`; vertical = the column's width, page by page = transform + pan, `PageFlip`
   `isLocked` while enlarged); the browser's page zoom is blocked there (`gesturestart`, two-finger `touchmove`).
