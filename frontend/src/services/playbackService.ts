@@ -102,6 +102,19 @@ export async function getSubtitles(path: string): Promise<SubtitleTrack[]> {
   return data.data
 }
 
+/** Pictures of the player's bar (one every `interval` s, on sheets of cols × rows): made once per video */
+export interface Trickplay { interval: number; count: number; cols: number; rows: number; aspect: number; sheets: number }
+export type TrickplayState = { ready: true; info: Trickplay } | { ready: false; reason?: 'none' | 'failed' }
+
+export async function getTrickplay(path: string): Promise<TrickplayState> {
+  const { data } = await api.get<{ success: boolean; data: TrickplayState }>('/files/trickplay', { params: { path } })
+  return data.data
+}
+
+export function trickplaySheetUrl(path: string, n: number, streamToken: string): string {
+  return withStreamToken(`/api/files/trickplay/sheet?${new URLSearchParams({ path, n: String(n) })}`, streamToken)
+}
+
 /** WebVTT of a track; `offset`: start of the converted stream in the film (its cues move that much earlier) */
 export function subtitleUrl(path: string, track: string, streamToken: string, offset = 0): string {
   const q = new URLSearchParams({ path, track })

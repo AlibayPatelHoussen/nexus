@@ -6,6 +6,7 @@ import { purgeExpiredSessions } from './push'
 import { logger } from '../utils/logger'
 import { imageCacheDir, isRemote } from './images'
 import { pageCacheDir } from './pageImages'
+import { trickplayDir } from './trickplay'
 
 /**
  * The caches empty themselves, once a day (after a start, then every 24 h):
@@ -17,6 +18,10 @@ import { pageCacheDir } from './pageImages'
  * - mangas' pages (`cache/pages/<chapter>`, converted for the reader): a chapter gone from the library
  *   goes at once, a page not read for PAGE_CACHE_UNUSED_DAYS (30) too; above PAGE_CACHE_MAX_MB (2 Go),
  *   the least recently read first.
+ *
+ * - the pictures of the players' bars (`cache/trickplay/<video>`): a video not opened for
+ *   TRICKPLAY_CACHE_UNUSED_DAYS (60) loses them; above TRICKPLAY_CACHE_MAX_MB (2 Go), the least recently
+ *   opened first (made again when it is opened).
  *
  * A cached file's date is the last time it was served (`markUsed`). Files being written (`.tmp`)
  * are left alone for an hour.
@@ -131,8 +136,48 @@ export async function cleanPageCache(now = Date.now()): Promise<CleanResult> {
   return { removed: out.removed + r.removed, freed: out.freed + r.freed, kept: r.kept, bytes: r.bytes }
 }
 
+/** Bars' pictures: a folder per video, its info.json's date = the last time the video was opened. */
+export async function cleanTrickplayCache(now = Date.now()): Promise<CleanResult> {
+  const out: CleanResult = { removed: 0, freed: 0, kept: 0, bytes: 0 }
+  const videos: { dir: string; size: number; used: number }[] = []
+  for (const dir of await list(trickplayDir())) {
+    const files = await list(dir)
+    let size = 0
+    for (const f of files) size += (await fs.stat(f).catch(() => null))?.size ?? 0
+    const info = await fs.stat(path.join(dir, 'info.json')).catch(() => null)
+    // Being made (.tmp-<pid>), or left by a stop in the middle: an hour, then it goes
+    const used = info?.mtimeMs ?? (await fs.stat(dir).catch(() => null))?.mtimeMs ?? 0
+    if (!info && now - used < HOUR) continue
+    videos.push({ dir, size, used: info ? used : 0 })
+  }
+  const drop = async (v: (typeof videos)[number]) => {
+    await fs.rm(v.dir, { recursive: true, force: true })
+    out.removed++
+    out.freed += v.size
+  }
+  const unused = num(process.env.TRICKPLAY_CACHE_UNUSED_DAYS, 60) * DAY
+  const left: typeof videos = []
+  for (const v of videos) {
+    if (now - v.used > unused) await drop(v)
+    else left.push(v)
+  }
+  let total = left.reduce((a, v) => a + v.size, 0)
+  const max = num(process.env.TRICKPLAY_CACHE_MAX_MB, 2048) * MB
+  if (total > max) {
+    left.sort((a, b) => a.used - b.used)
+    while (total > max * 0.9 && left.length) {
+      const v = left.shift()!
+      await drop(v)
+      total -= v.size
+    }
+  }
+  out.kept = left.length
+  out.bytes = total
+  return out
+}
+
 export async function cleanCaches() {
-  for (const [name, clean] of [['images', cleanImageCache], ['pages', cleanPageCache]] as const) {
+  for (const [name, clean] of [['images', cleanImageCache], ['pages', cleanPageCache], ['trickplay', cleanTrickplayCache]] as const) {
     try {
       const r = await clean()
       if (r.removed) logger.info(`Cache ${name}: ${r.removed} file(s) removed (${Math.round(r.freed / MB)} Mo), ${r.kept} kept (${Math.round(r.bytes / MB)} Mo)`)
