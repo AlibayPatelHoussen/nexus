@@ -304,7 +304,9 @@ if [ -d /etc/logrotate.d ]; then
 fi
 
 # ── The server's screen on / off from Réglages › Serveur (a root unit: scripts/server-screen.sh) ──
-if [ -d /etc/systemd/system ] && [ ! -e /etc/systemd/system/nexus-server-screen.path ]; then
+# (installed again when a part is missing: the « kept off » timer came after the first version)
+if [ -d /etc/systemd/system ] && { [ ! -e /etc/systemd/system/nexus-server-screen.path ] \
+     || [ ! -e /etc/systemd/system/nexus-server-screen-keep.timer ]; }; then
   if sudo -n true 2>/dev/null && sudo -n bash scripts/server-screen.sh install >/dev/null 2>&1; then
     echo "🖥️  Server screen: on / off from Réglages › Serveur"
   else
