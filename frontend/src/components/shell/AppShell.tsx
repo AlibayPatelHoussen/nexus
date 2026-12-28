@@ -16,6 +16,7 @@ import { useRouteMotion } from './useRouteMotion'
 import { useAccess } from './access'
 import { authService } from '@/services/authService'
 import { startOfflineSync } from '@/services/offlineManga'
+import { startOfflineVideos } from '@/services/offlineVideo'
 import EmptyState from '@/components/ui/EmptyState'
 import Button from '@/components/ui/Button'
 import { RadioTower } from 'lucide-react'
@@ -45,7 +46,7 @@ export default function AppShell() {
   }, [updateUser])
 
   // Mangas kept offline: what was left to download (and again when the connection comes back)
-  useEffect(() => { if (access.media) startOfflineSync() }, [access.media])
+  useEffect(() => { if (access.media) { startOfflineSync(); startOfflineVideos() } }, [access.media])
 
   // « IPTV seulement » accounts use the IPTV's own address: sent there (to sign in again)
   const iptvOnly = !access.admin && !access.media && !access.iptvHost

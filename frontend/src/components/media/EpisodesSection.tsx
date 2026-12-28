@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import { Check, CheckCheck, ChevronsUpDown, Circle, Languages, ListChecks, Play, Trash2, Tv } from 'lucide-react'
+import { ArrowDownToLine, Check, CheckCheck, ChevronsUpDown, Circle, CircleX, Languages, ListChecks, Play, Trash2, Tv } from 'lucide-react'
 import type { Episode } from '@/types'
 import type { EpisodeProgress } from '@/services/mediaService'
 import Button from '@/components/ui/Button'
@@ -9,6 +9,8 @@ import SelectionBar from '@/components/ui/SelectionBar'
 import { useContextMenu } from '@/components/ui/useContextMenu'
 import type { MenuItem } from '@/components/ui/ContextMenu'
 import { useShell } from '@/components/shell/shellContext'
+import type { VideoMark } from '@/services/offlineVideo'
+import { DeviceMarkIcon, deviceMarkLabel } from './deviceVideo'
 import { cn, formatDuration } from '@/utils'
 import { episodesUpTo } from './watchState'
 
@@ -25,6 +27,8 @@ interface Props {
   onMark:          (episodeIds: string[], watched: boolean) => Promise<void>
   /** « Supprimer » (admins): the episodes' files, with their versions; true once deleted */
   onDelete?:       (episodeIds: string[], name: string) => Promise<boolean>
+  /** « Garder sur cet appareil » (menu), and the episode's state on this device (on its still) */
+  onDevice?:       { mark: (ep: Episode) => VideoMark; act: (ep: Episode) => void }
 }
 
 const seasonLabel = (s: number) => (s === 0 ? 'Spéciaux' : `Saison ${s}`)
@@ -32,7 +36,7 @@ const episodesWord = (n: number) => `${n} épisode${n > 1 ? 's' : ''}`
 
 /** Season picker + episodes (whole still, number and title, synopsis, progress). What is watched shows « Vu »;
  *  « Sélectionner » (or a long press / right click on an episode) marks episodes watched or not at once. */
-export default function EpisodesSection({ episodes, seasons, activeSeason, onSeasonChange, progress, nextEpisodeId, onPlay, onMark, onDelete }: Props) {
+export default function EpisodesSection({ episodes, seasons, activeSeason, onSeasonChange, progress, nextEpisodeId, onPlay, onMark, onDelete, onDevice }: Props) {
   const [broken, setBroken] = useState<Set<string>>(new Set())
   const { device } = useShell()
   const phone = device === 'phone'
@@ -87,6 +91,14 @@ export default function EpisodesSection({ episodes, seasons, activeSeason, onSea
     try { if (await onDelete(ids, name)) stopSelecting() } finally { setBusy(false) }
   }
 
+  function deviceItem(ep: Episode): MenuItem {
+    const mark = onDevice!.mark(ep)
+    const label = !mark ? 'Garder sur cet appareil'
+      : mark.kind === 'kept' ? 'Retirer de cet appareil'
+        : mark.kind === 'waiting' && mark.error ? 'Pas encore sur cet appareil…' : 'Arrêter le téléchargement'
+    return { label, icon: !mark ? <ArrowDownToLine /> : <CircleX />, onSelect: () => onDevice!.act(ep) }
+  }
+
   function itemsFor(ep: Episode): MenuItem[] {
     if (selecting) return [{ label: 'Sélectionner jusqu’ici', icon: <ListChecks />, onSelect: () => toggle(ep.id, true) }]
     const p = progress.get(ep.id)
@@ -104,6 +116,7 @@ export default function EpisodesSection({ episodes, seasons, activeSeason, onSea
       seasonDone
         ? { label: `Marquer la ${seasonLabel(activeSeason).toLowerCase()} comme non vue`, icon: <Circle />, onSelect: () => void mark(list.map((e) => e.id), false) }
         : { label: `Marquer la ${seasonLabel(activeSeason).toLowerCase()} comme vue`, icon: <CheckCheck />, onSelect: () => void mark(list.map((e) => e.id), true) },
+      ...(onDevice ? [deviceItem(ep)] : []),
       { separator: true },
       { label: 'Sélectionner', icon: <ListChecks />, onSelect: () => { setSelecting(true); toggle(ep.id) } },
       ...(onDelete ? [{ label: 'Supprimer l’épisode…', icon: <Trash2 />, destructive: true, onSelect: () => void remove([ep.id]) }] : []),
@@ -183,6 +196,7 @@ export default function EpisodesSection({ episodes, seasons, activeSeason, onSea
               const title  = ep.title || `Épisode ${ep.episodeNumber}`
               const still  = ep.thumbnailPath && !broken.has(ep.id) ? ep.thumbnailPath : null
               const on     = selected.has(ep.id)
+              const mark   = onDevice?.mark(ep) ?? null
               return (
                 <button
                   key={ep.id}
@@ -217,6 +231,11 @@ export default function EpisodesSection({ episodes, seasons, activeSeason, onSea
                     {pct > 0 && !done && (
                       <span className="absolute inset-x-2.5 bottom-2.5 h-[3px] rounded-full overflow-hidden bg-white/35">
                         <span className="block h-full rounded-full bg-white" style={{ width: `${pct}%` }} />
+                      </span>
+                    )}
+                    {mark && !selecting && (
+                      <span className="absolute top-2 left-2 w-6 h-6 rounded-full grid place-items-center glass-clear text-white" role="img" aria-label={deviceMarkLabel(mark)} title={deviceMarkLabel(mark)}>
+                        {mark.kind === 'kept' ? <ArrowDownToLine size={13} strokeWidth={2.5} aria-hidden="true" /> : <DeviceMarkIcon mark={mark} size={13} />}
                       </span>
                     )}
                     {done && (

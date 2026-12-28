@@ -37,6 +37,10 @@ import { Group, ListRow } from '@/components/ui/GroupedList'
 import { useAuthStore } from '@/stores/authStore'
 import { rating, useDeleteFromLibrary, useDeleteParts } from '@/components/media/mediaActions'
 import { cn } from '@/utils'
+import { motion } from 'framer-motion'
+import { spring } from '@/design/motion'
+import { DeviceMarkIcon, deviceMarkLabel, useDeviceVideo } from '@/components/media/deviceVideo'
+import { keyOf, markOf, offlineVideoSupported, useOfflineVideoState } from '@/services/offlineVideo'
 
 /** Where the back button leads (the library of this kind of title) */
 function libraryOf(type?: MediaItem['type']): { to: string; label: string } {
@@ -72,6 +76,8 @@ export default function MediaDetailPage() {
   const versionMenu = useContextMenu()
   const removeFromLibrary = useDeleteFromLibrary()
   const deleteParts = useDeleteParts()
+  const deviceVideo = useDeviceVideo()
+  const deviceState = useOfflineVideoState()
 
   const { data: media, isLoading, isError, refetch, isPlaceholderData } = useQuery({
     queryKey: ['media', id],
@@ -223,6 +229,30 @@ export default function MediaDetailPage() {
     setChosenLang(lang)
     saveSeriesLang(media!.id, lang)
   }
+
+  // « Garder sur cet appareil »: a film (the version the play button starts), an episode (the one the player picks)
+  const filmPath = currentVersion?.filePath ?? media.filePath
+  const deviceButton = !isShow && !isReading && filmPath && offlineVideoSupported()
+    ? (size: string) => {
+      const mark = markOf(deviceState, keyOf(media.id))
+      const label = deviceMarkLabel(mark)
+      return (
+        <motion.button type="button" onClick={() => void deviceVideo(mark, media, filmPath)}
+          whileTap={{ scale: 0.9 }} transition={spring.press}
+          className={cn(size, 'shrink-0 grid place-items-center rounded-full glass-clear')}
+          aria-label={label} title={label}>
+          <DeviceMarkIcon mark={mark} size={phone ? 22 : 19} />
+        </motion.button>
+      )
+    }
+    : undefined
+  const episodeDevice = isShow && offlineVideoSupported() ? {
+    mark: (ep: Episode) => markOf(deviceState, keyOf(media.id, ep.id)),
+    act:  (ep: Episode) => {
+      const v = ep.versions?.length ? pickEpisodeVersion(ep.versions, readSeriesLang(media.id), readAudioPref()) : undefined
+      void deviceVideo(markOf(deviceState, keyOf(media.id, ep.id)), media, v?.filePath ?? ep.filePath, ep)
+    },
+  } : undefined
   async function deleteVersion(v: MediaVersion) {
     if (!(await removeFromLibrary(media!, { id: v.id, label: v.label }))) return
     // The film's own file gone: its next version is the film now
@@ -320,6 +350,7 @@ export default function MediaDetailPage() {
           onFav={() => favorites.toggle(media)}
           favBusy={favorites.busy}
           onDownload={openDownload}
+          deviceButton={deviceButton}
           upNext={nextEpisode && isShow && watch.started && !watch.finished ? `S${nextEpisode.season ?? 1}, É${nextEpisode.episodeNumber}${nextEpisode.title ? ` · ${nextEpisode.title}` : ''}` : null}
           versionMenu={seriesLang ? (
             <PullDownMenu
@@ -413,6 +444,7 @@ export default function MediaDetailPage() {
           onPlay={(epId, versionId) => play(epId, undefined, versionId)}
           onMark={markEpisodes}
           onDelete={isAdmin ? (ids, name) => deleteParts(id!, 'episodes', ids, name) : undefined}
+          onDevice={episodeDevice}
         />
       )}
       {isShow && episodes.length === 0 && !isPlaceholderData && (

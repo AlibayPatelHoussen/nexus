@@ -23,6 +23,8 @@ interface DetailHeroProps {
   upNext?:    string | null
   /** A film with several files: its « Version » menu (beside the buttons; under them on iPhone) */
   versionMenu?: React.ReactNode
+  /** A film: « Garder sur cet appareil » (round glass button after « + »), drawn at the size given */
+  deviceButton?: (size: string) => React.ReactNode
 }
 
 const SCRIM = [
@@ -86,7 +88,7 @@ const BLUR_MASK = 'linear-gradient(0deg, #000 0%, #000 30%, transparent 52%)'
  * the round glass « + », the synopsis beside them. The artwork keeps the
  * `media-art` view-transition name: the poster that was clicked grows into it.
  */
-export default function DetailHero({ media, facts, rating, playLabel, canPlay, onPlay, isFav, onFav, favBusy, upNext, onDownload, versionMenu }: DetailHeroProps) {
+export default function DetailHero({ media, facts, rating, playLabel, canPlay, onPlay, isFav, onFav, favBusy, upNext, onDownload, versionMenu, deviceButton }: DetailHeroProps) {
   const { device } = useShell()
   const phone = device === 'phone'
   const art = useRef<HTMLDivElement>(null)
@@ -180,6 +182,7 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
             </button>
             {favButton('w-[50px] h-[50px]')}
             {downloadButton('w-[50px] h-[50px]')}
+            {deviceButton?.('w-[50px] h-[50px]')}
           </div>
           {versionMenu && <div className="self-center mt-3">{versionMenu}</div>}
           {(upNext || media.overview) && (
@@ -227,6 +230,7 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
               </button>
               {favButton('w-11 h-11')}
               {downloadButton('w-11 h-11')}
+              {deviceButton?.('w-11 h-11')}
               {versionMenu}
             </div>
           </div>

@@ -3,7 +3,7 @@ import { getStreamToken, withStreamToken } from './streamToken'
 import {
   PAGE_WIDTH, available, clearReaderCache, deleteChapter, deleteKey, getJson, getPage, putJson, putPage, putPdf, storedNames,
 } from './readerCache'
-import { clearIndex, keptMediaIds, readIndex, writeIndex, type OfflineCount, type OfflineIndex } from './offlineIndex'
+import { clearIndex, keptMediaIds, keptVideoMediaIds, readIndex, writeIndex, type OfflineCount, type OfflineIndex } from './offlineIndex'
 import { chapterVersions } from '@/components/media/chapterVersions'
 import type { Chapter, MediaItem } from '@/types'
 
@@ -46,9 +46,10 @@ export const getState = () => state
 const refreshIndex = (index = readIndex()) => emit({ index })
 
 // ─── The service worker keeps the app itself (and these titles' pictures) ────
-function tellServiceWorker() {
+export function tellServiceWorker() {
   if (!('serviceWorker' in navigator)) return
-  const media = keptMediaIds()
+  // (the videos kept too: services/offlineVideo.ts)
+  const media = [...new Set([...keptMediaIds(), ...keptVideoMediaIds()])]
   void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ type: 'offline', on: media.length > 0, media }))
     .catch(() => {})
 }
