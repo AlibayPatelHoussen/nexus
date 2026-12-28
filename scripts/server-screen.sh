@@ -7,7 +7,10 @@
 #  (« on » / « off »); the systemd unit nexus-server-screen.path sees it
 #  and runs this script as root (« apply »), which wakes or blanks tty1
 #  with setterm and writes logs/.screen-state for Nexus to read.
-#  At boot the last choice is applied again (an « off » screen stays off).
+#  At boot the last choice is applied again, and every minute while it is « off »
+#  (the console lights up again by itself: a kernel message — the Wi-Fi
+#  dongle replugged —, the login prompt shown again when the address
+#  changes, a key pressed): an « off » screen stays off.
 #
 #  sudo bash scripts/server-screen.sh install     install + start
 #  sudo bash scripts/server-screen.sh on | off    now, by hand
@@ -59,6 +62,14 @@ do_apply() {
   if screen "$w" 2>/dev/null; then write_state "$w"; else write_state error; exit 1; fi
 }
 
+# Every minute (timer): blanks it again while « off » is the choice; never wakes it (« on » leaves the
+# console's own blanking alone), writes nothing unless setterm fails
+do_keep() {
+  need_root keep
+  [ "$(wanted)" = off ] || exit 0
+  screen off 2>/dev/null || { write_state error; exit 1; }
+}
+
 do_set() {
   need_root "$1"
   screen "$1" || { echo "❌ setterm a échoué sur $TTY"; exit 1; }
@@ -92,6 +103,27 @@ TimeoutStartSec=30s
 [Install]
 WantedBy=multi-user.target
 EOF
+  cat > /etc/systemd/system/$NAME-keep.service <<EOF
+[Unit]
+Description=Nexus — the server's screen kept off while « off » is the choice
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $DIR/scripts/server-screen.sh keep
+TimeoutStartSec=30s
+EOF
+  cat > /etc/systemd/system/$NAME-keep.timer <<EOF
+[Unit]
+Description=Nexus — the server's screen kept off (every minute)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
+EOF
   cat > /etc/systemd/system/$NAME.path <<EOF
 [Unit]
 Description=Nexus — the server's screen, asked from Réglages
@@ -104,7 +136,7 @@ Unit=$NAME.service
 WantedBy=paths.target
 EOF
   systemctl daemon-reload
-  systemctl enable --now $NAME.path >/dev/null
+  systemctl enable --now $NAME.path $NAME-keep.timer >/dev/null
   # At boot: the last choice again
   systemctl enable $NAME.service >/dev/null
   echo "✅ Écran du serveur : réglable dans Nexus (Réglages › Serveur)"
@@ -112,8 +144,9 @@ EOF
 
 do_uninstall() {
   need_root uninstall
-  systemctl disable --now $NAME.path $NAME.service 2>/dev/null
-  rm -f /etc/systemd/system/$NAME.service /etc/systemd/system/$NAME.path
+  systemctl disable --now $NAME.path $NAME.service $NAME-keep.timer 2>/dev/null
+  rm -f /etc/systemd/system/$NAME.service /etc/systemd/system/$NAME.path \
+        /etc/systemd/system/$NAME-keep.service /etc/systemd/system/$NAME-keep.timer
   systemctl daemon-reload
   echo "✅ Retiré"
 }
@@ -122,6 +155,7 @@ case "${1:-}" in
   install)   do_install ;;
   uninstall) do_uninstall ;;
   apply)     do_apply ;;
+  keep)      do_keep ;;
   on|off)    do_set "$1" ;;
   status)    cat "$STATE" 2>/dev/null || echo "on (jamais changé)" ;;
   *)         echo "Usage : sudo bash $0 install | on | off | status | uninstall"; exit 1 ;;
