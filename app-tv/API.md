@@ -1,0 +1,84 @@
+# What the television apps ask Nexus
+
+Every answer is `{ success: true, data }` or `{ success: false, error, code? }`; `error` is a French sentence to show as it
+is. Code: `backend/src/routes/tvAuth.ts`, `backend/src/routes/tv.ts`, `backend/src/services/tv/`; tests:
+`backend/tests/integration/tv-login.test.ts`, `tv-app.test.ts`, `tv-live.test.ts`.
+
+A television's session may only call `/api/tv…`, `/api/auth/(me|stream-token|refresh|logout)`,
+`/api/files/(stream|subtitle|trickplay/sheet)`, `/api/files/transcode/<id>…` and `/api/iptv/play/…` (`TV_PATHS`,
+`middleware/auth.ts`): anything else is a 403 `TV_SESSION`.
+
+## Signing in
+
+| | |
+|---|---|
+| `POST /api/auth/tv/code` `{ platform: 'roku'\|'android', name, model, app, address }` | 201 `{ code: '47K29P', deviceCode, expiresIn: 600, interval: 3, page, qr }`. `code` is shown as « 47K-29P »; `deviceCode` is the television's secret, never shown; `qr` is a PNG (base64) of `page`, on its white plate with round corners; `address` is the one typed on the television (used when the server does not know its public one) |
+| `POST /api/auth/tv/poll` `{ deviceCode }`, every `interval` seconds | `{ status: 'waiting' }`, `'refused'` or `'expired'` (ask another code), or `{ status: 'ok', accessToken, refreshToken, user }`, once |
+| `POST /api/auth/refresh` `{ refreshToken }` | `{ accessToken }`: 15 minutes; the refresh token stays the same. A 401 means signed out: back to the code. Any other failure (no network, 429, 5xx) does not |
+| `POST /api/auth/logout` `{ refreshToken }` | « Se déconnecter » |
+
+Requests carry `Authorization: Bearer <accessToken>`. On a 401 the app refreshes once and tries again. Pictures
+(`/api/images/…`) need no session. Videos and channels carry their own `token=` in the addresses Nexus gives.
+
+## Screens
+
+`POST /api/tv/start` `{ app, caps }` when the app opens →
+`{ user: { name, initial }, menu: [{ id, label }], home }`. `caps` says what the television plays:
+`{ containers, video, audio, height, tsHevc }`, out of `mp4 mkv webm ts avi` · `h264 hevc hevc10 vp8 vp9 vp910 av1 av110 mpeg2
+mpeg4` · `aac aac6 mp3 mp2 ac3 eac3 dts truehd opus vorbis flac pcm`. Every television plays at least mp4, h264, aac, mp3
+in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglages`, only what the account has and is not empty.
+
+`GET /api/tv/page/<accueil|films|series|animes|youtube|liste|iptv>` →
+`{ style: 'home'|'browse'|'iptv', title, hero: [card], shelves, filters, empty }`
+
+- shelf: `{ id, title, flag?, style: 'poster'|'wide'|'video'|'channel', items: [card], more? }`. `more` is the query of
+  `/api/tv/list`: the shelf ends with « Tout voir ».
+- card: `{ id, act: 'title'|'play'|'channel'|'list', type, title, sub, facts, rating, overview, poster, wide, back, logo,
+  progress, episodeId }`; channel: `{ id, act: 'channel', type: 'channel', title, sub, logo, status, favorite }`.
+- `filters`: `[{ id, label, options: [{ label, note, flag?, more }] }]` (« Catégories », « Pays »).
+- `empty`: `{ title, message }`, else null.
+
+| | |
+|---|---|
+| `GET /api/tv/list?of=films\|series\|animes\|youtube\|iptv&genre=&country=&category=&page=` | `{ id, title, sub, style, items, total, next }`, 60 a page |
+| `GET /api/tv/search?q=` | `{ shelves, empty }` |
+| `GET /api/tv/title/<id>` | `{ card (and full: the whole synopsis), favorite, play: { label, sub, episodeId, progress }\|null, restart, versions: { label, title, options: [{ id, label, note, on }], hint }\|null, tabs: [{ id, label }], tab, episodes: [{ id, line, title, still, watched, progress }], focus, shelves }` |
+| `GET /api/tv/title/<id>/episodes?tab=` | the episodes of another season (long ones are cut in pieces of 50) |
+| `POST /api/tv/title/<id>/choose` `{ choose }` | another version or language of the title; the page is then read again |
+| `POST /api/tv/favorite` `{ id, on, channel?: true }` | « Ma liste », a channel's heart |
+
+## Playing a video
+
+`POST /api/tv/play` `{ id, episodeId?, restart?, position?, choose?, version?, key?, failed? }` →
+
+```
+{ key, same, mode: 'direct'|'remux'|'transcode', url, format, position, offset, duration, conversion, status, over,
+  title, audio, version, panel: [{ title, items: [{ id, label, note, on }] }], hint, cues,
+  previews: { ready, interval, count, width, height, url } , previewsUrl,
+  next: { episodeId, label } | null, save: { id, episodeId }, art: { back, logo } }
+```
+
+- The moment of the film is `offset` + the player's position; start at `position`.
+- `conversion` set (a file being converted): ask `status` (`{ ready, done, failed, percent }`) every second until
+  `ready`, then give `url` to the player. Leaving: `DELETE /api/files/transcode/<conversion>?token=…`.
+- The language panel is `panel`; an option is sent back as `choose` with the current `version`, `key` and `position`. The
+  answer `same: true` means that only the subtitles changed: the video goes on.
+- `cues` (`GET`): `[[from, to, text], …]` in seconds of the film, one at a time, drawn by the app. Null: no subtitles.
+- `previews`: pictures of the moment while jumping, `url` + the number of the picture; not ready: ask `previewsUrl` later.
+- An error before the first picture: ask again with `failed: [mode]`. In the middle: ask again at the current position.
+- `POST /api/tv/progress` `{ id, episodeId, position, duration }` every 10 seconds, on pause and on leaving.
+- 422 `CANNOT_PLAY`: nothing works for this file; show the sentence.
+
+## Playing a channel
+
+`POST /api/tv/live` `{ id, tried?, from? }` → `{ id, title, logo, favorite, sub, tried, converted, format: 'hls', url, now, next, row }`.
+`from` is the shelf or the list the channel was opened from: `row` then holds its neighbours (first call only). When the
+stream does not play, the app sends back `tried` as it got it, and Nexus gives the next one; once a picture was shown, it
+starts again with `tried: []`. Finding a stream that works can take a minute: the app waits up to 100 seconds. Errors: 502
+`CHANNEL_DOWN`, 503 `CONVERT_BUSY`. `now` / `next`: `{ title, start, end }` in milliseconds since 1970.
+
+## Pictures
+
+`/api/images/…&shape=`: `poster` 300 × 450, `wide` 480 × 270, `episode` 440 × 248 (WebP, corners already round), `back` 1280 × 720,
+`hero` 1920 × 1080 (JPEG), `logo` 840 × 214 and `channel` 256 × 124 at most (transparent). The addresses change with the
+picture: the televisions keep them. Flags: `/api/images/flag/<fr>` (PNG 72 × 48).

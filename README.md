@@ -18,6 +18,7 @@
 - **Names for Jellyfin** — new downloads renamed as they finish (`Titre (Année) [tmdbid-N]/Season 01/Titre S01E01.mkv`), the library already there after a preview, undo; Nexus keeps progress and favourites
 - **Transferts** — *Aperçu › Transferts* (admins): send a file from the iPhone, download it on the computer (and back); it arrives live with a notification, erased after 7 days. *Fichiers*: upload progress with « Annuler », drag & drop, folders and selections downloaded as a .zip
 - **Backups** — every night and before each update that changes the database (database + settings), optionally sent encrypted to your Google Drive (`sudo bash scripts/backup.sh drive`); and a copy of the **whole server** every night to rebuild it on a new machine (`sudo bash scripts/backup.sh serveur`, `scripts/restaurer-serveur.sh`)
+- **On television** — an app for Roku TV and one for Google TV / Android TV, being made ([`app-tv/`](app-tv/README.md)): the media and the IPTV, made for a remote control. A television signs in with a code accepted on the phone (*Réglages › Télévision*, or its QR code), never with a password, and opens nothing else of Nexus
 - **Dark/Light theme**
 - **JWT authentication** with bcrypt hashing
 - **Accounts** — admins have everything; « user » accounts get the media, manga, their own downloads (automatic ones too), their settings and the storage (no Jarvis, services, files, terminal). Admins create user accounts in *Réglages › Utilisateurs*, optionally for a limited time (1 month, 6 months, 1 year or any date); admin accounts are only made and deleted in the terminal (`bash scripts/create-admin.sh`, `bash scripts/delete-account.sh`)
@@ -102,6 +103,8 @@ nexus/
 │       ├── db/             # schema.sql, migrations/, migrate.ts
 │       └── utils/          # Logger, helpers
 │
+├── app-tv/                 # Nexus on television (Roku, Google TV / Android TV): design, API, apps
+│
 └── .github/
     └── workflows/
         └── ci.yml          # CI/CD pipeline
@@ -133,6 +136,9 @@ POST   /api/auth/login                   ({ username, password[, code] }: { code
 POST   /api/auth/logout
 POST   /api/auth/refresh
 GET    /api/auth/two-factor              (this account's double authentication; POST …/setup, /enable, /disable, /recovery-codes)
+
+POST   /api/auth/tv/code                (a television asks a code; POST …/poll until the phone accepted; the whole /api/tv: app-tv/API.md)
+GET    /api/auth/tv                     (this account's televisions; DELETE …/:id; GET|POST …/code/:code on the phone)
 
 GET    /api/system/stats
 GET    /api/system/info

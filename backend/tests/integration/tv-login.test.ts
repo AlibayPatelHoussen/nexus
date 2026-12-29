@@ -1,4 +1,5 @@
 import request from 'supertest'
+import sharp from 'sharp'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { FIXTURES, makeToken } from '../helpers'
@@ -14,7 +15,7 @@ const ip = () => `203.0.113.${++n}`
 
 async function ask(from = ip(), tv: object = { platform: 'roku', name: 'Salon', model: 'Roku Express 4K', app: '1.0.0' }) {
   const res = await request(app).post('/api/auth/tv/code').set('X-Forwarded-For', from).send(tv).expect(201)
-  return res.body.data as { code: string; deviceCode: string; expiresIn: number; interval: number; page: string | null }
+  return res.body.data as { code: string; deviceCode: string; expiresIn: number; interval: number; page: string | null; qr: string | null }
 }
 const pollFor = async (deviceCode: string) =>
   (await request(app).post('/api/auth/tv/poll').send({ deviceCode }).expect(200)).body.data as {
@@ -60,6 +61,27 @@ describe('a television signs in by a code', () => {
 
     // Used: neither typed again nor accepted by someone else
     await decide(code, true, makeToken('admin')).expect(404)
+  })
+
+  it('gives the QR code to show: the page at Nexus’ public address, else at the one the television uses', async () => {
+    const site = process.env.FRONTEND_URL
+    const asked = async (address?: string) => {
+      const { code, page, qr } = await ask(ip(), { platform: 'android', name: 'Salon', address })
+      if (qr) {
+        const { format, width, height, hasAlpha } = await sharp(Buffer.from(qr, 'base64')).metadata()
+        expect([format, hasAlpha, width === height, width! >= 420]).toEqual(['png', true, true, true])
+      }
+      expect(!!qr).toBe(!!page)
+      return page?.replace(code, 'CODE') ?? null
+    }
+    try {
+      process.env.FRONTEND_URL = 'https://nexus.example.com/'
+      expect(await asked('http://192.168.1.20:3001')).toBe('https://nexus.example.com/tv?code=CODE')
+      process.env.FRONTEND_URL = 'http://localhost:5173'
+      expect(await asked('http://192.168.1.20:3001/')).toBe('http://192.168.1.20:3001/tv?code=CODE')
+      expect(await asked('https://nexus.example.com/a?b#c')).toBe('https://nexus.example.com/tv?code=CODE')
+      for (const nothing of [undefined, '', 'javascript:alert(1)', 'http://', 'x'.repeat(300)]) expect(await asked(nothing)).toBeNull()
+    } finally { if (site === undefined) delete process.env.FRONTEND_URL; else process.env.FRONTEND_URL = site }
   })
 
   it('stays out when the phone refuses, and forgets the code', async () => {

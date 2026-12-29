@@ -4,6 +4,11 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Nexus on television: the server and the phone (`app-tv/`)
+- The apps for Roku and Google TV / Android TV are being made; what they need is here: their design, `/api/tv` (screens prepared by Nexus, videos in a form each television reads, channels) and the sign-in by a code
+- *Réglages › Télévision*, and the page a television's QR code opens: which television it is, then « Connecter » or « Refuser »; « Déconnecter » later. A television opens the media and the IPTV of its account, nothing else, an admin's too
+- A sound track in a language Nexus did not know by name is now called by it (« Islandais », no longer « Piste 2 »)
+
 ### Fixed — scan-manga: the check asked again just after it was passed
 - The chapters of the download that waited are read in the very window the check was passed in: one tap for them all (Cloudflare refuses the same session in a Chrome opened again)
 

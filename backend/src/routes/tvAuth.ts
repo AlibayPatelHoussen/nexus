@@ -11,9 +11,9 @@ import { ValidationError } from '../utils/errors'
 const router = Router()
 
 // ─── The television (nobody is signed in on it yet) ───────────────────────────
-router.post('/code', tvCodeLimiter, (req: Request, res: Response) => {
-  res.status(201).json({ success: true, data: askCode(readTv(req.body), clientInfo(req)) })
-})
+router.post('/code', tvCodeLimiter, asyncHandler(async (req: Request, res: Response) => {
+  res.status(201).json({ success: true, data: await askCode(readTv(req.body), clientInfo(req), req.body?.address) })
+}))
 router.post('/poll', tvPollLimiter, asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await poll(req.body?.deviceCode) })
 }))

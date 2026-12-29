@@ -190,6 +190,13 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   country, kept by every refresh, never checked in the background). The link may hold credentials: never sent to a
   browser (host only). Their logo, when none is given: the same channel (name without HD/FHD, same country) in the
   catalogue, else in iptv-org's whole database (`logo_index`, kept in `iptv_meta('logos')` at each refresh).
+- **TV apps** (`app-tv/`: `README.md` plan, `DESIGN.md` the look approved by the owner, `API.md` the contract; Roku in BrightScript, Google TV /
+  Android TV in Kotlin): only the media that can be watched, the IPTV and a small settings screen. The server prepares the screens, French texts
+  included (`routes/tv.ts`, `services/tv/`: `pages.ts` shelves, `title.ts`, `play.ts` — the file as it is when the television reads it, its `caps` sent at
+  `/api/tv/start` and kept in `tv_devices.caps`, else remux / transcode —, `live.ts`, `cues.ts` subtitles drawn by the apps, `pictures.ts` pictures cut and rounded,
+  `choices.ts` language per account in `tv_choices`): a change there reaches both apps without a new version of them, so an answer keeps the shape
+  of `API.md`. Sign-in by a code (`services/tv/login.ts`, `routes/tvAuth.ts`, migration 035; the phone's side `pages/tv/`, « Réglages › Télévision »): a device
+  session of its own (`tv_devices`, 180 days sliding) which only reaches `TV_PATHS` (`middleware/auth.ts`) and never has an admin's rights.
 - **Transfers** (Aperçu › Transferts, admins): `services/transfers.ts` + `routes/transfers.ts` keep files sent from one
   device in `TRANSFERS_DIR` (default `transfers/` of the installation, out of Git and backups) under their id, 7 days
   (`TRANSFERS_KEEP_DAYS`); socket namespace `/transfers` (`transfer:added` / `transfer:removed`, the sending page knows

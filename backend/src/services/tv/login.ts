@@ -4,6 +4,7 @@ import { AppError, NotFoundError } from '../../utils/errors'
 import { isLocalIp, networkOf, tvLabel, type ClientInfo, type TvInfo, type TvPlatform } from '../../utils/device'
 import { AuthService } from '../auth'
 import { forgetSessions } from '../sessions'
+import { qrPicture } from './qr'
 
 /*
  * A television signs in without a password typed on its remote control (app-tv/), like the big
@@ -79,8 +80,11 @@ export function readTv(raw: { platform?: unknown; name?: unknown; model?: unknow
   }
 }
 
-/** A code for this television, to show with the address the phone opens (`page`, the QR code). */
-export function askCode(tv: TvInfo, client: ClientInfo) {
+/**
+ * A code for this television, to show with the address the phone opens (`page`) as a QR code.
+ * `address`: how the television itself reaches Nexus, used when the public one is not known.
+ */
+export async function askCode(tv: TvInfo, client: ClientInfo, address?: unknown) {
   const now = Date.now()
   sweep(now)
   const network = networkOf(client.ip)
@@ -94,13 +98,16 @@ export function askCode(tv: TvInfo, client: ClientInfo) {
   while (taken.has(code))
   const deviceCode = crypto.randomBytes(32).toString('base64url')
   pending.set(hash(deviceCode), { code, tv, client, expiresAt: now + CODE_SECONDS * 1000, state: 'waiting', userId: null, session: null })
-  return { code, deviceCode, expiresIn: CODE_SECONDS, interval: POLL_SECONDS, page: phonePage(code) }
+  const page = phonePage(code, address)
+  return { code, deviceCode, expiresIn: CODE_SECONDS, interval: POLL_SECONDS, page, qr: page && await qrPicture(page) }
 }
 
-/** The page the QR code opens on the phone: Nexus' public address when it is known, else null (the television uses its own). */
-function phonePage(code: string): string | null {
+/** The page the QR code opens on the phone: at Nexus' public address when it is known, else at the television's. */
+function phonePage(code: string, address: unknown): string | null {
   const site = (process.env.FRONTEND_URL || '').split(',')[0].trim().replace(/\/+$/, '')
-  return /^https:\/\//i.test(site) ? `${site}/tv?code=${code}` : null
+  if (/^https:\/\//i.test(site)) return `${site}/tv?code=${code}`
+  if (typeof address !== 'string' || address.length > 200 || !/^https?:\/\//i.test(address)) return null
+  try { return `${new URL(address).origin}/tv?code=${code}` } catch { return null }
 }
 
 export type PollAnswer =

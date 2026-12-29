@@ -1,0 +1,51 @@
+# Nexus on television
+
+Two apps for the living room: **Roku TV** and **Google TV / Android TV**. They hold the media that can be watched
+(films, séries, animes, YouTube, « Ma liste »), the **IPTV**, and a small settings screen: appearance (Auto / Clair /
+Sombre) and « Se déconnecter ». Nothing else of Nexus: no terminal, files, services, downloads nor Jarvis. Scans are
+left out: nobody reads a page from the sofa.
+
+![Accueil](maquettes/01-accueil.webp)
+
+| | |
+|---|---|
+| [`maquettes/`](maquettes) | The twelve screens approved by the owner (1920 × 1080) |
+| [`DESIGN.md`](DESIGN.md) | Colours, sizes, behaviour with a remote control, credits of the pictures |
+| [`API.md`](API.md) | What the apps ask Nexus, and what it answers |
+| `roku/` | The Roku app (BrightScript / SceneGraph) |
+| `android/` | The Google TV / Android TV app (Kotlin, Compose for TV, Media3) |
+
+## How it is made
+
+A Roku only runs its own BrightScript apps and an Android TV its own ones, so there are two. To keep them the same
+without writing everything twice, **Nexus prepares the screens** (`/api/tv`, `backend/src/services/tv/`): the menu, the
+shelves, every text (« S1, É4 · 24 min restantes »), the pictures already cut and rounded at the right size, the address
+to play. The apps draw them and play the video. A new shelf or a new text comes with an update of Nexus, not of the apps.
+
+- **Signing in**: the television shows six characters and a QR code; the phone, where Nexus is already open, accepts
+  (*Réglages › Télévision*, or the page the QR code opens). No password is ever typed on a remote control. The session
+  only opens `/api/tv`, the videos and the channels, even for an admin's account; it lasts as long as the television is
+  used (180 days without), and ends from *Réglages › Télévision* or « Se déconnecter ».
+- **Videos** are played as they are when the television reads them (each one says what it can decode when it opens),
+  else converted by the server, as in the browser. Position, « vu », language and subtitles are the account's: what is
+  started on the television goes on on the phone.
+- **Subtitles** are drawn by the apps from Nexus' own list, the same on every television.
+
+## Steps
+
+| | | |
+|---|---|---|
+| 1 | This folder: screens, explanations, plan | done |
+| 2 | The server: sign-in by code, sessions, videos for each television, pages | done |
+| 3 | The phone: *Réglages › Télévision* and the QR code's page | done |
+| 4 | The Roku app | next |
+| 5 | The Google TV / Android TV app | |
+| 6 | Installation and updates: files made by GitHub Actions, given by Nexus | |
+| 7 | Tests on the owner's televisions | |
+
+## Good to know
+
+- **Roku**: outside its store, an app is installed by the « developer mode » of the television, one such app at a time.
+- **Google TV / Android TV**: an .apk installed from a browser on the television or by `adb`. Google plans to ask that
+  apps come from a verified developer (first countries in 2026, the others from 2027; `adb` keeps working).
+- The television needs an address of Nexus it can reach: the https one, or `http://<server>:3001` on the home network.
