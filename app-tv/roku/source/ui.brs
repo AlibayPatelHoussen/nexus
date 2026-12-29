@@ -105,3 +105,29 @@ function clamp(value as float, low as float, high as float) as float
   if value > high then return high
   return value
 end function
+
+' « 21:52 », in the television's time zone (seconds since 1970)
+function hourAt(seconds as integer) as string
+  moment = CreateObject("roDateTime")
+  moment.fromSeconds(seconds)
+  moment.toLocalTime()
+  return moment.getHours().toStr() + ":" + two(moment.getMinutes())
+end function
+
+function two(n as integer) as string
+  if n < 10 then return "0" + n.toStr()
+  return n.toStr()
+end function
+
+' « 25:06 », « 1:04:12 »
+function stamp(seconds as float) as string
+  s = Int(seconds)
+  if s < 0 then s = 0
+  h = s \ 3600
+  if h > 0 then return h.toStr() + ":" + two((s mod 3600) \ 60) + ":" + two(s mod 60)
+  return (s \ 60).toStr() + ":" + two(s mod 60)
+end function
+
+function nowSeconds() as integer
+  return CreateObject("roDateTime").asSeconds()
+end function

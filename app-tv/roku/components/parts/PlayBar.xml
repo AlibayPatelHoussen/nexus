@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The bar of the player: where the film is, what is left, the picture of the moment being chosen -->
+<component name="PlayBar" extends="Group">
+  <interface>
+    <!-- Seconds: the moment shown, the whole film (0: not known) -->
+    <field id="at" type="float" value="0" onChange="draw" />
+    <field id="total" type="float" value="0" onChange="draw" />
+    <!-- Under the focus -->
+    <field id="lit" type="boolean" value="true" onChange="onLit" />
+    <field id="paused" type="boolean" value="false" onChange="draw" />
+    <!-- A moment being chosen: its picture stands above -->
+    <field id="jumping" type="boolean" value="false" onChange="draw" />
+    <!-- Nothing plays yet: the bar breathes, `note` says why it takes a while -->
+    <field id="waiting" type="boolean" value="false" onChange="onWaiting" />
+    <field id="note" type="string" onChange="draw" />
+    <!-- { interval, count, width, height, url (whole; the number of the picture comes after it) } -->
+    <field id="pictures" type="assocarray" onChange="onPictures" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="PlayBar.brs" />
+</component>

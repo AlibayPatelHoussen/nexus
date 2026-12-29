@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The subtitles, drawn by the app: the same look on every television -->
+<component name="Subtitles" extends="Group">
+  <interface>
+    <!-- [[from, to, text], …] in seconds of the film, in order, never two at once -->
+    <field id="cues" type="array" onChange="onCues" />
+    <!-- The moment of the film -->
+    <field id="at" type="float" value="0" onChange="onAt" />
+    <!-- Where the last line ends -->
+    <field id="bottom" type="float" value="976" onChange="onBottom" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Subtitles.brs" />
+</component>

@@ -8,6 +8,8 @@ sub listen()
   m.store = CreateObject("roRegistrySection", "nexus")
   m.jobs = {}
   m.held = [] ' questions waiting for a new access token
+  m.changes = 0 ' changes on their way (source/ask.brs, tell): what is read next waits for them
+  m.after = []
   m.access = ""
   m.address = kept("address")
   m.refresh = kept("refresh")
@@ -20,7 +22,7 @@ sub listen()
     if m.jobs.count() > 0 then pause = 250
     msg = wait(pause, m.port)
     if type(msg) = "roSGNodeEvent" then
-      if msg.getField() = "save" then keep(msg.getData()) else send({ request: msg.getData() })
+      if msg.getField() = "save" then keep(msg.getData()) else receive(msg.getData())
     else if type(msg) = "roUrlEvent" then
       received(msg)
     end if
@@ -50,12 +52,24 @@ end sub
 
 ' ── Questions ───────────────────────────────────────────
 
-' job: { request, again (already sent once with a new token), renew (the session itself) }
+sub receive(request as object)
+  asked = request.getFields()
+  job = { request: request, asked: asked }
+  if asked.first then
+    m.changes = m.changes + 1
+  else if m.changes > 0 and asked.method = "GET" then
+    m.after.push(job)
+    return
+  end if
+  send(job)
+end sub
+
+' job: { request, asked (its fields), again (already sent once with a new token), renew (the session itself) }
 sub send(job as object)
   request = job.request
   host = m.address
   if request <> invalid then
-    asked = request.getFields()
+    asked = job.asked
     if asked.host <> "" then
       host = asked.host
     else if asked.path.left(13) <> "/api/auth/tv/" and m.access = "" and m.refresh <> "" then
@@ -123,17 +137,17 @@ sub over(job as object, status as integer, text as string)
     renewed(status, said)
     return
   end if
-  if status = 401 and said.code = invalid and m.refresh <> "" and job.again <> true and job.request.host = "" then
+  if status = 401 and said.code = invalid and m.refresh <> "" and job.again <> true and job.asked.host = "" then
     m.access = ""
     job.again = true
     m.held.push(job)
     renew()
     return
   end if
-  tellRequest(job.request, status, said, job.make)
+  tellRequest(job, status, said, job.make)
 end sub
 
-sub tellRequest(request as object, status as integer, said as object, make as dynamic)
+sub tellRequest(job as object, status as integer, said as object, make as dynamic)
   good = status >= 200 and status < 300 and said.success <> false
   data = said.data
   ' (/api/health answers without « data »)
@@ -155,8 +169,17 @@ sub tellRequest(request as object, status as integer, said as object, make as dy
     if rows <> invalid then answer.rows = rows
   end if
   answer.data = data
-  request.setFields(answer)
-  request.done = true
+  job.request.setFields(answer)
+  job.request.done = true
+  if job.asked.first then
+    m.changes = m.changes - 1
+    if m.changes > 0 then return
+    waiting = m.after
+    m.after = []
+    for each other in waiting
+      send(other)
+    end for
+  end if
 end sub
 
 ' ── The session ─────────────────────────────────────────
@@ -183,7 +206,7 @@ sub renewed(status as integer, said as object)
     m.top.signedOut = true
   end if
   for each job in waiting
-    tellRequest(job.request, status, said, "")
+    tellRequest(job, status, said, "")
   end for
 end sub
 
@@ -224,8 +247,8 @@ function built(make as string, data as object) as dynamic
     end for
     data.row = data.row.title
   else if make = "episodes" then
-    addEpisodes(root, data.list)
-    data.delete("list")
+    addEpisodes(root, data.episodes)
+    data.delete("episodes")
   else
     if make = "title" then
       dress(data.card)

@@ -8,6 +8,8 @@
     <!-- What the Api thread makes of the answer: page, list, search, title, episodes, live (rows of cards in `rows`), code, poll -->
     <field id="make" type="string" />
     <field id="timeout" type="integer" value="30" />
+    <!-- A change: the pages asked after it are read once it is made -->
+    <field id="first" type="boolean" value="false" />
     <!-- Another Nexus than the one of this television (its address being chosen) -->
     <field id="host" type="string" />
     <!-- Anything the screen wants to find again -->

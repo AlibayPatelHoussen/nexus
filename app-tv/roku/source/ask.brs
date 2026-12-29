@@ -8,10 +8,10 @@ function ask(path as string, done as string, more = {} as object) as object
   return request
 end function
 
-' Tells Nexus something, whose answer changes nothing here
-sub tell(path as string, body as object)
+' Tells Nexus something, whose answer changes nothing here; the pages asked next already know it
+sub tell(path as string, body as object, method = "POST" as string)
   request = CreateObject("roSGNode", "Request")
-  request.setFields({ path: path, method: "POST", body: body })
+  request.setFields({ path: path, method: method, body: body, timeout: 8, first: true })
   m.global.api.request = request
 end sub
 

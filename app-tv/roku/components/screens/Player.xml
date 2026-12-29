@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A film, an episode, a video: { id, card, episodeId, restart } -->
+<component name="Player" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="pkg:/source/ask.brs" />
+  <script type="text/brightscript" uri="pkg:/source/cards.brs" />
+  <script type="text/brightscript" uri="pkg:/source/video.brs" />
+  <script type="text/brightscript" uri="Player.brs" />
+</component>

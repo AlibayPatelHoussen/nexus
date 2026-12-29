@@ -153,14 +153,18 @@ export async function titlePage(user: JwtPayload, id: string, caps: TvCaps): Pro
   }
 }
 
-/** The episodes of another tab. */
-export async function tabEpisodes(userId: string, id: string, tab: unknown): Promise<TvEpisode[]> {
+/** The seasons and the episodes of one: the tab asked, or the one that holds an episode (the list over the player). */
+export async function season(userId: string, id: string, asked: { tab?: unknown; around?: unknown }): Promise<Pick<TvTitle, 'tabs' | 'tab' | 'episodes'>> {
   const item = await MediaService.getById(id)
   if (!item || !TV_TYPES.includes(item.type)) throw new NotFoundError('Media')
-  const asked = tabsOf(episodesOf(item)).find((t) => t.id === tab)
-  if (!asked) throw new NotFoundError('Season')
+  const tabs = tabsOf(episodesOf(item))
+  const tab = asked.tab !== undefined ? tabs.find((t) => t.id === asked.tab) : tabs.find((t) => t.episodes.some((e) => e.id === asked.around)) ?? tabs[0]
+  if (!tab) throw new NotFoundError('Season')
   const rows = await rowsOf(userId, item)
-  return asked.episodes.map((e) => episodeCard(e, rows.find((r) => r.episodeId === e.id)))
+  return {
+    tabs: tabs.map(({ id: tabId, label }) => ({ id: tabId, label })), tab: tab.id,
+    episodes: tab.episodes.map((e) => episodeCard(e, rows.find((r) => r.episodeId === e.id))),
+  }
 }
 
 /** « VF » pressed on the title's page: the film's file, the series' language, kept for the next times. */

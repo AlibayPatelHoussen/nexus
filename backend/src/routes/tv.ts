@@ -16,7 +16,7 @@ import { live, readLive } from '../services/tv/live'
 import { listOf, menuOf, needOf, pageOf, searchPage } from '../services/tv/pages'
 import { previewPicture } from '../services/tv/pictures'
 import { play, previewsOf, readPlay } from '../services/tv/play'
-import { chooseVersion, tabEpisodes, titlePage } from '../services/tv/title'
+import { chooseVersion, season, titlePage } from '../services/tv/title'
 import { AppError, NotFoundError, ValidationError } from '../utils/errors'
 
 /*
@@ -73,7 +73,7 @@ router.get('/title/:id', requireMedia, asyncHandler(async (req: Request, res: Re
   res.json({ success: true, data: await titlePage(req.user!, mediaId(req.params.id), await capsOf(req.user!.sid)) })
 }))
 router.get('/title/:id/episodes', requireMedia, asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await tabEpisodes(req.user!.userId, mediaId(req.params.id), req.query.tab) })
+  res.json({ success: true, data: await season(req.user!.userId, mediaId(req.params.id), req.query) })
 }))
 /** « VF » on a title's page: the version, or the language of a series */
 router.post('/title/:id/choose', requireMedia, asyncHandler(async (req: Request, res: Response) => {

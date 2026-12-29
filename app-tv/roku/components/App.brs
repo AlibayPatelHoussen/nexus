@@ -1,5 +1,9 @@
 sub init()
   m.top.backgroundUri = ""
+  ' (https: every picture and video of the app)
+  agent = CreateObject("roHttpAgent")
+  agent.setCertificatesFile("common:/certs/ca-bundle.crt")
+  m.top.setHttpAgent(agent)
   m.stack = []
   m.look = ""
   m.global.addFields({ theme: themeOf(true), address: "", user: { name: "", initial: "" }, look: "", stale: 0 })
@@ -108,7 +112,10 @@ sub add(name as string, params as object)
     under.callFunc("leave", false)
     under.visible = false
   end if
+  ' Over a video everything is dark, whatever the appearance
+  if name = "Player" or name = "Live" then m.global.theme = themeOf(true)
   screen = CreateObject("roSGNode", name)
+  screen.focusable = true ' (else it cannot take the focus back from a piece of its own)
   screen.observeField("go", "onGo")
   screen.observeField("clock", "onDress")
   screen.observeField("menu", "onDress")
@@ -124,6 +131,7 @@ sub drop()
   screen.unobserveField("go")
   screen.callFunc("leave", true)
   m.screens.removeChild(screen)
+  m.global.theme = m.ink
 end sub
 
 sub back()
@@ -150,6 +158,8 @@ sub onGo(event as object)
   else if go.replace <> invalid then
     drop()
     add(go.replace, go.params)
+  else if go.page <> invalid then
+    openPage(go.page)
   else if go.back = true then
     back()
   else if go.start = true then
@@ -210,11 +220,7 @@ end function
 ' ── Clock, a word to the viewer ─────────────────────────
 
 sub tick()
-  now = CreateObject("roDateTime")
-  now.toLocalTime()
-  minutes = now.getMinutes().toStr()
-  if minutes.len() = 1 then minutes = "0" + minutes
-  m.clock.text = now.getHours().toStr() + ":" + minutes
+  m.clock.text = hourAt(nowSeconds())
 end sub
 
 sub say(text as string)

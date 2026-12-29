@@ -260,7 +260,12 @@ describe('a series', () => {
     expect(page).toMatchObject({ play: { label: 'Lecture · S1, É1', episodeId: id.e1 }, tab: '1', focus: id.e1 })
     expect(page.episodes).toMatchObject([{ id: id.e1, line: 'Épisode 1 · 40 min', title: 'Le sentier', watched: false }, { id: id.e2, title: 'Épisode 2' }])
     expect(page.versions).toMatchObject({ label: 'VF', options: [{ id: 'l:VF', note: '4 épisodes', on: true }, { id: 'l:VOSTFR', note: '1 épisode', on: false }] })
-    expect(await data(get(`/api/tv/title/${id.show}/episodes?tab=0`))).toMatchObject([{ id: id.s1, line: 'Spécial 1 · 40 min' }])
+    expect(await data(get(`/api/tv/title/${id.show}/episodes?tab=0`))).toMatchObject({ tab: '0', episodes: [{ id: id.s1, line: 'Spécial 1 · 40 min' }] })
+    // Over the player: the season of the episode being watched
+    const around = await data(get(`/api/tv/title/${id.show}/episodes?around=${id.s1}`))
+    expect(around).toMatchObject({ tab: '0', episodes: [{ id: id.s1 }] })
+    expect(around.tabs).toEqual(page.tabs)
+    expect(await data(get(`/api/tv/title/${id.show}/episodes`))).toMatchObject({ tab: '1', episodes: [{ id: id.e1 }, { id: id.e2 }] })
     expect((await get(`/api/tv/title/${id.show}/episodes?tab=9`)).status).toBe(404)
   })
 
