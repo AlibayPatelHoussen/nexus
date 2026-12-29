@@ -13,6 +13,7 @@ import { probeLimiter, sudoLimiter } from '../middleware/rateLimit'
 import { elevatedDelete } from '../services/elevatedDelete'
 import { FilesService, assertAllowed, sanitizePath, secretReason } from '../services/files'
 import { DLNA_STREAM_HEADERS } from '../services/cast'
+import { readable, resolveReadable, subtitleTrack } from '../services/readableFile'
 import { planZip, sendZip, zipName } from '../services/zipDownload'
 import { contentDisposition } from '../utils/contentDisposition'
 import { isLibraryFile } from '../utils/libraryFolders'
@@ -63,28 +64,6 @@ export function parseRange(header: string, size: number): { start: number; end: 
 
   if (start > end || start >= size) return null
   return { start, end }
-}
-
-/**
- * Resolve a requested path for read-only media access.
- * Admins can read anything; other users only the library's files.
- */
-async function resolveReadable(req: Request): Promise<string> {
-  const raw = req.query.path
-  if (typeof raw !== 'string' || !raw) throw new ValidationError('path is required')
-  const filePath = sanitizePath(raw)
-
-  if (req.user!.role !== 'admin' && !(await isLibraryFile(filePath))) {
-    throw new ForbiddenError('Access outside the media library is not allowed')
-  }
-  // Secrets (.env, keys…) are never sent, even to an admin
-  await assertAllowed(filePath, 'read')
-  return filePath
-}
-
-/** The file is there and Nexus may read it (else 404 / 403, before anything is started on it). */
-async function readable(filePath: string): Promise<void> {
-  await (await openToRead(filePath)).handle.close()
 }
 
 // ─── STREAM (video, PDF, images) — used by players & manga reader ──────────
@@ -183,9 +162,7 @@ router.get('/subtitles', authenticateStream, requireMedia, asyncHandler(async (r
 router.get('/subtitle', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
   const filePath = await resolveReadable(req)
   await readable(filePath)
-  const track = typeof req.query.track === 'string' ? req.query.track : ''
-  if (!/^(f:[^/\\\0]{1,255}|e:\d{1,3})$/.test(track)) throw new ValidationError('track is invalid')
-  if (track.startsWith('f:')) await assertAllowed(path.join(path.dirname(filePath), track.slice(2)), 'read')
+  const track = await subtitleTrack(req, filePath)
   const offset = Math.max(0, Number(req.query.offset) || 0)
   let vtt: string | null
   try {

@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS tv_devices (
   name        VARCHAR(60),
   model       VARCHAR(60),
   app_version VARCHAR(20),
+  caps        JSONB,        -- what it can play (services/tv/caps.ts), said at each start
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

@@ -46,6 +46,15 @@ export function langCode(raw: string | null | undefined): string | null {
   return raw ? LANGS[raw.trim().toLowerCase()] ?? null : null
 }
 
+/** The language a track inside a video says (ISO 639, two or three letters): any language, unlike a word in a file's name. */
+export function tagLang(raw: string | null | undefined): string | null {
+  const known = langCode(raw)
+  if (known || !raw || !/^[a-z]{2,3}$/i.test(raw.trim())) return known
+  const [code] = Intl.getCanonicalLocales(raw.trim())
+  // (not said, several, none: not a language)
+  return ['und', 'mul', 'zxx', 'mis'].includes(code) || !langName(code) ? null : code
+}
+
 /** « Français », « Anglais »… */
 export function langName(code: string | null): string | null {
   if (!code) return null
@@ -115,7 +124,7 @@ async function textStreams(video: string): Promise<Inside> {
     ], { timeout: 20_000, maxBuffer: 4 * 1024 * 1024 })
     const streams = (JSON.parse(stdout) as { streams?: SubStream[] }).streams ?? []
     inside.subs = streams.filter((s) => s.codec_type === 'subtitle' && TEXT_CODECS.includes(s.codec_name ?? ''))
-    inside.audio = langCode(streams.find((s) => s.codec_type === 'audio')?.tags?.language)
+    inside.audio = tagLang(streams.find((s) => s.codec_type === 'audio')?.tags?.language)
   } catch { /* unreadable: no track inside */ }
   if (streamCache.size > 300) streamCache.delete(streamCache.keys().next().value as string)
   streamCache.set(key, inside)
@@ -132,7 +141,7 @@ export async function listSubtitles(video: string): Promise<SubtitleTrack[]> {
   }
   const inside = await textStreams(video)
   for (const s of inside.subs) {
-    const lang = langCode(s.tags?.language)
+    const lang = tagLang(s.tags?.language)
     const forced = s.disposition?.forced === 1
     const title = s.tags?.title?.trim()
     const extra = [forced && 'forcés', s.disposition?.hearing_impaired === 1 && 'malentendants',
@@ -283,7 +292,7 @@ export function audioTracks(p: ProbeResult): AudioTrack[] {
   const audios = p.streams.filter((s) => s.codec_type === 'audio')
   const flagged = audios.findIndex((s) => s.disposition?.default === 1)
   const tracks = audios.map((s, i): AudioTrack => {
-    const lang = langCode(s.tags?.language)
+    const lang = tagLang(s.tags?.language)
     return {
       index: i, lang, default: i === (flagged >= 0 ? flagged : 0), channels: s.channels ?? null,
       label: langName(lang) ?? (s.tags?.title?.trim() || `Piste ${i + 1}`),

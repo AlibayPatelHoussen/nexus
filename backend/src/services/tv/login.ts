@@ -1,9 +1,9 @@
 import crypto from 'crypto'
-import { query } from '../config/database'
-import { AppError, NotFoundError } from '../utils/errors'
-import { isLocalIp, networkOf, tvLabel, type ClientInfo, type TvInfo, type TvPlatform } from '../utils/device'
-import { AuthService } from './auth'
-import { forgetSessions } from './sessions'
+import { query } from '../../config/database'
+import { AppError, NotFoundError } from '../../utils/errors'
+import { isLocalIp, networkOf, tvLabel, type ClientInfo, type TvInfo, type TvPlatform } from '../../utils/device'
+import { AuthService } from '../auth'
+import { forgetSessions } from '../sessions'
 
 /*
  * A television signs in without a password typed on its remote control (app-tv/), like the big

@@ -1,0 +1,141 @@
+import { Router, Response } from 'express'
+import type { NextFunction } from 'express'
+import type { Request } from '../types/http'
+import asyncHandler from 'express-async-handler'
+import { query } from '../config/database'
+import { authenticate, authenticateStream, requireIptv, requireMedia } from '../middleware/auth'
+import { probeLimiter } from '../middleware/rateLimit'
+import { addFavorite, assertChannelId, removeFavorite } from '../services/iptv'
+import { AuthService } from '../services/auth'
+import { MediaService } from '../services/media'
+import { titleOf } from '../services/filmVersions'
+import { readable, resolveReadable, subtitleTrack } from '../services/readableFile'
+import { trackCues } from '../services/tv/cues'
+import { capsOf, startTv } from '../services/tv/device'
+import { live, readLive } from '../services/tv/live'
+import { listOf, menuOf, needOf, pageOf, searchPage } from '../services/tv/pages'
+import { previewPicture } from '../services/tv/pictures'
+import { play, previewsOf, readPlay } from '../services/tv/play'
+import { chooseVersion, tabEpisodes, titlePage } from '../services/tv/title'
+import { AppError, NotFoundError, ValidationError } from '../utils/errors'
+
+/*
+ * What the televisions' app shows and plays (app-tv/, its API.md): pages ready to be drawn, how to play a title or a
+ * channel, where it was left. Opened by any session; a television's opens little else (TV_PATHS, middleware/auth.ts).
+ */
+const router = Router()
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const mediaId = (v: unknown): string => {
+  if (typeof v !== 'string' || !UUID.test(v)) throw new NotFoundError('Media')
+  return v
+}
+
+/** One picture of the player's bar: drawn by the television from its address, the token in it. */
+router.get('/preview', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  const file = await resolveReadable(req)
+  await readable(file)
+  const picture = await previewPicture(file, Number(req.query.i))
+  if (!picture) throw new NotFoundError('Picture')
+  res.setHeader('Content-Type', 'image/webp')
+  res.setHeader('Cache-Control', 'private, max-age=86400')
+  res.send(picture)
+}))
+
+router.use(authenticate)
+/** Pages that belong to the media or to the IPTV: what the account needs for this one */
+const need = (what: 'media' | 'iptv') => (req: Request, res: Response, next: NextFunction) => (what === 'iptv' ? requireIptv : requireMedia)(req, res, next)
+
+/** The app opens: what this television can play is said once, the menu comes back. */
+router.post('/start', asyncHandler(async (req: Request, res: Response) => {
+  const user = req.user!
+  await startTv(user.sid, req.body)
+  const menu = await menuOf(user)
+  const home = ['accueil', 'iptv'].find((id) => menu.some((m) => m.id === id)) ?? 'reglages'
+  res.json({ success: true, data: { user: { name: user.username, initial: (user.username[0] ?? '?').toUpperCase() }, menu, home } })
+}))
+
+// ─── What to watch ───────────────────────────────────────────────────────────
+router.get('/page/:id', (req: Request, res: Response, next: NextFunction) => need(needOf(req.params.id))(req, res, next),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await pageOf(req.user!, req.params.id) })
+  }))
+
+router.get('/list', (req: Request, res: Response, next: NextFunction) => need(req.query.of === 'iptv' ? 'iptv' : 'media')(req, res, next),
+  asyncHandler(async (req: Request, res: Response) => {
+    res.json({ success: true, data: await listOf(req.user!, req.query) })
+  }))
+
+router.get('/search', asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await searchPage(req.user!, typeof req.query.q === 'string' ? req.query.q : '') })
+}))
+
+router.get('/title/:id', requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await titlePage(req.user!, mediaId(req.params.id), await capsOf(req.user!.sid)) })
+}))
+router.get('/title/:id/episodes', requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await tabEpisodes(req.user!.userId, mediaId(req.params.id), req.query.tab) })
+}))
+/** « VF » on a title's page: the version, or the language of a series */
+router.post('/title/:id/choose', requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  await chooseVersion(req.user!.userId, mediaId(req.params.id), req.body?.choose)
+  res.json({ success: true })
+}))
+
+/** « Ma liste » and the favourite channels: in (`on`) or out, whatever it was. */
+router.post('/favorite', asyncHandler(async (req: Request, res: Response) => {
+  const { id, on, channel } = (req.body ?? {}) as { id?: unknown; on?: unknown; channel?: unknown }
+  if (typeof on !== 'boolean') throw new ValidationError('on is invalid')
+  const { userId } = req.user!
+  if (channel === true) {
+    requireIptv(req, res, () => {})
+    if (on) await addFavorite(userId, assertChannelId(id))
+    else await removeFavorite(userId, assertChannelId(id))
+  } else {
+    requireMedia(req, res, () => {})
+    const title = await titleOf(mediaId(id))
+    const { rows } = await query<{ n: number }>(
+      `SELECT (SELECT COUNT(*) FROM favorites WHERE user_id = $1 AND media_item_id = m.id)::int AS n FROM media_items m WHERE m.id = $2`, [userId, title])
+    if (!rows[0]) throw new NotFoundError('Media')
+    if ((rows[0].n > 0) !== on) await MediaService.toggleFavorite(userId, title)
+  }
+  res.json({ success: true, data: { on } })
+}))
+
+// ─── The player ──────────────────────────────────────────────────────────────
+router.post('/play', requireMedia, probeLimiter, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await play(req.user!, readPlay(req.body), await capsOf(req.user!.sid)) })
+}))
+
+router.post('/progress', requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  const { id, episodeId, position, duration } = (req.body ?? {}) as Record<string, unknown>
+  const [at, of] = [Number(position), Number(duration ?? 0)]
+  if (!Number.isFinite(at) || at < 0 || !Number.isFinite(of) || of < 0 || at > 1e6 || of > 1e6) throw new ValidationError('position is invalid')
+  await MediaService.saveProgress(req.user!.userId, mediaId(id), Math.round(at), Math.round(of), episodeId == null ? undefined : mediaId(episodeId))
+  res.json({ success: true })
+}))
+
+/** The subtitles shown, as moments and their text (a track inside a big file takes a while the first time) */
+router.get('/cues', requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  const file = await resolveReadable(req)
+  await readable(file)
+  const track = await subtitleTrack(req, file)
+  const cues = await trackCues(file, track).catch((err: Error) => {
+    throw new AppError(`Sous-titres illisibles : ${err.message.split('\n')[0].slice(0, 200)}`, 422)
+  })
+  if (!cues) throw new NotFoundError('Subtitle')
+  res.setHeader('Cache-Control', 'private, max-age=300')
+  res.json({ success: true, data: cues })
+}))
+
+/** The pictures of the bar, asked again when they were not ready at the first opening */
+router.get('/previews', requireMedia, asyncHandler(async (req: Request, res: Response) => {
+  const file = await resolveReadable(req)
+  await readable(file)
+  res.json({ success: true, data: await previewsOf(file, encodeURIComponent(AuthService.generateStreamToken(req.user!))) })
+}))
+
+router.post('/live', requireIptv, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await live(req.user!, readLive(req.body), await capsOf(req.user!.sid)) })
+}))
+
+export default router

@@ -7,6 +7,7 @@ import { logger } from '../utils/logger'
 import { imageCacheDir, isRemote } from './images'
 import { pageCacheDir } from './pageImages'
 import { trickplayDir } from './trickplay'
+import { tvImageDir } from './tv/pictures'
 
 /**
  * The caches empty themselves, once a day (after a start, then every 24 h):
@@ -21,7 +22,10 @@ import { trickplayDir } from './trickplay'
  *
  * - the pictures of the players' bars (`cache/trickplay/<video>`): a video not opened for
  *   TRICKPLAY_CACHE_UNUSED_DAYS (60) loses them; above TRICKPLAY_CACHE_MAX_MB (2 Go), the least recently
- *   opened first (made again when it is opened).
+ *   opened first (made again when it is opened);
+ *
+ * - the pictures cut for the televisions (`cache/tv-images`): one no television asked for in
+ *   TV_IMAGE_CACHE_UNUSED_DAYS (30) goes; above TV_IMAGE_CACHE_MAX_MB (1 Go), the least recently asked first.
  *
  * A cached file's date is the last time it was served (`markUsed`). Files being written (`.tmp`)
  * are left alone for an hour.
@@ -102,6 +106,21 @@ export async function cleanImageCache(now = Date.now()): Promise<CleanResult> {
   return trim(entries, (e) => !e.shown && now - e.used > unused, num(process.env.IMAGE_CACHE_MAX_MB, 2048) * MB, (f) => [`${f}.type`])
 }
 
+/** Pictures cut for the televisions (services/tv/pictures.ts): made again when one is asked for. */
+export async function cleanTvImageCache(now = Date.now()): Promise<CleanResult> {
+  const entries: Entry[] = []
+  for (const sub of await list(tvImageDir())) {
+    for (const file of await list(sub)) {
+      const st = await fs.stat(file).catch(() => null)
+      if (!st?.isFile()) continue
+      if (file.endsWith('.tmp')) { if (now - st.mtimeMs > HOUR) await fs.rm(file, { force: true }); continue }
+      entries.push({ file, size: st.size, used: st.mtimeMs, shown: true })
+    }
+  }
+  const unused = num(process.env.TV_IMAGE_CACHE_UNUSED_DAYS, 30) * DAY
+  return trim(entries, (e) => now - e.used > unused, num(process.env.TV_IMAGE_CACHE_MAX_MB, 1024) * MB)
+}
+
 export async function cleanPageCache(now = Date.now()): Promise<CleanResult> {
   const root = pageCacheDir()
   const dirs = (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory()).map((d) => d.name)
@@ -177,7 +196,8 @@ export async function cleanTrickplayCache(now = Date.now()): Promise<CleanResult
 }
 
 export async function cleanCaches() {
-  for (const [name, clean] of [['images', cleanImageCache], ['pages', cleanPageCache], ['trickplay', cleanTrickplayCache]] as const) {
+  for (const [name, clean] of [['images', cleanImageCache], ['pages', cleanPageCache], ['trickplay', cleanTrickplayCache],
+    ['tv-images', cleanTvImageCache]] as const) {
     try {
       const r = await clean()
       if (r.removed) logger.info(`Cache ${name}: ${r.removed} file(s) removed (${Math.round(r.freed / MB)} Mo), ${r.kept} kept (${Math.round(r.bytes / MB)} Mo)`)

@@ -3,7 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import {
-  audioTracks, decodeText, listSubtitles, parseSidecarName, shiftVtt, srtToVtt, subtitleVtt,
+  audioTracks, decodeText, listSubtitles, parseSidecarName, shiftVtt, srtToVtt, subtitleVtt, tagLang,
 } from '../../src/services/subtitles'
 
 const SRT = '1\r\n00:00:49,120 --> 00:00:50,745\r\n{\\an8}Tout est prêt ?\r\n\r\n2\r\n0:01:02,5 --> 0:01:04,000\r\n<font color="#fff">- Tu devais</font> <i>pas</i>\r\n'
@@ -115,6 +115,11 @@ describe('listSubtitles / subtitleVtt', () => {
 })
 
 describe('audioTracks', () => {
+  it('any language a track says, by its two or three letters', () => {
+    expect(['fre', 'ice', 'isl', 'cat', 'PER', 'und', 'mul', 'qaa', 'xx', '', null, 'commentary'].map(tagLang))
+      .toEqual(['fr', 'is', 'is', 'ca', 'fa', null, null, null, null, null, null, null])
+  })
+
   const stream = (i: number, lang?: string, extra: object = {}) => ({
     index: i, codec_type: 'audio', codec_name: 'aac', channels: 6, ...(lang ? { tags: { language: lang } } : {}), ...extra,
   })

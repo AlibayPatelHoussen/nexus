@@ -3,11 +3,11 @@ import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import { authenticate } from '../middleware/auth'
 import { tvCodeLimiter, tvPollLimiter, tvTypedLimiter } from '../middleware/rateLimit'
-import { answer, askCode, disconnectTv, listTvs, pendingTv, poll, readTv } from '../services/tvLogin'
+import { answer, askCode, disconnectTv, listTvs, pendingTv, poll, readTv } from '../services/tv/login'
 import { clientInfo } from '../utils/device'
 import { ValidationError } from '../utils/errors'
 
-/** Televisions signing in by a code typed on the phone (services/tvLogin.ts), and the account's own ones. */
+/** Televisions signing in by a code typed on the phone (services/tv/login.ts), and the account's own ones. */
 const router = Router()
 
 // ─── The television (nobody is signed in on it yet) ───────────────────────────

@@ -39,6 +39,7 @@ import terminalRoutes from './routes/terminal'
 import clientErrorsRoutes from './routes/clientErrors'
 import imagesRoutes   from './routes/images'
 import castRoutes     from './routes/cast'
+import tvRoutes from './routes/tv'
 import iptvRoutes     from './routes/iptv'
 import jarvisRoutes   from './routes/jarvis'
 import usersRoutes    from './routes/users'
@@ -138,6 +139,7 @@ app.use('/api/downloads', downloadsRoutes)
 app.use('/api/push', pushRoutes)
 app.use('/api/cast', castRoutes)
 app.use('/api/iptv', iptvRoutes)
+app.use('/api/tv', tvRoutes)
 app.use('/api/jarvis', jarvisRoutes)
 app.use('/api/users', usersRoutes)
 app.use('/api/transfers', transfersRoutes)

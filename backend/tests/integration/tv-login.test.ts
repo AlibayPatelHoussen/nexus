@@ -2,7 +2,7 @@ import request from 'supertest'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { FIXTURES, makeToken } from '../helpers'
-import { CODE_ALPHABET, forgetCodes, readCode, readTv } from '../../src/services/tvLogin'
+import { CODE_ALPHABET, forgetCodes, readCode, readTv } from '../../src/services/tv/login'
 import { forgetSessions } from '../../src/services/sessions'
 import { networkOf, tvLabel } from '../../src/utils/device'
 
@@ -67,7 +67,7 @@ describe('a television signs in by a code', () => {
     await decide(code, false).expect(200)
     expect(await pollFor(deviceCode)).toEqual({ status: 'refused' })
     expect(await pollFor(deviceCode)).toEqual({ status: 'expired' })
-    const { rows } = await query('SELECT 1 FROM tv_devices')
+    const { rows } = await query('SELECT 1 FROM tv_devices t JOIN refresh_tokens r ON r.id = t.session_id WHERE r.user_id = $1', [FIXTURES.user.id])
     expect(rows).toHaveLength(0)
   })
 

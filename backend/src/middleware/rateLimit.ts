@@ -31,7 +31,7 @@ export const accountLoginLimiter = rateLimit({
   },
 })
 
-/** Televisions asking for a code to sign in (services/tvLogin.ts): one lasts 10 minutes. */
+/** Televisions asking for a code to sign in (services/tv/login.ts): one lasts 10 minutes. */
 export const tvCodeLimiter = rateLimit({
   ...handler,
   limit: parseInt(process.env.TV_CODE_RATE_LIMIT_MAX || '30', 10),
@@ -93,8 +93,8 @@ export const apiLimiter = rateLimit({
   skip: (req) => /^\/files\/(stream|transcode|archive-page)(\/|$)/.test(req.path) || req.path.startsWith('/images/')
     || req.path.startsWith('/iptv/play/')
     || /^\/media\/chapters\/[^/]+\/page\//.test(req.path)
-    // (a television waiting for its code: tvPollLimiter)
-    || req.path === '/auth/tv/poll',
+    // (a television waiting for its code: tvPollLimiter; one moving along a film's bar: a picture at each step)
+    || req.path === '/auth/tv/poll' || req.path === '/tv/preview',
 })
 
 /**

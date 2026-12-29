@@ -16,7 +16,7 @@ export interface JwtPayload {
   /** What the account opens, read from the database on each request (admins: everything) */
   canMedia?: boolean
   canIptv?: boolean
-  /** A television signed in by a code (services/tvLogin.ts): `role` is then « user », even for an admin's account */
+  /** A television signed in by a code (services/tv/login.ts): `role` is then « user », even for an admin's account */
   tv?: boolean
 }
 

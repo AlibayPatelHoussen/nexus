@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
 CREATE INDEX IF NOT EXISTS idx_refresh_user ON refresh_tokens(user_id);
 
 -- ─── TELEVISIONS (app-tv/) ────────────────────────────
--- A television signed in by a code typed on the phone (services/tvLogin.ts): a device session like the
+-- A television signed in by a code typed on the phone (services/tv/login.ts): a device session like the
 -- others, plus this row (it only opens the media and the IPTV, whatever the account)
 CREATE TABLE IF NOT EXISTS tv_devices (
   session_id  UUID PRIMARY KEY REFERENCES refresh_tokens(id) ON DELETE CASCADE,
@@ -69,10 +69,11 @@ CREATE TABLE IF NOT EXISTS tv_devices (
   name        VARCHAR(60),             -- « Salon »
   model       VARCHAR(60),             -- « Roku Express 4K »
   app_version VARCHAR(20),
+  caps        JSONB,                   -- what it can play (services/tv/caps.ts), said at each start
   created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
--- What an account chose on its televisions: the sound (audio), the language of a series
--- (lang:<title>), a film's version (version:<title>), subtitles (subs:<folder>:<sound>)
+-- What an account chose on its televisions (services/tv/choices.ts): the sound (sound, track:<title>), the
+-- language of a series (lang:<title>), a film's version (version:<title>), subtitles (subs:<folder>:<sound>)
 CREATE TABLE IF NOT EXISTS tv_choices (
   user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   key        VARCHAR(120) NOT NULL,

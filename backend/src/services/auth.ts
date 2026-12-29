@@ -234,7 +234,7 @@ export class AuthService {
     }
   }
 
-  // ─── Televisions (services/tvLogin.ts) ────────────
+  // ─── Televisions (services/tv/login.ts) ────────────
   /**
    * The session of a television whose code this account accepted on a phone: no password was asked
    * again there, the phone was signed in. It only opens the media and the IPTV (middleware/auth.ts).

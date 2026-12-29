@@ -7,7 +7,7 @@ import { execFileSync } from 'child_process'
 import request from 'supertest'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
-import { makeToken } from '../helpers'
+import { holdCatalogue, makeToken } from '../helpers'
 import { checkChannel, checkDueChannels, importCatalogue, refreshCatalogue, sourcesChanged } from '../../src/services/iptv'
 import { dropSoundOnlyVariants, openUrl, rewritePlaylist } from '../../src/services/iptvProxy'
 import { convertJobs, stopConversions } from '../../src/services/iptvConvert'
@@ -80,7 +80,9 @@ const channel = (id: string, name: string, extra: Record<string, unknown> = {}) 
   streams: [{ url: `${base}/live/master.m3u8`, title: name, quality: '720p', labels: [] }], ...extra,
 })
 
+let release: () => Promise<void>
 beforeAll(async () => {
+  release = await holdCatalogue()
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   process.env.IPTV_ALLOW_PRIVATE = '1'
@@ -109,11 +111,12 @@ beforeAll(async () => {
     countries: [{ code: 'FR', name: 'France', flag: '🇫🇷', count: 2 }],
     categories: [{ id: 'news', name: 'News', count: 2 }], languages: [{ code: 'fra', name: 'French', count: 2 }],
   })
-})
+}, 120_000)
 afterAll(async () => {
   server.close()
   delete process.env.IPTV_ALLOW_PRIVATE
   await query(`DELETE FROM iptv_meta WHERE key = 'settings'`)
+  await release()
 })
 
 const list = async (qs: string, h = alice) => (await request(app).get(`/api/iptv/channels?${qs}`).set(h)).body.data
