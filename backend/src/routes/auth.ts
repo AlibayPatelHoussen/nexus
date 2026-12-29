@@ -3,6 +3,7 @@ import asyncHandler from 'express-async-handler'
 import { authenticate, requireAdmin } from '../middleware/auth'
 import { accountLoginLimiter, authLimiter, passwordLimiter } from '../middleware/rateLimit'
 import * as controller from '../controllers/auth'
+import tvAuth from './tvAuth'
 
 const router = Router()
 
@@ -22,5 +23,8 @@ router.post('/two-factor/setup',          authenticate, passwordLimiter, control
 router.post('/two-factor/enable',         authenticate, passwordLimiter, controller.enableTwoFactorValidators, asyncHandler(controller.enableTwoFactor))
 router.post('/two-factor/disable',        authenticate, passwordLimiter, controller.confirmTwoFactorValidators, asyncHandler(controller.disableTwoFactor))
 router.post('/two-factor/recovery-codes', authenticate, passwordLimiter, controller.confirmTwoFactorValidators, asyncHandler(controller.renewRecoveryCodes))
+
+// Televisions: a code typed or scanned on the phone, no password on the remote control
+router.use('/tv', tvAuth)
 
 export default router

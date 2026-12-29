@@ -31,6 +31,26 @@ export const accountLoginLimiter = rateLimit({
   },
 })
 
+/** Televisions asking for a code to sign in (services/tvLogin.ts): one lasts 10 minutes. */
+export const tvCodeLimiter = rateLimit({
+  ...handler,
+  limit: parseInt(process.env.TV_CODE_RATE_LIMIT_MAX || '30', 10),
+})
+
+/** … then asking every 3 seconds whether it was accepted, several televisions behind one address. */
+export const tvPollLimiter = rateLimit({
+  ...handler,
+  limit: parseInt(process.env.TV_POLL_RATE_LIMIT_MAX || '1500', 10),
+})
+
+/** Codes typed on the phone: the wrong ones are counted per account, so nobody guesses a television's code. */
+export const tvTypedLimiter = rateLimit({
+  ...handler,
+  limit: parseInt(process.env.AUTH_RATE_LIMIT_MAX || '10', 10),
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `tv:${(req as Request).user!.userId}`,
+})
+
 /**
  * Searches and title details start Python scripts on the server: a fair use per account.
  */
@@ -72,7 +92,9 @@ export const apiLimiter = rateLimit({
   // Playback (direct streaming, HLS playlists / segments) is never limited here (play-info: probeLimiter)
   skip: (req) => /^\/files\/(stream|transcode|archive-page)(\/|$)/.test(req.path) || req.path.startsWith('/images/')
     || req.path.startsWith('/iptv/play/')
-    || /^\/media\/chapters\/[^/]+\/page\//.test(req.path),
+    || /^\/media\/chapters\/[^/]+\/page\//.test(req.path)
+    // (a television waiting for its code: tvPollLimiter)
+    || req.path === '/auth/tv/poll',
 })
 
 /**

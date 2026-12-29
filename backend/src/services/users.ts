@@ -102,9 +102,10 @@ export async function deleteAccount(id: string, by: string) {
 export async function listSessions(currentSid?: string) {
   const { rows } = await query<{
     id: string; user_id: string; username: string; role: string; device: string | null; location: string | null
-    ip: string | null; created_at: Date; last_used_at: Date
+    ip: string | null; created_at: Date; last_used_at: Date; tv: boolean
   }>(
-    `SELECT r.id, r.user_id, u.username, u.role, r.device, r.location, r.ip, r.created_at, r.last_used_at
+    `SELECT r.id, r.user_id, u.username, u.role, r.device, r.location, r.ip, r.created_at, r.last_used_at,
+            EXISTS (SELECT 1 FROM tv_devices t WHERE t.session_id = r.id) AS tv
        FROM refresh_tokens r JOIN users u ON u.id = r.user_id
       WHERE r.expires_at > NOW() AND r.session_version = u.session_version
       ORDER BY r.last_used_at DESC
@@ -121,6 +122,7 @@ export async function listSessions(currentSid?: string) {
     signedInAt: r.created_at,
     lastActiveAt: r.last_used_at,
     current: r.id === currentSid,
+    tv: r.tv,
   }))
 }
 

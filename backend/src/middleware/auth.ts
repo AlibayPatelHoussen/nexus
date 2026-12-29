@@ -16,6 +16,8 @@ export interface JwtPayload {
   /** What the account opens, read from the database on each request (admins: everything) */
   canMedia?: boolean
   canIptv?: boolean
+  /** A television signed in by a code (services/tvLogin.ts): `role` is then « user », even for an admin's account */
+  tv?: boolean
 }
 
 interface SignedPayload extends JwtPayload {
@@ -71,11 +73,29 @@ export async function verifySession(token: string, typ: TokenType, file?: string
   const payload = verifyToken(token, typ, file)
   if (!payload) throw new UnauthorizedError('Invalid or expired token')
   const user = await checkSession(payload)
-  return { ...payload, username: user.username, role: user.role, canMedia: user.canMedia, canIptv: user.canIptv }
+  return { ...payload, username: user.username, role: user.role, canMedia: user.canMedia, canIptv: user.canIptv, ...(user.tv ? { tv: true } : {}) }
 }
 
+/**
+ * All a television's session opens: the TV app's own pages (/api/tv), the videos and the channels it
+ * plays. A television stands in a room where anyone uses it: it never holds the rest of the account
+ * (its settings, its downloads, an admin's server), even with its token taken out of it.
+ */
+const TV_PATHS = [
+  /^\/api\/tv(\/|$)/,
+  /^\/api\/auth\/(me|stream-token)$/,
+  /^\/api\/files\/(stream|subtitle|trickplay\/sheet)$/,
+  /^\/api\/files\/transcode\/[0-9a-f]+(\/|$)/,
+  /^\/api\/iptv\/play\//,
+]
+export const openToTv = (url: string) => { const p = url.split('?')[0]; return TV_PATHS.some((re) => re.test(p)) }
+
 function useSession(req: Request, next: NextFunction, token: string, typ: TokenType, file?: string) {
-  verifySession(token, typ, file).then((user) => { req.user = user; next() }, next)
+  verifySession(token, typ, file).then((user) => {
+    if (user.tv && !openToTv(req.originalUrl)) { next(new ForbiddenError('Pas depuis une télévision', 'TV_SESSION')); return }
+    req.user = user
+    next()
+  }, next)
 }
 
 /** Standard API auth: access token in the Authorization header only. */
