@@ -12,6 +12,13 @@ function appVersion() as string
   return info.getValue("major_version") + "." + info.getValue("minor_version")
 end function
 
+' What Nexus writes in the app it gives: { addresses, build }
+function builtIn() as object
+  said = ParseJson(ReadAsciiFile("pkg:/nexus.json"))
+  if said = invalid then return {}
+  return said
+end function
+
 function televisionCaps() as object
   device = CreateObject("roDeviceInfo")
   caps = { containers: ["mp4", "mkv"], video: ["h264"], audio: ["aac", "mp3"], height: 1080, tsHevc: false }

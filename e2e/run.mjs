@@ -2775,6 +2775,60 @@ test('televisions (app-tv/): the QR code opened on a phone signed out, « Connec
   await phone.context().close()
 })
 
+test('Roku app (app-tv/roku) on a simulator: its code accepted, the pages, « Ma liste », a film played, opened again, signed out', async () => {
+  const dev = path.resolve(import.meta.dirname, '../app-tv/roku/dev')
+  if (!fs.existsSync(`${dev}/node_modules`)) { console.log('   (skipped: npm ci --prefix app-tv/roku/dev)'); return }
+  const { simulator } = await import(`${dev}/sim.mjs`)
+  const tv = await simulator({ nexus: B, chromiumPath: process.env.E2E_CHROMIUM })
+  /** Waits for what the app asks Nexus (from the last time on), then for the screen to settle */
+  let seen = 0
+  const asks = async (what, settle = 700) => {
+    for (const until = Date.now() + 12_000; Date.now() < until; await sleep(50)) {
+      const at = tv.asked.findIndex((q, i) => i >= seen && (what instanceof RegExp ? what.test(q) : q === what))
+      if (at >= 0) { seen = at + 1; await sleep(settle); return }
+    }
+    await tv.shot(`${SHOTS}/roku.png`).catch(() => {})
+    throw new Error(`the app never asked ${what} (${SHOTS}/roku.png)\n${tv.asked.slice(-8).join('\n')}\n${await tv.log()}`)
+  }
+  try {
+    // (nothing in progress: « Reprendre » would come before the films, its cards play at once)
+    sql(`DELETE FROM refresh_tokens WHERE id IN (SELECT session_id FROM tv_devices); DELETE FROM watch_history WHERE user_id = (SELECT id FROM users WHERE username = 'alice')`)
+    await tv.run({ fresh: true })
+    await asks('POST /api/auth/tv/code', 300)
+    eq((await api(`/api/auth/tv/code/${tv.code}`, { method: 'POST', token: alice.accessToken, body: { accept: true } })).status, 200, 'accepted')
+    await asks('POST /api/tv/start')
+    await asks('GET /api/tv/page/accueil', 1200)
+    eq(sql("SELECT platform, caps->>'height', caps->>'tsHevc' FROM tv_devices"), 'roku|1080|false', 'what it can play, said at its start')
+
+    // The menu › Films › the first film › « Ma liste », then « Lecture »
+    await tv.keys('left,down,ok'); await asks('GET /api/tv/page/films', 1200)
+    await tv.keys('ok'); await asks(/^GET \/api\/tv\/title\//, 1200)
+    const id = tv.asked.findLast((q) => q.startsWith('GET /api/tv/title/')).split('/').pop()
+    const listed = () => sql(`SELECT count(*) FROM favorites f JOIN users u ON u.id = f.user_id WHERE u.username = 'alice' AND f.media_item_id = '${id}'`)
+    const before = listed()
+    await tv.keys('right,ok'); await asks('POST /api/tv/favorite')
+    assert(listed() !== before, '« Ma liste » changed')
+    await tv.keys('left,ok'); await asks('POST /api/tv/play', 200)
+    await asks(/^GET \/api\/files\/(stream|hls|transcode)/, 0)
+    await tv.page.waitForFunction(() => document.querySelector('video')?.currentTime > 1, null, { timeout: 12_000 })
+    await tv.keys('back*2'); await asks('POST /api/tv/progress', 500) // (the first hides the controls)
+    eq(sql(`SELECT count(*) FROM watch_history w JOIN users u ON u.id = w.user_id WHERE u.username = 'alice' AND w.media_item_id = '${id}'`), '1', 'where the film was left')
+
+    // Opened again: still signed in, the film in « Reprendre »
+    await tv.run(); seen = 0
+    await asks('POST /api/auth/refresh', 0)
+    await asks('GET /api/tv/page/accueil', 1200)
+
+    // Réglages › « Se déconnecter »: the session is gone, another code on the screen
+    await tv.keys('left,down*9,ok'); await sleep(900) // (the last of the menu)
+    await tv.keys('down,ok'); await asks('POST /api/auth/tv/code', 300)
+    eq(sql('SELECT count(*) FROM tv_devices'), '0', 'the session is gone')
+    eq(await tv.state(), 'started', 'the app is still open')
+    const log = await tv.log()
+    assert(!/runtime error|syntax error|type mismatch/i.test(log), log)
+  } finally { await tv.close() }
+})
+
 test('UI: logout', async () => {
   const page = await newPage(admin, { width: 1280, height: 800 })
   await page.goto(`${B}/dashboard`, { waitUntil: 'networkidle' })
@@ -2790,7 +2844,7 @@ browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || un
 for (const t of tests) {
   if (filter && !t.name.toLowerCase().includes(filter.toLowerCase()) && !t.name.startsWith('login')) continue
   const start = Date.now()
-  const limit = t.name.includes('expiry') ? 120_000 : 60_000
+  const limit = /expiry|Roku app/.test(t.name) ? 120_000 : 60_000
   let timer
   try {
     await Promise.race([t.fn(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`timeout after ${limit / 1000}s`)), limit) })])

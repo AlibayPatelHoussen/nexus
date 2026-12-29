@@ -85,9 +85,9 @@ end sub
 sub onHealth(event as object)
   answer = event.getRoSGNode()
   if answer.ok and answer.data.status = "ok" and answer.data.doesExist("iptvUrl") then
-    m.global.api.save = { address: answer.host }
+    m.global.api.save = { address: answer.host, addresses: "" }
     m.global.address = answer.host
-    m.top.go = { connect: true }
+    m.top.go = { start: true } ' (the code, when nobody is signed in there)
   else
     attemptNext()
   end if
@@ -102,7 +102,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     m.keyboard.setFocus(true)
     return true
   else if key = "back" and m.global.address <> "" then
-    m.top.go = { connect: true }
+    m.top.go = { start: true }
     return true
   end if
   return false

@@ -3,21 +3,24 @@ import type { NextFunction } from 'express'
 import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import { query } from '../config/database'
-import { authenticate, authenticateStream, requireIptv, requireMedia } from '../middleware/auth'
+import { authenticate, authenticateStream, requireAdmin, requireIptv, requireMedia } from '../middleware/auth'
 import { probeLimiter } from '../middleware/rateLimit'
 import { addFavorite, assertChannelId, removeFavorite } from '../services/iptv'
 import { AuthService } from '../services/auth'
 import { MediaService } from '../services/media'
 import { titleOf } from '../services/filmVersions'
 import { readable, resolveReadable, subtitleTrack } from '../services/readableFile'
+import { addressesFor, rokuZip } from '../services/tv/app'
 import { trackCues } from '../services/tv/cues'
 import { capsOf, noteTrouble, startTv } from '../services/tv/device'
+import { installRoku, rokus, updateRoku } from '../services/tv/install'
 import { live, readLive } from '../services/tv/live'
 import { listOf, menuOf, needOf, pageOf, searchPage } from '../services/tv/pages'
 import { previewPicture } from '../services/tv/pictures'
 import { play, previewsOf, readPlay } from '../services/tv/play'
 import { chooseVersion, season, titlePage } from '../services/tv/title'
-import { AppError, NotFoundError, ValidationError } from '../utils/errors'
+import { contentDisposition } from '../utils/contentDisposition'
+import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 
 /*
  * What the televisions' app shows and plays (app-tv/, its API.md): pages ready to be drawn, how to play a title or a
@@ -41,6 +44,15 @@ router.get('/preview', authenticateStream, requireMedia, asyncHandler(async (req
   res.send(picture)
 }))
 
+/** The Roku app, for whoever installs it by hand from a browser (http://<the Roku's address>) */
+router.get('/app/roku', authenticateStream, asyncHandler(async (req: Request, res: Response) => {
+  const app = await rokuZip(addressesFor(req))
+  res.setHeader('Content-Type', 'application/zip')
+  res.setHeader('Content-Disposition', contentDisposition('nexus-roku.zip'))
+  res.setHeader('Cache-Control', 'no-store')
+  res.send(app)
+}))
+
 router.use(authenticate)
 /** Pages that belong to the media or to the IPTV: what the account needs for this one */
 const need = (what: 'media' | 'iptv') => (req: Request, res: Response, next: NextFunction) => (what === 'iptv' ? requireIptv : requireMedia)(req, res, next)
@@ -48,10 +60,24 @@ const need = (what: 'media' | 'iptv') => (req: Request, res: Response, next: Nex
 /** The app opens: what this television can play is said once, the menu comes back. */
 router.post('/start', asyncHandler(async (req: Request, res: Response) => {
   const user = req.user!
-  await startTv(user.sid, req.body)
+  const { update } = await startTv(user.sid, req.body)
   const menu = await menuOf(user)
   const home = ['accueil', 'iptv'].find((id) => menu.some((m) => m.id === id)) ?? 'reglages'
-  res.json({ success: true, data: { user: { name: user.username, initial: (user.username[0] ?? '?').toUpperCase() }, menu, home } })
+  res.json({ success: true, data: { user: { name: user.username, initial: (user.username[0] ?? '?').toUpperCase() }, menu, home, addresses: addressesFor(req), update } })
+}))
+
+// ─── The app itself: put on a Roku by Nexus, from the phone, then renewed from the television ────
+router.get('/app/rokus', requireAdmin, asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ success: true, data: await rokus() })
+}))
+router.post('/app/install', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  res.json({ success: true, data: await installRoku(req, req.body) })
+}))
+/** « Mettre à jour »: the television says its address on the network, its app starts again once replaced. */
+router.post('/app/update', asyncHandler(async (req: Request, res: Response) => {
+  if (!req.user!.tv) throw new ForbiddenError('Depuis la télévision seulement')
+  await updateRoku(req, req.body?.ip)
+  res.json({ success: true })
 }))
 
 // ─── What to watch ───────────────────────────────────────────────────────────

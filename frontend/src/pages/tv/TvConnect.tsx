@@ -7,7 +7,7 @@ import type { useTvConnect } from './useTvConnect'
 type Flow = ReturnType<typeof useTvConnect>
 
 /** What is said and asked while a television is connected; the buttons belong to the sheet or the page around it. */
-export default function TvConnect({ flow, heading: H }: { flow: Flow; heading: 'h1' | 'h3' }) {
+export default function TvConnect({ flow, heading: H, intro }: { flow: Flow; heading: 'h1' | 'h3'; intro?: string }) {
   const user = useAuthStore((s) => s.user)
   const { tv, done } = flow
   // What the account has, whatever the address this page is opened at (the IPTV's own one)
@@ -49,7 +49,7 @@ export default function TvConnect({ flow, heading: H }: { flow: Flow; heading: '
     <div className="flex flex-col items-center text-center gap-5">
       <div className="flex flex-col gap-1.5">
         {H === 'h1' && <H className="text-title font-semibold text-label">Connecter une télévision</H>}
-        <p className="text-callout text-label2 text-balance">Ouvre Nexus sur ta télévision, puis saisis le code qu’elle affiche.</p>
+        <p className="text-callout text-label2 text-balance">{intro ?? 'Ouvre Nexus sur ta télévision, puis saisis le code qu’elle affiche.'}</p>
       </div>
       <CodeField ref={flow.field} value={flow.code} onChange={flow.type} error={flow.error} disabled={flow.busy === 'look'} autoFocus />
     </div>

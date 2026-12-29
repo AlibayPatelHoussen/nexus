@@ -1,4 +1,5 @@
 import { api } from './api'
+import { withStreamToken } from './streamToken'
 
 /** Réglages › Télévision: the televisions of this account, and those asking for it with a code (app-tv/). */
 
@@ -25,6 +26,16 @@ export interface AskingTv {
   near: boolean
 }
 
+/** A Roku of the server's network. `app`: what Nexus put on it (it kept its password), `old` when it has a newer one. */
+export interface Roku {
+  id: string
+  name: string
+  model: string | null
+  /** `off`: its developer mode is not on yet; `away`: no answer right now (it starts again after that) */
+  state: 'ready' | 'off' | 'away'
+  app: 'current' | 'old' | null
+}
+
 export const tvService = {
   list: async () => (await api.get<{ data: Television[] }>('/auth/tv')).data.data,
   disconnect: async (id: string) => { await api.delete(`/auth/tv/${id}`) },
@@ -32,4 +43,11 @@ export const tvService = {
   /** « Connecter » or « Refuser » */
   answer: async (code: string, accept: boolean) =>
     (await api.post<{ data: { name: string } }>(`/auth/tv/code/${encodeURIComponent(code)}`, { accept })).data.data,
+
+  // The app itself (admins): the Rokus found, Nexus on one of them (or on the one at an address)
+  rokus: async () => (await api.get<{ data: Roku[] }>('/tv/app/rokus')).data.data,
+  install: async (on: { id?: string; host?: string; password?: string }) =>
+    (await api.post<{ data: { name: string } }>('/tv/app/install', on, { timeout: 200_000 })).data.data,
+  /** The app's file, to put on a Roku by hand */
+  fileUrl: (token: string) => withStreamToken('/api/tv/app/roku', token),
 }

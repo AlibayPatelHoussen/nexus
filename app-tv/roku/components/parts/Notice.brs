@@ -12,14 +12,16 @@ sub draw()
   y = message.translation[1] + message.localBoundingRect().height + 40
   m.buttons = invalid
   if m.top.button = "" then return
-  m.buttons = put(m.top, "Buttons", { over: false })
-  m.buttons.items = [{ id: "ok", label: m.top.button }]
+  m.buttons = put(m.top, "Buttons", { over: false, gap: 24 })
+  items = [{ id: "ok", label: m.top.button }]
+  if m.top.other <> "" then items.push({ id: "other", label: m.top.other })
+  m.buttons.items = items
   m.buttons.translation = [m.top.middle - m.buttons.wide / 2, y]
   m.buttons.observeField("chosen", "onChosen")
 end sub
 
 sub onChosen()
-  m.top.chosen = "ok"
+  m.top.chosen = m.buttons.chosen
 end sub
 
 sub onFocusHere()

@@ -39,7 +39,14 @@ sub init()
   m.out.items = [{ id: "out", label: "Se déconnecter", icon: "logout", pad: 34, tone: "red" }]
   m.out.translation = [1562 - m.out.wide, 806]
   m.out.observeField("chosen", "onOut")
-  words(m.top, "Nexus pour la télévision · version " + appVersion(), 25, "Regular", t.label2, 184, 938, 36)
+  version = words(m.top, "Nexus pour la télévision · version " + appVersion(), 25, "Regular", t.label2, 184, 938, 36)
+  m.update = invalid
+  if m.global.update then
+    version.text = version.text + " · une nouvelle est prête"
+    m.update = put(m.top, "Buttons", { over: false, translation: [184 + widthOf(version) + 36, 920] })
+    m.update.items = [{ id: "update", label: "Mettre à jour", pad: 34 }]
+    m.update.observeField("chosen", "onUpdate")
+  end if
   m.zone = "cards"
 end sub
 
@@ -50,7 +57,13 @@ function hostName() as string
 end function
 
 sub enter(_first as dynamic)
-  if m.zone = "out" then m.out.setFocus(true) else m.top.setFocus(true)
+  if m.zone = "out" then
+    m.out.setFocus(true)
+  else if m.zone = "update" then
+    m.update.setFocus(true)
+  else
+    m.top.setFocus(true)
+  end if
   light()
 end sub
 
@@ -97,14 +110,39 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     light()
     return true
+  else if key = "up" and m.zone = "update" then
+    m.zone = "out"
+    m.out.setFocus(true)
+    return true
   else if key = "up" then
     m.zone = "cards"
     m.top.setFocus(true)
     light()
     return true
+  else if key = "down" and m.zone = "out" and m.update <> invalid then
+    m.zone = "update"
+    m.update.setFocus(true)
+    return true
   end if
   return key = "down" or key = "right"
 end function
+
+' Nexus puts the new version on this television, whose app closes and opens again
+sub onUpdate()
+  if m.updating = true then return
+  m.updating = true
+  m.update.items = [{ id: "update", label: "Installation…", pad: 34 }]
+  ask("/api/tv/app/update", "onUpdated", { method: "POST", body: { ip: CreateObject("roDeviceInfo").getConnectionInfo().ip }, timeout: 120 })
+end sub
+
+sub onUpdated(event as object)
+  answer = event.getRoSGNode()
+  if answer.ok then return
+  m.updating = false
+  m.update.items = [{ id: "update", label: "Mettre à jour", pad: 34 }]
+  if m.zone = "update" then m.update.setFocus(true)
+  m.top.go = { say: answer.error }
+end sub
 
 sub onOut()
   ask("/api/auth/logout", "onGone", { method: "POST", body: { refreshToken: "me" }, timeout: 8 })

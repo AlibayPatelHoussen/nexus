@@ -106,7 +106,7 @@ await save('wait', 72, 72, `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2
 /* ── Nexus ──────────────────────────────────────────── */
 const mark = fs.readFileSync(path.join(root, 'frontend/public/favicon.svg'), 'utf8')
 const logo = (size, x = 0, y = 0) => mark.replace(/<\?xml.*?\?>|<!--.*?-->/gs, '').replace(/<svg[^>]*?(viewBox="[^"]*")[^>]*>/, `<svg x="${x}" y="${y}" width="${size}" height="${size}" $1>`)
-await save('logo-56', 56, 56, logo(56)); await save('logo-80', 80, 80, logo(80))
+await save('logo-56', 56, 56, logo(56)); await save('logo-80', 80, 80, logo(80)); await save('logo-180', 180, 180, logo(180))
 const wide = (w, h, size) => save(`${{ 540: 'icon-fhd', 290: 'icon-hd', 1920: 'splash-fhd', 1280: 'splash-hd' }[w]}`, w, h, `<rect width="${w}" height="${h}" fill="#1c1c1e"/>${logo(size, (w - size) / 2, (h - size) / 2)}`)
 await wide(540, 405, 210); await wide(290, 218, 113); await wide(1920, 1080, 180); await wide(1280, 720, 120)
 await sharp(svg(960, 540, `<defs><linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232327"/><stop offset="1" stop-color="#161618"/></linearGradient><radialGradient id="r" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(729.6 248.4) scale(385 266)"><stop offset="0" stop-color="#0071e3" stop-opacity=".34"/><stop offset="1" stop-color="#0071e3" stop-opacity="0"/></radialGradient></defs><rect width="960" height="540" fill="url(#v)"/><rect width="960" height="540" fill="url(#r)"/>`)).webp({ quality: 95 }).toFile(`${OUT}/connect.webp`)

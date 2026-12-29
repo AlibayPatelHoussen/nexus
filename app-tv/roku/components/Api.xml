@@ -7,8 +7,11 @@
     <field id="saved" type="assocarray" />
     <field id="save" type="assocarray" alwaysNotify="true" />
     <field id="ready" type="boolean" value="false" />
+    <!-- Nexus answers at another address than before -->
+    <field id="address" type="string" />
     <!-- Nexus refused the session: back to the code -->
     <field id="signedOut" type="boolean" alwaysNotify="true" />
   </interface>
+  <script type="text/brightscript" uri="pkg:/source/television.brs" />
   <script type="text/brightscript" uri="Api.brs" />
 </component>

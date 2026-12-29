@@ -6,7 +6,7 @@ sub init()
   m.top.setHttpAgent(agent)
   m.stack = []
   m.look = ""
-  m.global.addFields({ theme: themeOf(true), address: "", user: { name: "", initial: "" }, look: "", stale: 0 })
+  m.global.addFields({ theme: themeOf(true), address: "", user: { name: "", initial: "" }, look: "", stale: 0, update: false })
   m.global.addField("api", "node", false)
   m.screens = put(m.top, "Group")
   m.rail = put(m.top, "Rail", { visible: false })
@@ -19,6 +19,7 @@ sub init()
   m.api = CreateObject("roSGNode", "Api")
   m.api.observeField("ready", "onReady")
   m.api.observeField("signedOut", "onSignedOut")
+  m.api.observeField("address", "onAddress")
   m.global.api = m.api
   m.api.control = "RUN"
   tick()
@@ -30,28 +31,23 @@ end sub
 sub onReady()
   saved = m.api.saved
   dress(saved.look)
-  address = saved.address
-  if address = "" then address = builtInAddress()
-  m.global.address = address
-  if address = "" then
+  m.global.address = saved.address
+  if saved.address = "" then
     root("Address", {})
   else if saved.refresh then
+    root("Opening", { message: "" })
     start()
   else
     root("Connect", {})
   end if
 end sub
 
-' Nexus writes its address in the app it gives
-function builtInAddress() as string
-  said = ParseJson(ReadAsciiFile("pkg:/nexus.json"))
-  if said = invalid or said.address = invalid then return ""
-  m.api.save = { address: said.address }
-  return said.address
-end function
+sub onAddress()
+  m.global.address = m.api.address
+end sub
 
 sub start()
-  ask("/api/tv/start", "onStart", { method: "POST", body: { app: appVersion(), caps: televisionCaps() } })
+  ask("/api/tv/start", "onStart", { method: "POST", body: { app: appVersion(), build: builtIn().build, caps: televisionCaps() } })
 end sub
 
 sub onStart(event as object)
@@ -59,11 +55,15 @@ sub onStart(event as object)
   if answer.status = 401 or answer.status = 403 then
     onSignedOut()
   else if not answer.ok then
-    root("Trouble", { message: answer.error })
+    why = answer.error
+    if answer.status <= 0 then why = "Vérifie que le serveur est allumé et que cette télévision est bien connectée."
+    root("Opening", { message: why })
   else
     m.global.user = answer.data.user
     m.rail.setFields({ user: answer.data.user, items: answer.data.menu })
+    m.global.update = answer.data.update = true
     openPage(answer.data.home)
+    if m.global.update then say("Nouvelle version de l’app : Réglages › Mettre à jour")
   end if
 end sub
 
@@ -163,7 +163,7 @@ sub onGo(event as object)
   else if go.back = true then
     back()
   else if go.start = true then
-    root("Trouble", { message: "" })
+    root("Opening", { message: "" })
     start()
   else if go.connect = true then
     root("Connect", {})
@@ -231,7 +231,7 @@ sub say(text as string)
   pill.width = widthOf(label) + 88
   m.toast.translation = [960 - pill.width / 2, 24]
   glide("toast", 0.2, [[m.toast, "opacity", 1.0], [m.toast, "translation", [960 - pill.width / 2, 44]]])
-  later("toast", 2.6, "hush")
+  later("toast", 2 + text.len() / 22, "hush") ' (time to read it)
 end sub
 
 sub hush()

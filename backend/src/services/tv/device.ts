@@ -1,5 +1,6 @@
 import { query } from '../../config/database'
 import { logger } from '../../utils/logger'
+import { rokuBuild } from './app'
 import { readCaps, type TvCaps } from './caps'
 
 /*
@@ -10,14 +11,19 @@ import { readCaps, type TvCaps } from './caps'
 const known = new Map<string, TvCaps>()
 const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
 
-export async function startTv(sid: string | undefined, body: unknown): Promise<void> {
-  if (!sid) return
+/** `update`: Nexus has another version of the app than the one just opened. */
+export async function startTv(sid: string | undefined, body: unknown): Promise<{ update: boolean }> {
+  if (!sid) return { update: false }
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
   const caps = readCaps(b.caps)
   if (known.size > 500) known.delete(known.keys().next().value as string)
   known.set(sid, caps)
   const kept = { containers: [...caps.containers], video: [...caps.video], audio: [...caps.audio], height: caps.height, tsHevc: caps.tsHevc }
-  await query('UPDATE tv_devices SET app_version = COALESCE($2, app_version), caps = $3 WHERE session_id = $1', [sid, text(b.app, 20), JSON.stringify(kept)])
+  const { rows } = await query<{ platform: string }>(
+    'UPDATE tv_devices SET app_version = COALESCE($2, app_version), caps = $3 WHERE session_id = $1 RETURNING platform', [sid, text(b.app, 20), JSON.stringify(kept)])
+  // (an app that says no build was not made by a Nexus: being written, or on the simulator)
+  const mine = text(b.build, 40)
+  return { update: !!mine && rows[0]?.platform === 'roku' && mine !== rokuBuild() }
 }
 
 /** What this television can play (never said: what any television can). */

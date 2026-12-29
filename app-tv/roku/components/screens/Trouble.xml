@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8" ?>
-<!-- Nexus does not answer -->
-<component name="Trouble" extends="Screen">
-  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
-  <script type="text/brightscript" uri="Trouble.brs" />
-</component>

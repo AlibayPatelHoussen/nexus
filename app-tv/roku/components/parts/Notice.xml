@@ -5,6 +5,8 @@
     <field id="title" type="string" />
     <field id="message" type="string" onChange="draw" alwaysNotify="true" />
     <field id="button" type="string" />
+    <!-- A second button, less looked for; `chosen` is then "other" -->
+    <field id="other" type="string" />
     <field id="middle" type="float" value="1010" />
     <field id="chosen" type="string" alwaysNotify="true" />
   </interface>
