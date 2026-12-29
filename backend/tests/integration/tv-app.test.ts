@@ -191,7 +191,7 @@ describe('a film', () => {
     const p = await data(post('/api/tv/play', { id: id.film }))
     expect(p).toMatchObject({
       mode: 'direct', format: 'mkv', over: '', title: 'Dernier rivage', position: 40, offset: 0, same: false, conversion: null, version: id.film,
-      audio: { index: 0, lang: 'fr', count: 2 }, next: null, save: { id: id.film, episodeId: null }, hint: 'Gardé pour ce film.',
+      audio: { index: 0, langs: ['fr', 'fre', 'fra'], count: 2 }, next: null, save: { id: id.film, episodeId: null }, hint: 'Gardé pour ce film.',
     })
     expect(Math.round(p.duration)).toBe(100)
     expect(p.panel.map((s: { title: string }) => s.title)).toEqual(['Version', 'Langue', 'Sous-titres'])

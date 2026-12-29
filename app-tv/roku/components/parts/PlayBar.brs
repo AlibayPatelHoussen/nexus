@@ -73,6 +73,7 @@ sub onWaiting()
   else
     m.breath.control = "stop"
     m.track.opacity = 1
+    draw()
   end if
 end sub
 

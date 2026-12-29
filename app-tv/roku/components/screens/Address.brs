@@ -28,8 +28,8 @@ sub leave(_last as dynamic)
   m.finder.control = "STOP"
 end sub
 
-sub onHost()
-  m.hosts.push(m.finder.found)
+sub onHost(event as object)
+  m.hosts.push(event.getData())
   items = []
   for each host in m.hosts
     items.push({ id: host, label: "Nexus · " + host.replace("http://", "").replace(":3001", ""), pad: 34 })
@@ -84,7 +84,7 @@ end sub
 
 sub onHealth(event as object)
   answer = event.getRoSGNode()
-  if answer.ok and answer.data.status = "ok" and answer.data.doesExist("iptvUrl") then
+  if answer.ok and answer.data.status = "ok" and answer.data.startedAt <> invalid then
     m.global.api.save = { address: answer.host, addresses: "" }
     m.global.address = answer.host
     m.top.go = { start: true } ' (the code, when nobody is signed in there)

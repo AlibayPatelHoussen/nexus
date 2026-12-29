@@ -32,7 +32,8 @@ sub onList(event as object)
   mine = m.top.isInFocusChain()
   if not answer.ok then
     if m.wall.cards <> invalid then return ' (asked again with the next move)
-    m.notice.setFields({ visible: true, title: "Impossible d’ouvrir la liste", button: "Réessayer", message: answer.error })
+    m.notice.visible = true
+    m.notice.setFields({ title: "Impossible d’ouvrir la liste", button: "Réessayer", message: answer.error })
     if mine then m.notice.setFocus(true)
     return
   end if
@@ -48,7 +49,8 @@ sub onList(event as object)
   m.sub.text = some(said.sub)
   m.sub.translation = [184 + widthOf(m.title) + 22, m.sub.translation[1]]
   if answer.rows.getChildCount() = 0 then
-    m.notice.setFields({ visible: true, title: "Rien ici pour l’instant", button: "", message: "" })
+    m.notice.visible = true
+    m.notice.setFields({ title: "Rien ici pour l’instant", button: "", message: "" })
     return
   end if
   ' Of a style: columns, the card's width, its room (Card.brs), the spaces

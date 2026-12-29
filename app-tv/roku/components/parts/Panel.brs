@@ -6,9 +6,9 @@ end sub
 
 sub onOpen()
   if m.top.open then
-    draw()
-    m.top.visible = true
     m.top.opacity = 0
+    m.top.visible = true
+    draw()
     m.panel.translation = [1276, m.y]
     glide("open", 0.2, [[m.top, "opacity", 1.0], [m.panel, "translation", [1246, m.y]]])
     m.top.setFocus(true)

@@ -43,7 +43,7 @@ sub listen(port as object, asked as object)
       asked.delete(key)
       if one <> invalid and msg.getResponseCode() = 200 then
         said = ParseJson(msg.getString())
-        if type(said) = "roAssociativeArray" and said.status = "ok" and said.doesExist("iptvUrl") then m.top.found = one.host
+        if type(said) = "roAssociativeArray" and said.status = "ok" and said.startedAt <> invalid then m.top.found = one.host
       end if
     end if
   end while

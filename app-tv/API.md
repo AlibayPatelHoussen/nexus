@@ -2,7 +2,7 @@
 
 Every answer is `{ success: true, data }` or `{ success: false, error, code? }`; `error` is a French sentence to show as it
 is. Code: `backend/src/routes/tvAuth.ts`, `backend/src/routes/tv.ts`, `backend/src/services/tv/`; tests:
-`backend/tests/integration/tv-login.test.ts`, `tv-app.test.ts`, `tv-live.test.ts`.
+`backend/tests/integration/tv-login.test.ts`, `tv-app.test.ts`, `tv-live.test.ts`, `tv-install.test.ts`.
 
 A television's session may only call `/api/tv…`, `/api/auth/(me|stream-token|refresh|logout)`,
 `/api/files/(stream|subtitle|trickplay/sheet)`, `/api/files/transcode/<id>…` and `/api/iptv/play/…` (`TV_PATHS`,
@@ -22,8 +22,9 @@ Requests carry `Authorization: Bearer <accessToken>`. On a 401 the app refreshes
 
 ## Screens
 
-`POST /api/tv/start` `{ app, caps }` when the app opens →
-`{ user: { name, initial }, menu: [{ id, label }], home }`. `caps` says what the television plays:
+`POST /api/tv/start` `{ app, build, caps }` when the app opens →
+`{ user: { name, initial }, menu: [{ id, label }], home, addresses, update }` (`addresses`, `build`, `update`: « The app
+itself » below). `caps` says what the television plays:
 `{ containers, video, audio, height, tsHevc }`, out of `mp4 mkv webm ts avi` · `h264 hevc hevc10 vp8 vp9 vp910 av1 av110 mpeg2
 mpeg4` · `aac aac6 mp3 mp2 ac3 eac3 dts truehd opus vorbis flac pcm`. Every television plays at least mp4, h264, aac, mp3
 in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglages`, only what the account has and is not empty.
@@ -53,7 +54,7 @@ in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglag
 
 ```
 { key, same, mode: 'direct'|'remux'|'transcode', url, format, position, offset, duration, conversion, status, over,
-  title, audio, version, panel: [{ title, items: [{ id, label, note, on }] }], hint, cues,
+  title, audio: { index, langs, count } | null, version, panel: [{ title, items: [{ id, label, note, on }] }], hint, cues,
   previews: { ready, interval, count, width, height, url } , previewsUrl,
   next: { episodeId, label } | null, save: { id, episodeId }, art: { back, logo } }
 ```
@@ -61,6 +62,8 @@ in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglag
 - The moment of the film is `offset` + the player's position; start at `position`.
 - `conversion` set (a file being converted): ask `status` (`{ ready, done, failed, percent }`) every second until
   `ready`, then give `url` to the player. Leaving: `DELETE /api/files/transcode/<conversion>?token=…`.
+- `audio`: the sound track to turn on in the file, the one of number `index` among its `count`; when the television counts them
+  otherwise, the first in one of `langs` (`ja`, `jpn`). Null: nothing to choose.
 - The language panel is `panel`; an option is sent back as `choose` with the current `version`, `key` and `position`. The
   answer `same: true` means that only the subtitles changed: the video goes on.
 - `cues` (`GET`): `[[from, to, text], …]` in seconds of the film, one at a time, drawn by the app. Null: no subtitles.
@@ -76,7 +79,26 @@ in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglag
 `from` is the shelf or the list the channel was opened from: `row` then holds its neighbours (first call only). When the
 stream does not play, the app sends back `tried` as it got it, and Nexus gives the next one; once a picture was shown, it
 starts again with `tried: []`. Finding a stream that works can take a minute: the app waits up to 100 seconds. Errors: 502
-`CHANNEL_DOWN`, 503 `CONVERT_BUSY`. `now` / `next`: `{ title, start, end }` in milliseconds since 1970.
+`CHANNEL_DOWN`, 503 `CONVERT_BUSY`. `now` / `next`: `{ title, start, end }` in seconds since 1970.
+
+## The app itself
+
+`GET /api/health` (no session) → `{ status: 'ok', iptvUrl, … }`: this is how an app knows a Nexus. `addresses` (at `start`, and
+in the app Nexus gives) are all of this one's, the home one first (`http://<server>:3001`), then the one on the internet: the app
+keeps them, uses the first that answers, and goes on with another when a question gets no answer.
+
+The Roku app is `roku/` in a .zip, without `dev/`, plus `nexus.json` `{ addresses, build }`: nothing to type on the television.
+`build` is drawn from its files; sent back at `start`, it makes `update: true` when this Nexus has another one.
+
+| | |
+|---|---|
+| `GET /api/tv/app/roku?token=` | that .zip, to put on a Roku by hand |
+| `GET /api/tv/app/rokus` (admins) | the Rokus of the server's network: `[{ id, name, model, state: 'ready'\|'off'\|'away', app: 'current'\|'old'\|null }]`; `off`: its developer mode is not on; `app`: what Nexus put there |
+| `POST /api/tv/app/install` `{ id }` or `{ host }`, `password?` (admins) | Nexus sends it to the television's own installer → `{ name }`. The password chosen on the television is kept (sealed): asked once |
+| `POST /api/tv/app/update` `{ ip }` (the television itself) | the same, for the one that asks; its app closes and opens again |
+
+Errors are 422: `ROKU_PASSWORD`, `ROKU_OFF` (developer mode), `ROKU_CHECK` (it wants to check its own updates first),
+`ROKU_UNREACHABLE`, `ROKU_REFUSED`, `ROKU_UNKNOWN` (no Roku there).
 
 ## Pictures
 

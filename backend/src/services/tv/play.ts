@@ -5,7 +5,7 @@ import { openToRead } from '../../utils/sendFile'
 import { AuthService } from '../auth'
 import type { FilmVersion } from '../filmVersions'
 import { MediaService } from '../media'
-import { audioTracks, listSubtitles, subtitleVtt, type AudioTrack, type SubtitleTrack } from '../subtitles'
+import { audioTracks, langCodes, listSubtitles, subtitleVtt, type AudioTrack, type SubtitleTrack } from '../subtitles'
 import { hasFfmpeg, probe, startJob, type ProbeResult } from '../transcode'
 import { trickplay } from '../trickplay'
 import { audioWord, containerOf, decideTv, MODES, type TvCaps, type TvDecision, type TvMode } from './caps'
@@ -238,7 +238,7 @@ export async function play(user: JwtPayload, r: PlayRequest, caps: TvCaps) {
     over: ep ? item.title as string : item.type === 'youtube' ? item.channel as string | null ?? '' : '',
     title: ep ? episodeTitle(ep) : item.title as string,
     /** The sound track to turn on in the file (it is the only one in a converted stream) */
-    audio: mode === 'direct' && heard ? { index: now.audio, lang: heard.lang, count: now.tracks.length } : null,
+    audio: mode === 'direct' && heard ? { index: now.audio, langs: langCodes(heard.lang), count: now.tracks.length } : null,
     version: now.version?.id ?? null,
     panel: panelOf(item, versions, now, subtitles, subtitle),
     hint: ep ? 'Gardé pour tous les épisodes de la série.' : item.type === 'film' ? 'Gardé pour ce film.' : null,

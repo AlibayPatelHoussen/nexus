@@ -75,7 +75,7 @@ afterAll(async () => {
 it('a channel: its stream, what is on, the others of its country', async () => {
   const d = await data(live({ id: 'Good.fr' }))
   expect(d).toMatchObject({ title: 'Une bonne', sub: 'FR · Documentaires · 720p', converted: false, format: 'hls', tried: ['0'], favorite: false, now: { title: 'Le journal' }, next: { title: 'La météo' } })
-  expect(d.next.start - d.now.start).toBe(30 * 60_000)
+  expect(d.next.start - d.now.start).toBe(30 * 60)
   expect(d.row.title).toBe('France')
   expect(d.row.items.map((c: { id: string }) => c.id).sort()).toEqual(['Dead.fr', 'Good.fr', 'Mix.fr', 'Old.fr'])
   // It plays: the playlist, then a piece of it, from the addresses given

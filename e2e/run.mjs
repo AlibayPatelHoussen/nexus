@@ -2795,6 +2795,7 @@ test('Roku app (app-tv/roku) on a simulator: its code accepted, the pages, « Ma
     sql(`DELETE FROM refresh_tokens WHERE id IN (SELECT session_id FROM tv_devices); DELETE FROM watch_history WHERE user_id = (SELECT id FROM users WHERE username = 'alice')`)
     await tv.run({ fresh: true })
     await asks('POST /api/auth/tv/code', 300)
+    alice = await login('alice', 'User12345')       // access tokens only live 40 s in this environment
     eq((await api(`/api/auth/tv/code/${tv.code}`, { method: 'POST', token: alice.accessToken, body: { accept: true } })).status, 200, 'accepted')
     await asks('POST /api/tv/start')
     await asks('GET /api/tv/page/accueil', 1200)

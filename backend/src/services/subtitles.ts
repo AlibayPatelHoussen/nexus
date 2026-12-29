@@ -46,6 +46,11 @@ export function langCode(raw: string | null | undefined): string | null {
   return raw ? LANGS[raw.trim().toLowerCase()] ?? null : null
 }
 
+/** The codes a language goes by, two letters then three (« ja », « jpn »): a television says the longer ones */
+export function langCodes(code: string | null): string[] {
+  return code ? [code, ...Object.keys(LANGS).filter((k) => k.length === 3 && !k.startsWith('vf') && LANGS[k] === code)] : []
+}
+
 /** The language a track inside a video says (ISO 639, two or three letters): any language, unlike a word in a file's name. */
 export function tagLang(raw: string | null | undefined): string | null {
   const known = langCode(raw)

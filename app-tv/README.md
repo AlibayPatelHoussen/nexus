@@ -12,7 +12,7 @@ left out: nobody reads a page from the sofa.
 | [`maquettes/`](maquettes) | The twelve screens approved by the owner (1920 × 1080) |
 | [`DESIGN.md`](DESIGN.md) | Colours, sizes, behaviour with a remote control, credits of the pictures |
 | [`API.md`](API.md) | What the apps ask Nexus, and what it answers |
-| `roku/` | The Roku app (BrightScript / SceneGraph) |
+| [`roku/`](roku/README.md) | The Roku app (BrightScript / SceneGraph) |
 | `android/` | The Google TV / Android TV app (Kotlin, Compose for TV, Media3) |
 
 ## How it is made
@@ -29,6 +29,8 @@ to play. The apps draw them and play the video. A new shelf or a new text comes 
 - **Videos** are played as they are when the television reads them (each one says what it can decode when it opens),
   else converted by the server, as in the browser. Position, « vu », language and subtitles are the account's: what is
   started on the television goes on on the phone.
+- **Where Nexus is**: written in the app when Nexus gives it, then said again each time it opens: the home address first
+  (the videos stay on the home network), else the one on the internet. The app changes from one to the other by itself.
 - **Subtitles** are drawn by the apps from Nexus' own list, the same on every television.
 
 ## Steps
@@ -38,14 +40,16 @@ to play. The apps draw them and play the video. A new shelf or a new text comes 
 | 1 | This folder: screens, explanations, plan | done |
 | 2 | The server: sign-in by code, sessions, videos for each television, pages | done |
 | 3 | The phone: *Réglages › Télévision* and the QR code's page | done |
-| 4 | The Roku app | next |
-| 5 | The Google TV / Android TV app | |
-| 6 | Installation and updates: files made by GitHub Actions, given by Nexus | |
+| 4 | The Roku app | done |
+| 5 | The Google TV / Android TV app | next |
+| 6 | Installation and updates from Nexus | Roku: done |
 | 7 | Tests on the owner's televisions | |
 
 ## Good to know
 
-- **Roku**: outside its store, an app is installed by the « developer mode » of the television, one such app at a time.
+- **Roku**: outside its store, an app is installed by the « developer mode » of the television, one such app at a time: a key
+  sequence on its remote control, then Nexus does the rest (*Réglages › Télévision › Installer l'app sur une Roku…*, which
+  shows the steps). A new version is said by the app and put with one button, *Réglages › Mettre à jour*.
 - **Google TV / Android TV**: an .apk installed from a browser on the television or by `adb`. Google plans to ask that
   apps come from a verified developer (first countries in 2026, the others from 2027; `adb` keeps working).
 - The television needs an address of Nexus it can reach: the https one, or `http://<server>:3001` on the home network.

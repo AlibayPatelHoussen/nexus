@@ -87,15 +87,16 @@ export async function live(user: JwtPayload, r: LiveRequest, caps: TvCaps) {
 
   const first = !r.tried.length
   if (first) await recordWatch(user.userId, channel.id)
-  const now = Date.now()
-  const guide = channel.guide.map((p) => ({ title: p.title, start: new Date(p.start).getTime(), end: new Date(p.end).getTime() }))
+  const seconds = (at: string | number | Date) => Math.floor(new Date(at).getTime() / 1000)
+  const now = seconds(Date.now())
+  const guide = channel.guide.map((p) => ({ title: p.title, start: seconds(p.start), end: seconds(p.end) }))
   const on = guide.findIndex((p) => p.start <= now && p.end > now)
   return {
     id: channel.id, title: channel.name, logo: shaped(channel.logo, 'channel'), favorite: channel.favorite,
     sub: [channelLine(channel), channel.streams[found.stream]?.quality].filter(Boolean).join(' · '),
     tried: [...tried], converted: found.converted, format: 'hls',
     url: `/api/iptv/play/${encodeURIComponent(channel.id)}/${found.stream}/${found.converted ? 'converted/' : ''}index.m3u8?token=${encodeURIComponent(token)}`,
-    /** Milliseconds since 1970: the television writes the hours in its own time zone */
+    /** Seconds since 1970 (a Roku loses the exact minute of greater numbers): the television writes the hours in its own time zone */
     now: guide[on] ?? null, next: guide[on + 1] ?? guide.find((p) => p.start > now) ?? null,
     row: first ? await rowFor(user.userId, channel, r.from) : null,
   }

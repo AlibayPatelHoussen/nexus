@@ -7,8 +7,10 @@ sub init()
   m.cards = []
   look = m.global.look
   if look = "" then look = "auto"
+  ids = ["auto", "clair", "sombre"]
+  names = ["Auto", "Clair", "Sombre"]
   for i = 0 to 2
-    id = ["auto", "clair", "sombre"][i]
+    id = ids[i]
     c = { id: id, box: put(m.top, "Group", { translation: [184 + i * 484, 276], scaleRotateCenter: [220, 124] }) }
     c.behind = put(c.box, "Group", { opacity: 0 })
     lift = art(c.behind, "lift-440", [-90, -56, 620, 428])
@@ -16,7 +18,7 @@ sub init()
     art(c.behind, "ring-28.9", [-5, -5, 450, 258], t.ring)
     art(c.box, "look-" + id, [0, 0, 440, 248])
     c.under = put(m.top, "Group", { translation: [184 + i * 484, 548] })
-    label = words(c.under, ["Auto", "Clair", "Sombre"][i], 28, "SemiBold", t.label, 46, 0, 36)
+    label = words(c.under, names[i], 28, "SemiBold", t.label, 46, 0, 36)
     c.x = 184 + i * 484 + (440 - 46 - widthOf(label)) / 2
     c.under.translation = [c.x, 544]
     if id = look then

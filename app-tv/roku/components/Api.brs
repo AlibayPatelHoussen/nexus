@@ -259,7 +259,7 @@ end sub
 
 sub sought(job as object, status as integer, said as object)
   m.seeking = m.seeking - 1
-  if status = 200 and said.status = "ok" and said.doesExist("iptvUrl") then
+  if status = 200 and said.status = "ok" and said.startedAt <> invalid then
     if job.rank > m.rank then return
     m.rank = job.rank
     m.sure = true

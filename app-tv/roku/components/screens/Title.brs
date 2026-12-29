@@ -108,6 +108,7 @@ sub showHead(card as object)
   m.logo.uri = ""
   if hasLogo then m.logo.uri = card.logo
   m.title.text = card.title
+  m.title.visible = true
   long = not hasLogo and widthOf(m.title) > 800
   m.title.visible = not hasLogo and not long
   m.long.visible = long

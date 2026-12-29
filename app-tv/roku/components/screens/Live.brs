@@ -199,9 +199,9 @@ sub programme(now as dynamic, after as dynamic)
   y = 0
   m.programme.text = ""
   if now <> invalid then
-    m.programme.text = hourAt(Int(now.start / 1000)) + " – " + hourAt(Int(now.end / 1000)) + " · " + now.title
+    m.programme.text = hourAt(now.start) + " – " + hourAt(now.end) + " · " + now.title
     y = -40
-    later("programme", clamp(now.end / 1000 - nowSeconds(), 5, 86400), "onNextProgramme")
+    later("programme", clamp(now.end - nowSeconds(), 5, 86400), "onNextProgramme")
   end if
   m.head.translation = [0, y]
 end sub

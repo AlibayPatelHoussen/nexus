@@ -10,8 +10,9 @@ end sub
 
 sub draw()
   m.shapes.removeChildrenIndex(m.shapes.getChildCount(), 0)
+  sizes = { poster: [250, 375, 36], wide: [410, 231, 32], video: [380, 214, 40], episode: [380, 214, 40], channel: [320, 180, 34] }
   for each row in m.top.rows
-    how = { poster: [250, 375, 36], wide: [410, 231, 32], video: [380, 214, 40], episode: [380, 214, 40], channel: [320, 180, 34] }[row[1]]
+    how = sizes[row[1]]
     x = m.top.left
     while x < 1920
       shape(m.shapes, 22, [x, row[0], how[0], how[1]], ink().fill)

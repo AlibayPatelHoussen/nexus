@@ -159,6 +159,8 @@ sub start()
   m.playing = true
   m.video.content = contentOf(m.play.url, m.play.format, m.play.title)
   from = m.play.position - m.play.offset
+  ' (a conversion still running looks like a live channel, begun by its end if nothing says otherwise)
+  if from <= 0 and m.play.conversion <> invalid then from = 0.1
   if from > 0 then m.video.seek = from
   m.landing = m.play.position
   m.video.control = "play"
@@ -267,9 +269,11 @@ sub pickSound()
   found = invalid
   if tracks.count() = want.count then
     found = tracks[want.index]
-  else if want.lang <> invalid then
+  else
     for each track in tracks
-      if found = invalid and some(track.language).left(2) = want.lang.left(2) then found = track
+      for each code in want.langs
+        if found = invalid and lcase(some(track.language)) = code then found = track
+      end for
     end for
   end if
   if found <> invalid and found.track <> m.video.currentAudioTrack then m.video.audioTrack = found.track
@@ -395,7 +399,7 @@ sub wake()
 end sub
 
 sub showSubs()
-  m.subs.visible = m.started and m.jump = invalid and not m.episodes.open
+  if m.started and m.jump = invalid and not m.episodes.open then m.subs.opacity = 1 else m.subs.opacity = 0
 end sub
 
 sub hideLater()

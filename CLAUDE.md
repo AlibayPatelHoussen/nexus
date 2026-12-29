@@ -197,6 +197,11 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `choices.ts` language per account in `tv_choices`): a change there reaches both apps without a new version of them, so an answer keeps the shape
   of `API.md`. Sign-in by a code (`services/tv/login.ts`, `routes/tvAuth.ts`, migration 035; the phone's side `pages/tv/`, « Réglages › Télévision »): a device
   session of its own (`tv_devices`, 180 days sliding) which only reaches `TV_PATHS` (`middleware/auth.ts`) and never has an admin's rights.
+  Roku app (`app-tv/roku/`, its README: what a Roku does its own way): given by `services/tv/app.ts` as a .zip with `nexus.json` (`addresses`, home first;
+  `build` = hash of its files, another one = `update` at `start`), put on the Rokus of the network by `services/tv/install.ts` (their developer page: digest,
+  password sealed in `app_settings('tv_roku')`; the phone's `useInstallApp.ts` / `InstallApp.tsx`), renewed from the television (`/api/tv/app/update`). Checked with
+  `npm run check` in `app-tv/roku/dev` (own packages: `npm ci` there) and tried on its simulator (`sim.mjs`, also « Roku app » in `e2e/run.mjs`); a name with a
+  capital that the app sends goes in `named` (`components/Api.brs`), else the television sends it in small letters.
 - **Transfers** (Aperçu › Transferts, admins): `services/transfers.ts` + `routes/transfers.ts` keep files sent from one
   device in `TRANSFERS_DIR` (default `transfers/` of the installation, out of Git and backups) under their id, 7 days
   (`TRANSFERS_KEEP_DAYS`); socket namespace `/transfers` (`transfer:added` / `transfer:removed`, the sending page knows

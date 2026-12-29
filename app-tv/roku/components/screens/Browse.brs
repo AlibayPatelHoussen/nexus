@@ -69,6 +69,7 @@ sub show()
   if card.act = "list" then return
   m.shown = card
   m.title.text = card.title
+  m.title.visible = true
   long = widthOf(m.title) > 800
   if long then m.long.text = card.title
   m.title.visible = not long

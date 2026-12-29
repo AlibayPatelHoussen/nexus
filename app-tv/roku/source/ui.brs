@@ -45,6 +45,7 @@ function words(parent as dynamic, text as string, size as integer, weight as str
   return label
 end function
 
+' (measured while it is shown: a hidden node may have no size on a television)
 function widthOf(node as object) as float
   return node.localBoundingRect().width
 end function
@@ -59,11 +60,8 @@ sub glide(name as string, seconds as float, moves as object, done = "" as string
   anim = CreateObject("roSGNode", "Animation")
   anim.duration = seconds
   for each move in moves
-    if move[0].id = "" then
-      if m.ids = invalid then m.ids = 0
-      m.ids++
-      move[0].id = "glide" + m.ids.toStr()
-    end if
+    ' (looked for by its id, among the nodes of the pieces inside too: an id no other node has)
+    if move[0].id = "" then move[0].id = "glide" + Rnd(30000).toStr() + "x" + Rnd(30000).toStr()
     kind = "FloatFieldInterpolator"
     if type(move[2]) = "roArray" then kind = "Vector2DFieldInterpolator"
     part = anim.createChild(kind)
