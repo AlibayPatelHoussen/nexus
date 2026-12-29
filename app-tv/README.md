@@ -13,7 +13,7 @@ left out: nobody reads a page from the sofa.
 | [`DESIGN.md`](DESIGN.md) | Colours, sizes, behaviour with a remote control, credits of the pictures |
 | [`API.md`](API.md) | What the apps ask Nexus, and what it answers |
 | [`roku/`](roku/README.md) | The Roku app (BrightScript / SceneGraph) |
-| `android/` | The Google TV / Android TV app (Kotlin, Compose for TV, Media3) |
+| [`android/`](android/README.md) | The Google TV / Android TV app (Kotlin, Compose, Media3) |
 
 ## How it is made
 
@@ -41,15 +41,17 @@ to play. The apps draw them and play the video. A new shelf or a new text comes 
 | 2 | The server: sign-in by code, sessions, videos for each television, pages | done |
 | 3 | The phone: *Réglages › Télévision* and the QR code's page | done |
 | 4 | The Roku app | done |
-| 5 | The Google TV / Android TV app | next |
-| 6 | Installation and updates from Nexus | Roku: done |
+| 5 | The Google TV / Android TV app | done |
+| 6 | Installation and updates from Nexus | done |
 | 7 | Tests on the owner's televisions | |
 
 ## Good to know
 
+- Neither app is on a store, nor will be: Nexus gives them itself.
 - **Roku**: outside its store, an app is installed by the « developer mode » of the television, one such app at a time: a key
-  sequence on its remote control, then Nexus does the rest (*Réglages › Télévision › Installer l'app sur une Roku…*, which
-  shows the steps). A new version is said by the app and put with one button, *Réglages › Mettre à jour*.
-- **Google TV / Android TV**: an .apk installed from a browser on the television or by `adb`. Google plans to ask that
-  apps come from a verified developer (first countries in 2026, the others from 2027; `adb` keeps working).
+  sequence on its remote control, then Nexus does the rest (*Réglages › Télévision › Installer l'app sur une télévision… ›
+  Roku*, which shows the steps). A new version is said by the app and put with one button, *Réglages › Mettre à jour*.
+- **Google TV / Android TV**: the television takes the app itself, with « Downloader » (Play Store) and a short address shown
+  by the phone (*Réglages › Télévision*); its next versions, from its own settings. Google plans to ask that apps come from a
+  verified developer (first countries in 2026, the others from 2027; `adb` keeps working).
 - The television needs an address of Nexus it can reach: the https one, or `http://<server>:3001` on the home network.

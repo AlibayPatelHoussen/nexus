@@ -72,6 +72,8 @@ describe('The Android app, signed by this Nexus', () => {
     expect(read.readAsText('assets/nexus.json')).toBe('{"build":"abc"}')
     expect(read.readFile('classes.dex')).toEqual(new AdmZip(app).readFile('classes.dex'))
     expect(mine.subarray(0, 1000)).toEqual(app.subarray(0, 1000))
+    // (at a multiple of 4, whatever stands before it: what Android's own tool checks)
+    for (const name of ['a', 'ab', 'abc', 'abcd']) expect(withFile(app, name, Buffer.from('{"here":1}')).indexOf('{"here":1}') % 4).toBe(0)
     expect(() => withFile(Buffer.from('a page of GitHub, not an app'), 'a', Buffer.from('b'))).toThrow('not an APK')
   })
 

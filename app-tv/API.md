@@ -2,7 +2,7 @@
 
 Every answer is `{ success: true, data }` or `{ success: false, error, code? }`; `error` is a French sentence to show as it
 is. Code: `backend/src/routes/tvAuth.ts`, `backend/src/routes/tv.ts`, `backend/src/services/tv/`; tests:
-`backend/tests/integration/tv-login.test.ts`, `tv-app.test.ts`, `tv-live.test.ts`, `tv-install.test.ts`.
+`backend/tests/integration/tv-login.test.ts`, `tv-app.test.ts`, `tv-live.test.ts`, `tv-install.test.ts`, `tv-android.test.ts`.
 
 A television's session may only call `/api/tv…`, `/api/auth/(me|stream-token|refresh|logout)`,
 `/api/files/(stream|subtitle|trickplay/sheet)`, `/api/files/transcode/<id>…` and `/api/iptv/play/…` (`TV_PATHS`,
@@ -83,12 +83,13 @@ starts again with `tried: []`. Finding a stream that works can take a minute: th
 
 ## The app itself
 
-`GET /api/health` (no session) → `{ status: 'ok', iptvUrl, … }`: this is how an app knows a Nexus. `addresses` (at `start`, and
+`GET /api/health` (no session) → `{ status: 'ok', startedAt, iptvUrl, … }`: this is how an app knows a Nexus. `addresses` (at `start`, and
 in the app Nexus gives) are all of this one's, the home one first (`http://<server>:3001`), then the one on the internet: the app
 keeps them, uses the first that answers, and goes on with another when a question gets no answer.
 
 The Roku app is `roku/` in a .zip, without `dev/`, plus `nexus.json` `{ addresses, build }`: nothing to type on the television.
-`build` is drawn from its files; sent back at `start`, it makes `update: true` when this Nexus has another one.
+The Android one is the .apk built by GitHub from `android/`, plus the same `assets/nexus.json`, signed by this Nexus
+(`android/README.md`). `build` is drawn from the files; sent back at `start`, it makes `update: true` when this Nexus has another one.
 
 | | |
 |---|---|
@@ -97,7 +98,10 @@ The Roku app is `roku/` in a .zip, without `dev/`, plus `nexus.json` `{ addresse
 | `POST /api/tv/app/install` `{ id }` or `{ host }`, `password?` (admins) | Nexus sends it to the television's own installer → `{ name }`. The password chosen on the television is kept (sealed): asked once |
 | `POST /api/tv/app/update` `{ ip }` (the television itself) | the same, for the one that asks; its app closes and opens again |
 
-Errors are 422: `ROKU_PASSWORD`, `ROKU_OFF` (developer mode), `ROKU_CHECK` (it wants to check its own updates first),
+| `GET /api/tv/app/android` (the television itself, or `?token=`) | the .apk, which the app puts in place of itself |
+| `POST /api/tv/app/link` (the phone) | `{ address: 'nexus.exemple.fr/tv/482915', expiresIn: 3600 }`: typed on a television without the app, it gives the .apk, without a session |
+
+Errors are 422: `ANDROID_NOT_READY` (GitHub is still building this version), `ROKU_PASSWORD`, `ROKU_OFF` (developer mode), `ROKU_CHECK` (it wants to check its own updates first),
 `ROKU_UNREACHABLE`, `ROKU_REFUSED`, `ROKU_UNKNOWN` (no Roku there).
 
 ## Pictures

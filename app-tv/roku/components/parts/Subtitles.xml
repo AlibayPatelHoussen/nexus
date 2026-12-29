@@ -8,6 +8,8 @@
     <field id="at" type="float" value="0" onChange="onAt" />
     <!-- Where the last line ends -->
     <field id="bottom" type="float" value="976" onChange="onBottom" />
+    <!-- Next to the panel -->
+    <field id="beside" type="boolean" value="false" onChange="onBeside" />
   </interface>
   <script type="text/brightscript" uri="pkg:/source/ui.brs" />
   <script type="text/brightscript" uri="Subtitles.brs" />

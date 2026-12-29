@@ -11,7 +11,16 @@ sub onCues()
 end sub
 
 sub onBottom()
-  glide("move", 0.2, [[m.lines, "translation", [0, m.top.bottom]]])
+  x = 0
+  if m.top.beside then x = -326
+  glide("move", 0.2, [[m.lines, "translation", [x, m.top.bottom]]])
+end sub
+
+sub onBeside()
+  onBottom()
+  m.now = -1
+  clear()
+  onAt()
 end sub
 
 sub onAt()
@@ -40,15 +49,17 @@ end sub
 ' Each line on its own plate, from the bottom up
 sub write(text as string)
   parts = text.split(Chr(10))
+  most = 1500
+  if m.top.beside then most = 1100
   y = 0
   for i = parts.count() - 1 to 0 step -1
     plate = shape(m.lines, 10, [0, 0, 100, 66], "0x0000009E")
     label = words(m.lines, parts[i], 44, "SemiBold", "0xFFFFFFFF", 0, 0, 58)
     w = widthOf(label)
     h = 58
-    if w > 1500 then
+    if w > most then
       m.lines.removeChild(label)
-      w = 1500
+      w = most
       label = words(m.lines, parts[i], 44, "SemiBold", "0xFFFFFFFF", 0, 0, 58, { w: w, align: "center", lines: 3 })
       h = label.localBoundingRect().height + 5
     end if

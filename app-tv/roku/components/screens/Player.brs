@@ -7,7 +7,6 @@ sub init()
   m.video.observeField("position", "onPosition")
   m.video.observeField("duration", "onDuration")
   m.video.observeField("availableAudioTracks", "pickSound")
-  m.subs = put(m.top, "Subtitles")
   m.over = put(m.top, "Group", { opacity: 0 })
   art(m.over, "fade-play-bottom", [0, 0, 1920, 1080], "0x000000FF")
   m.series = words(m.over, "", 28, "Medium", "0xFFFFFFE0", 96, 748, 36, { w: 1500 })
@@ -22,6 +21,7 @@ sub init()
   m.panel = put(m.top, "Panel")
   m.panel.observeField("chosen", "onChoice")
   m.panel.observeField("closed", "wake")
+  m.subs = put(m.top, "Subtitles")
   m.notice = put(m.top, "Notice", { visible: false, middle: 960 })
   m.notice.observeField("chosen", "again")
 
@@ -366,6 +366,8 @@ end sub
 
 sub trouble(message as string)
   stopVideo()
+  m.panel.open = false
+  m.episodes.open = false
   hide()
   m.back.opacity = 0.25
   m.notice.visible = true
@@ -387,10 +389,11 @@ end sub
 ' ── The controls ────────────────────────────────────────
 
 sub wake()
+  if m.panel.open then return
   if not m.awake then
     m.awake = true
     if m.jump = invalid then m.bar.at = m.at
-    m.subs.bottom = 716
+    m.subs.setFields({ bottom: 716, beside: false })
     glide("over", 0.2, [[m.over, "opacity", 1.0]])
   end if
   showSubs()
@@ -442,6 +445,9 @@ sub openPanel()
   if m.play = invalid or m.play.panel.count() = 0 then return
   m.panel.setFields({ sections: m.play.panel, hint: some(m.play.hint) })
   m.panel.open = true
+  m.awake = false
+  m.subs.setFields({ bottom: 976, beside: true })
+  glide("over", 0.2, [[m.over, "opacity", 0.0]])
 end sub
 
 sub toggle()

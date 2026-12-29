@@ -38,15 +38,16 @@ function whole(files: Buffer[], table: Buffer[], end: Buffer, added = 0): Buffer
   return Buffer.concat([before, contents, last])
 }
 
-/** The app with one more file; the others stay where they are (Android wants some of them at round places). */
+/** The app with one more file; the others stay where they are (Android wants what is not compressed at multiples of 4). */
 export function withFile(apk: Buffer, name: string, data: Buffer): Buffer {
   const { files, table, end } = sections(apk)
   const called = Buffer.from(name)
   // Version 1.0, no option, not compressed, 1 January 1980
-  const about = Buffer.concat([u16(10), u16(0), u16(0), u16(0), u16(0x21), u32(zlib.crc32(data)), u32(data.length), u32(data.length), u16(called.length), u16(0)])
+  const about = Buffer.concat([u16(10), u16(0), u16(0), u16(0), u16(0x21), u32(zlib.crc32(data)), u32(data.length), u32(data.length), u16(called.length)])
+  const filling = Buffer.alloc((4 - (files.length + 30 + called.length) % 4) % 4)
   return whole(
-    [files, Buffer.from('PK\x03\x04', 'latin1'), about, called, data],
-    [table, Buffer.from('PK\x01\x02', 'latin1'), u16(10), about, u16(0), u16(0), u16(0), u32(0), u32(files.length), called], end, 1)
+    [files, Buffer.from('PK\x03\x04', 'latin1'), about, u16(filling.length), called, filling, data],
+    [table, Buffer.from('PK\x01\x02', 'latin1'), u16(10), about, u16(0), u16(0), u16(0), u16(0), u32(0), u32(files.length), called], end, 1)
 }
 
 // ─── Signature ───────────────────────────────────────────────────────────────

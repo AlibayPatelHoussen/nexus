@@ -54,12 +54,12 @@ the panel, the player, the title, then leads to the menu; from the menu it leave
 
 | | |
 |---|---|
-| [Accueil](maquettes/01-accueil.webp) | picture 1920 × 890 fading into the background; block left 184, bottom 374, width 840: « À la une », the title's logo (214 high at most), facts, synopsis, « Lecture », « + », « ⓘ »; dots right 80, bottom 402; « Reprendre » title 762, row 820 |
+| [Accueil](maquettes/01-accueil.webp) | picture 1920 × 890 fading into the background; block left 184, bottom 374, width 840: « À la une », the title's logo (214 high at most), facts, synopsis, « Lecture », « + », « ⓘ »; dots right 80, bottom 402; « Reprendre » title 762, row 820. Right: the next title; Left: back over those gone past, then the menu |
 | [Films](maquettes/02-films.webp), séries, animes, YouTube, Ma liste | the top follows the focused poster (picture 1500 × 844 on the right, title 76/84 750, text left 184 top 132); shelves: title 506, row 578, next title 1022 |
 | [Menu](maquettes/03-menu.webp) | Recherche · Accueil · Films · Séries · Animes · YouTube · Ma liste · IPTV · Réglages |
-| [Fiche](maquettes/04-fiche.webp) | text left 184 top 84; « Reprendre · S1, É4 », ✓ (Ma liste), « VF »; seasons 616 (56 high); episodes 716, opened on the one to watch |
+| [Fiche](maquettes/04-fiche.webp) | text left 184 top 84; « Reprendre · S1, É4 », ✓ (Ma liste), « VF »; seasons 616 (56 high); episodes 716, opened on the one to watch; what is above fades when the page goes up |
 | [Lecture](maquettes/05-lecture.webp) | titles bottom 236, picture of the moment 352 × 198 above the bar while jumping, bar left / right 96 bottom 192 (12 high, knob 32), times under it, « Langue et sous-titres », « Épisodes », « Épisode suivant » |
-| [Langue](maquettes/06-langue.webp) | panel right 54, 620 wide, options 72 high; « Gardé pour tous les épisodes de la série. » |
+| [Langue](maquettes/06-langue.webp) | panel right 54, 620 wide, options 72 high; « Gardé pour tous les épisodes de la série. » The bar and the titles leave meanwhile; the subtitles stay, next to it (326 to the left) |
 | [IPTV](maquettes/07-iptv.webp) | title 34, « Catégories », « Pays »; shelves 144 / 506 / 854; « Récemment regardées », « Favoris », one per priority country with its flag |
 | [Direct](maquettes/08-direct.webp) | « EN DIRECT », line, name 64/74, the next channels in a row (256 × 144) to go from one to the next without leaving, heart, « Toutes les chaînes » |
 | [Recherche](maquettes/09-recherche.webp) | the app's own keyboard a–z 0–9 (keys 86 × 80, six a line), the remote's microphone too; « Films et séries », « Chaînes » as one types |

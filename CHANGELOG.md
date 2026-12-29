@@ -4,9 +4,14 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Nexus on television: Google TV and Android TV (`app-tv/android/`)
+- The same app as on Roku, from Android 7: the same screens prepared by Nexus, videos with Google's player (each file as it is when the television has the chip for it, the Dolby / DTS sound straight to a sound bar), search by voice where the television listens
+- *Réglages › Télévision › Installer l'app sur une télévision… › Google TV*: a short address to type on the television (« Downloader »), good for an hour; new versions with « Mettre à jour » on the television
+- GitHub builds and tries the app (on a virtual Android TV); each Nexus writes its address in it and signs it with its own key
+
 ### Added — Nexus on television: the Roku app (`app-tv/`)
-- Films, séries, animes, YouTube, « Ma liste », the search and the IPTV with a remote control, dark or light; a video goes on where the phone left it, with the account's language and subtitles; pictures while jumping, next episode, zapping. The Google TV / Android TV app comes next
-- *Réglages › Télévision › Installer l'app sur une Roku…*: Nexus finds the Rokus of the network, shows what to do on the television, sends the app, then asks for its code. New versions: « Mettre à jour » on the television. By hand too (a .zip)
+- Films, séries, animes, YouTube, « Ma liste », the search and the IPTV with a remote control, dark or light; a video goes on where the phone left it, with the account's language and subtitles; pictures while jumping, next episode, zapping
+- *Réglages › Télévision › Installer l'app sur une télévision… › Roku*: Nexus finds the Rokus of the network, shows what to do on the television, sends the app, then asks for its code. New versions: « Mettre à jour » on the television. By hand too (a .zip)
 - A television signs in by a code or a QR code, accepted on the phone: which one it is, then « Connecter » or « Refuser »; « Déconnecter » later. It opens the media and the IPTV of its account, nothing else, an admin's too
 - At home it speaks to the server directly, elsewhere by the internet, without anything to set
 - Videos are played as they are when the television reads them, else converted; `/api/tv` prepares the screens: a new shelf comes with Nexus, not with a new app

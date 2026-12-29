@@ -4,9 +4,12 @@ sub init()
   m.top.clock = t.label ' (white once a picture is behind)
   m.heros = []
   m.at = 0
+  m.past = 0 ' how many titles the viewer went past: Left goes back as many times, then to the menu
   m.down = false
   m.seen = -1
   m.hero = put(m.top, "Group", { opacity: 0 })
+  ' (the words are white: dark behind them until the picture is there, or without one)
+  if not t.dark then put(m.hero, "Rectangle", { width: 1920, height: 890, color: "0x1C1C1EFF" })
   m.back = put(m.hero, "Backdrop", { box: [0, 0, 1920, 890] })
   art(m.hero, "fade-home-left", [0, 0, 1920, 1080], "0x0D100EFF")
   if t.dark then
@@ -148,8 +151,13 @@ sub dots()
 end sub
 
 sub turn(way = 1 as dynamic)
-  if type(way) = "roSGNodeEvent" then way = 1
   if m.heros.count() < 2 then return
+  if type(way) = "roSGNodeEvent" then
+    way = 1
+    m.past = 0
+  else
+    m.past = m.past + way
+  end if
   m.at = (m.at + way + m.heros.count()) mod m.heros.count()
   glide("words", 0.16, [[m.text, "opacity", 0.0]], "onFaded")
   turnLater()
@@ -224,7 +232,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
   else if key = "right" and not m.down then
     turn(1)
     return true
-  else if key = "left" and not m.down and m.at > 0 then
+  else if key = "left" and not m.down and m.past > 0 then
     turn(-1)
     return true
   end if

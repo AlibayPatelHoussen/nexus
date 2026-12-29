@@ -5,7 +5,7 @@ BrightScript and SceneGraph, for Roku TVs and players, drawn in 1920 × 1080. Th
 
 ## Installing it
 
-From the phone, as an admin, on the network of the television: *Réglages › Télévision › Installer l'app sur une Roku…*.
+From the phone, as an admin, on the network of the television: *Réglages › Télévision › Installer l'app sur une télévision… › Roku*.
 Nexus finds the Rokus, shows what to do on the television, sends the app, then asks for the code the television shows.
 
 By hand (another network, a « user » account): the same sheet gives the .zip; open `http://<the Roku's address>` in a
