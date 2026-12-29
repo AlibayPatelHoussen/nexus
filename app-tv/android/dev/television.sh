@@ -14,6 +14,8 @@ if [ "${1:-start}" = stop ]; then "$ADB" emu kill || true; exit 0; fi
 if [ -w /dev/kvm ]; then android=34 minutes=6 how=(-accel on)
 else android=28 minutes=20 how=(-accel off); export ANDROID_I_WANT_MY_TCG=yes; fi
 IMAGE="${TV_IMAGE:-system-images;android-$android;android-tv;x86}"
+# (said to both: with XDG_CONFIG_HOME, as on GitHub, avdmanager puts the television where the emulator does not look)
+export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"; mkdir -p "$ANDROID_AVD_HOME"
 # (yes is stopped by its reader: not an error)
 (yes || true) 2>/dev/null | "$TOOLS/sdkmanager" --install "$IMAGE" emulator platform-tools >/dev/null
 echo no | "$TOOLS/avdmanager" create avd --force -n nexus-tv -k "$IMAGE" -d tv_1080p >/dev/null
