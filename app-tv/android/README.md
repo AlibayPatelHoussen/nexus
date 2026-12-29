@@ -44,8 +44,7 @@ TV_ANDROID_APK=$PWD/app/build/outputs/apk/release/app-release-unsigned.apk bash 
 node dev/television.mjs /tmp/television                   # installed as Nexus gives it, connected, a film, a channel, its update; pictures
 ```
 
-Without `/dev/kvm` that television is very slow: take an older one (`TV_IMAGE='system-images;android-28;android-tv;x86'`) and
-let the script wait longer (`SLOW=4`).
+Without `/dev/kvm` that television is an older one (Android 9) and very slow: let the script wait longer (`SLOW=2`).
 
 `dev/icons.mjs` writes `ui/Lucide.kt`, `dev/pictures.mjs` the banner and the icons.
 

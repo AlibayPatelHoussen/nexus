@@ -206,7 +206,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   (job `android`, only when its files changed: `nexus-tv-<first 12 of their Git tree>.apk`, unsigned, in the release `tv-android` once on `main`), taken by each server for its own
   version (`dist/build-info.json` `tvAndroid`, `services/tv/android.ts`), given with its addresses inside and signed there (`apk.ts`, APK signature v2, key sealed in
   `app_settings('tv_android')`: lost = the televisions install it again); `versionCode` never moves. A new television takes it at a short address (`POST /api/tv/app/link` →
-  `/tv/<6 digits>`, an hour). Checks: `./gradlew lintRelease testDebugUnitTest assembleRelease` (Android SDK), then `dev/television.mjs` on a virtual Android TV (the CI's; without KVM it runs too, slowly: `SLOW=4`). On no store, never (the owner's choice).
+  `/tv/<6 digits>`, an hour). Checks: `./gradlew lintRelease testDebugUnitTest assembleRelease` (Android SDK), then `dev/television.mjs` on a virtual Android TV (the CI's; without KVM it runs too, slowly: `SLOW=2`). On no store, never (the owner's choice).
 - **Transfers** (Aperçu › Transferts, admins): `services/transfers.ts` + `routes/transfers.ts` keep files sent from one
   device in `TRANSFERS_DIR` (default `transfers/` of the installation, out of Git and backups) under their id, 7 days
   (`TRANSFERS_KEEP_DAYS`); socket namespace `/transfers` (`transfer:added` / `transfer:removed`, the sending page knows

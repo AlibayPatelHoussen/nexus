@@ -2,7 +2,7 @@
  * The app on an Android TV (television.sh, or a real one: `adb connect <address>`), against the test Nexus of e2e/setup.sh
  * started with TV_ANDROID_APK=<the app built here>: `node television.mjs [folder of its pictures] [first step]`.
  * Installed as Nexus gives it (its address inside, signed), connected with the code, driven by keys. Every step is seen
- * on the television (what it says aloud) or in Nexus' database. SLOW=4: the waits, for a television without KVM.
+ * on the television (what it says aloud) or in Nexus' database. SLOW=2: the waits, for a television without KVM.
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
