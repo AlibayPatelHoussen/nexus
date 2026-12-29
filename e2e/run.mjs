@@ -2715,6 +2715,66 @@ test('session: the server restarting (refresh answering 502 / 500) never signs o
   await page.context().close()
 })
 
+test('televisions (app-tv/): the QR code opened on a phone signed out, « Connecter », pages and a film on the television, disconnected in Réglages', async () => {
+  const ask = async () => (await api('/api/auth/tv/code', { method: 'POST', body: { platform: 'roku', name: 'Salon', model: 'Roku Express 4K', app: '1.0.0' } })).json.data
+  const poll = async (deviceCode) => (await api('/api/auth/tv/poll', { method: 'POST', body: { deviceCode } })).json.data
+  sql('DELETE FROM refresh_tokens WHERE id IN (SELECT session_id FROM tv_devices)')
+  const first = await ask()
+  eq((await poll(first.deviceCode)).status, 'waiting', 'nothing before the phone')
+
+  // The code scanned, nobody signed in on this phone: the sign-in, then the television again
+  const phone = await newPage(null)
+  await phone.goto(`${B}/tv?code=${first.code}`, { waitUntil: 'networkidle' })
+  await phone.waitForURL('**/login')
+  await phone.waitForSelector('text=Une fois connecté, tu pourras relier ta télévision.')
+  await phone.fill('#login-username', 'alice'); await phone.fill('#login-password', 'User12345')
+  await phone.click('button[type="submit"]')
+  await phone.waitForURL('**/tv?code=*')
+  await phone.waitForSelector('text=Salon · Roku Express 4K')
+  eq((await poll(first.deviceCode)).status, 'waiting', 'never accepted by itself')
+  await phone.click('button:has-text("Connecter")')
+  await phone.waitForSelector('text=C’est fait')
+  const tv = await poll(first.deviceCode)
+  eq([tv.status, tv.user.username], ['ok', 'alice'], 'the television’s session')
+  const token = tv.accessToken
+
+  // What the television draws and plays, and nothing else of Nexus
+  const start = (await api('/api/tv/start', { token, method: 'POST', body: { app: '1.0.0', caps: { containers: ['mkv'], video: ['h264'], audio: ['ac3'], height: 1080 } } })).json.data
+  eq(start.menu.map((m) => m.id).filter((m) => m !== 'youtube'), ['recherche', 'accueil', 'films', 'series', 'animes', 'liste', 'iptv', 'reglages'], 'menu')
+  const films = (await api('/api/tv/page/films', { token })).json.data
+  const card = films.shelves.flatMap((s) => s.items).find((c) => c.id === mediaId('Film 26025'))
+  assert(card?.poster, `films page: ${JSON.stringify(card)}`)
+  const poster = await api(card.poster, { raw: true })
+  eq([poster.status, poster.headers.get('content-type')], [200, 'image/webp'], 'a poster cut for the television')
+  const play = (await api('/api/tv/play', { token, method: 'POST', body: { id: card.id } })).json.data
+  assert(['direct', 'remux', 'transcode'].includes(play?.mode) && play.url, `play: ${JSON.stringify(play)}`)
+  for (const path of ['/api/system/overview', '/api/downloads', '/api/users', '/api/files?path=/']) {
+    const r = await api(path, { token })
+    eq([r.status, r.json?.code], [403, 'TV_SESSION'], `closed to a television: ${path}`)
+  }
+
+  // Réglages › Télévision: it is there, another one is typed (a wrong code first), then it goes
+  await phone.goto(`${B}/settings`, { waitUntil: 'networkidle' })
+  const group = phone.locator('section[aria-labelledby="television-h"]')
+  await group.locator('text=Salon').first().waitFor()
+  await group.locator('button:has-text("Connecter une télévision…")').click()
+  const sheet = phone.locator('[role="dialog"]')
+  await sheet.getByLabel('Code affiché par la télévision').pressSequentially('aaaaaa')
+  await sheet.locator('text=Code inconnu ou expiré').waitFor()
+  const second = await ask()
+  await sheet.getByLabel('Code affiché par la télévision').pressSequentially(second.code.toLowerCase())
+  await sheet.locator('text=Connecter cette télévision ?').waitFor()
+  await sheet.getByRole('button', { name: 'Refuser' }).click()
+  await phone.waitForSelector('text=Télévision refusée.')
+  eq((await poll(second.deviceCode)).status, 'refused', 'refused')
+  await group.getByRole('button', { name: 'Déconnecter Salon' }).click()
+  await phone.click('[role="alertdialog"] button:has-text("Déconnecter")')
+  await phone.waitForSelector('text=Télévision déconnectée')
+  await sleep(100)
+  eq((await api('/api/tv/page/accueil', { token })).status, 401, 'the television is out')
+  await phone.context().close()
+})
+
 test('UI: logout', async () => {
   const page = await newPage(admin, { width: 1280, height: 800 })
   await page.goto(`${B}/dashboard`, { waitUntil: 'networkidle' })

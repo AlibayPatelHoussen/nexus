@@ -37,6 +37,8 @@ export interface DeviceSession {
   lastActiveAt: string
   /** The device asking */
   current:      boolean
+  /** A television (app-tv/): signed in by a code, it only opens the media and the IPTV */
+  tv:           boolean
 }
 
 export interface SignInEvent {

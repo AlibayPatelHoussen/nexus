@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
 import { authService } from '@/services/authService'
@@ -17,6 +17,8 @@ const SIGNED_OUT = {
 /** Sign-in, in the spirit of the Apple ID screen: centred, quiet, one clear action. */
 export default function LoginPage() {
   const navigate = useNavigate()
+  // The page that asked for a session (a television's QR code), opened once signed in
+  const next = (useLocation().state as { next?: string } | null)?.next
   const setAuth  = useAuthStore((s) => s.setAuth)
   const setTheme = useAuthStore((s) => s.setTheme)
 
@@ -61,7 +63,7 @@ export default function LoginPage() {
       // Notifications already allowed on this device: they now belong to this account
       void resyncPush().catch(() => {})
       // Home by access: Aperçu with the media, else the IPTV
-      navigate('/', { replace: true })
+      navigate(next ?? '/', { replace: true })
     } catch (err: unknown) {
       const { status, data } = (err as { response?: { status?: number; data?: { error?: string; code?: string } } }).response ?? {}
       const said = data?.error || 'Le serveur ne répond pas. Vérifie qu’il est démarré, puis réessaie.'
@@ -109,6 +111,7 @@ export default function LoginPage() {
           {codeAsked ? 'Double authentification' : iptv ? 'Se connecter à l’IPTV' : 'Se connecter à Nexus'}
         </h1>
         {fromNexus && !codeAsked && <p className="text-subhead text-label2 text-center mt-2">Ton compte s’ouvre ici, à l’adresse de l’IPTV.</p>}
+        {next?.startsWith('/tv') && !codeAsked && <p className="text-subhead text-label2 text-center mt-2">Une fois connecté, tu pourras relier ta télévision.</p>}
         <p className="text-subhead text-label2 text-center text-balance mt-1 mb-7" id="login-help">
           {!codeAsked ? window.location.hostname
             : recovery ? 'Saisis un des codes de secours donnés à l’activation. Il ne sert qu’une fois.'

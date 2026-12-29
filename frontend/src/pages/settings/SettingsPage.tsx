@@ -18,6 +18,7 @@ import RenameRows from './RenameRows'
 import ParallelRow from './ParallelRow'
 import SiteRows from './SiteRows'
 import TwoFactorGroup from './TwoFactorGroup'
+import TelevisionGroup from './TelevisionGroup'
 import ServerGroup from './ServerGroup'
 import { useAccess } from '@/components/shell/access'
 import { ACCESS_LABEL } from '@/services/usersService'
@@ -113,6 +114,8 @@ export default function SettingsPage() {
             />
           </div>
         </Group>
+
+        <TelevisionGroup />
 
         {/* The files on the server: admins */}
         {isAdmin && access.media && <Group header="Bibliothèque">

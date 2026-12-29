@@ -26,6 +26,7 @@ const MangaReader = lazy(() => import('@/pages/player/MangaReaderPage'))
 const MediaDetail = lazy(() => import('@/pages/media/MediaDetailPage'))
 const IptvPage = lazy(() => import('@/pages/iptv/IptvPage'))
 const IptvPlayer = lazy(() => import('@/pages/iptv/IptvPlayerPage'))
+const TvPage = lazy(() => import('@/pages/tv/TvPage'))
 
 const PAGE_CHUNKS: (() => Promise<unknown>)[] = [
   () => import('@/pages/files/FilesPage'),
@@ -48,9 +49,11 @@ const PAGE_CHUNKS: (() => Promise<unknown>)[] = [
 // A page whose code is still loading (rare: they load in the background once the app is idle)
 const PageLoader = SkeletonPage
 
-function Guard({ children }: { children: React.ReactNode }) {
+/** Signed in, else the sign-in page; `back`: which then leads here again, not home. */
+function Guard({ back, children }: { back?: boolean; children: React.ReactNode }) {
   const isAuth = useAuthStore((s) => s.isAuth)
-  return isAuth ? <>{children}</> : <Navigate to="/login" replace />
+  const { pathname, search } = useLocation()
+  return isAuth ? <>{children}</> : <Navigate to="/login" replace state={back ? { next: pathname + search } : undefined} />
 }
 
 /** Server pages: admins only (and never on the IPTV's subdomain). */
@@ -123,6 +126,8 @@ export default function App() {
         {/* Full-screen — no sidebar */}
         <Route path="/player/:id" element={<Guard><Need media><S><PlayerPage  /></S></Need></Guard>} />
         <Route path="/reader/:id" element={<Guard><Need media><S><MangaReader /></S></Need></Guard>} />
+        {/* The QR code of a television (app-tv/) */}
+        <Route path="/tv" element={<Guard back><S><TvPage /></S></Guard>} />
         <Route path="/iptv/watch/:id" element={<Guard><Need iptv><S><IptvPlayer /></S></Need></Guard>} />
 
         <Route path="*" element={<NotFoundPage />} />
