@@ -71,9 +71,10 @@ beforeAll(async () => {
   me = await testAccount('tv-alice')
   other = await testAccount('tv-bob')
   await clear()
-  id.film = await row(`INSERT INTO media_items (type, title, file_path, year, genres, overview, duration, imdb_rating, imdb_votes, poster_path, backdrop_path)
-    VALUES ('film', 'Dernier rivage', $1, 2024, '{Drame,Aventure}', 'Une île.', 6720, 8.1, 1000, $2, $2) RETURNING id`, [FILM, path.join(FILMS, 'poster.jpg')])
-  id.vo = await row(`INSERT INTO media_items (type, title, file_path, version_of) VALUES ('film', 'Dernier rivage', $1, $2) RETURNING id`, [FILM_4K, id.film])
+  // (a TMDB id no other test uses: another file that groups the versions, library-wide, would part these two without it)
+  id.film = await row(`INSERT INTO media_items (type, title, file_path, tmdb_id, year, genres, overview, duration, imdb_rating, imdb_votes, poster_path, backdrop_path)
+    VALUES ('film', 'Dernier rivage', $1, 9990003, 2024, '{Drame,Aventure}', 'Une île.', 6720, 8.1, 1000, $2, $2) RETURNING id`, [FILM, path.join(FILMS, 'poster.jpg')])
+  id.vo = await row(`INSERT INTO media_items (type, title, file_path, tmdb_id, version_of) VALUES ('film', 'Dernier rivage', $1, 9990003, $2) RETURNING id`, [FILM_4K, id.film])
   for (let i = 0; i < 3; i++) await query(`INSERT INTO media_items (type, title, file_path, genres, rating) VALUES ('film', $1, $2, '{Drame}', $3)`, [`Trois voiles ${i}`, `${FILMS}/voiles${i}.mkv`, 5 + i])
   id.show = await row(`INSERT INTO media_items (type, title, file_path, year, genres) VALUES ('serie', 'Les Veilleurs', $1, 2025, '{Drame}') RETURNING id`, [SHOW])
   const ep = (key: string, season: number, n: number, file: string, title: string | null, of: string | null = null) =>
