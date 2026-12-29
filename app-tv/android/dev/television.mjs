@@ -137,9 +137,11 @@ const steps = {
     return 'a film played, its moment kept'
   },
 
-  /** A film few televisions read (this one does not): found by its name, converted by Nexus while it is watched */
+  /** A film that this television does not read as it is: found by its name, converted by Nexus while it is watched */
   async converted() {
-    const [id, title] = sql(`SELECT id || '|' || title FROM media_items WHERE file_path LIKE '%Hevc Test%'`).split('|')
+    const hevc = sql(`SELECT caps->'video' FROM tv_devices ORDER BY created_at DESC LIMIT 1`).includes('hevc')
+    const [file, what] = hevc ? ['Remux Test', 'its AC-3 sound'] : ['Hevc Test', 'its HEVC picture']
+    const [id, title] = sql(`SELECT id || '|' || title FROM media_items WHERE file_path LIKE '%${file}%'`).split('|')
     await page('Recherche')
     shell(`input text '${title.replace(/ /g, '%s')}'`)
     await hears(/Films et séries/, 20)
@@ -147,7 +149,7 @@ const steps = {
     await keys('ok', 2500); await keys('ok', 3000); shot('converting')
     await until('the converted film', () => ofAlice('watch_history', `AND t.media_item_id = '${id}' AND t.progress > 5`) > 0, 90)
     shot('converted')
-    return `« ${title} » (HEVC) converted, then played`
+    return `« ${title} »: ${what} converted while it played`
   },
 
   async channel() {
@@ -181,7 +183,7 @@ const steps = {
       await keys('back', 2000) // (Android 11 and later: the app was closed, and opens again)
     }
     await until('the new version', async () => {
-      if (/packageinstaller/i.test(front())) { shot('asked'); await keys('down,right*2,ok', 1500) } // (before Android 12)
+      if (/packageinstaller/i.test(front())) { await sleep(900 * SLOW); shot('asked'); await keys('down,right*2,ok', 1500) } // (before Android 12)
       return put() !== before
     }, 90)
     await open()
