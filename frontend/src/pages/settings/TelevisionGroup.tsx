@@ -6,12 +6,13 @@ import { tvService, type Television } from '@/services/tvService'
 import { useAuthStore } from '@/stores/authStore'
 import { useShell } from '@/components/shell/shellContext'
 import { Group, ListRow } from '@/components/ui/GroupedList'
+import SegmentedControl from '@/components/ui/SegmentedControl'
 import Sheet from '@/components/ui/Sheet'
 import Button from '@/components/ui/Button'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import EmptyState from '@/components/ui/EmptyState'
 import { useConfirm } from '@/components/ui/useConfirm'
-import InstallApp, { InstallByHand } from '@/pages/tv/InstallApp'
+import InstallApp, { InstallAndroid, InstallByHand } from '@/pages/tv/InstallApp'
 import TvConnect from '@/pages/tv/TvConnect'
 import { useInstallApp } from '@/pages/tv/useInstallApp'
 import { TVS_KEY, useTvConnect } from '@/pages/tv/useTvConnect'
@@ -39,7 +40,7 @@ export default function TelevisionGroup() {
         ) : !tvs ? <SkeletonRows rows={1} /> : tvs.map((tv) => <TvRow key={tv.id} tv={tv} />)}
         <ListRow title={<span className="text-accent-text">Connecter une télévision…</span>} icon={<Plus strokeWidth={2} />}
           onClick={() => show(false)} />
-        <ListRow title={<span className="text-accent-text">Installer l’app sur une Roku…</span>} icon={<ArrowDownToLine strokeWidth={2} />} onClick={() => show(true)} />
+        <ListRow title={<span className="text-accent-text">Installer l’app sur une télévision…</span>} icon={<ArrowDownToLine strokeWidth={2} />} onClick={() => show(true)} />
       </Group>
       <TvSheet key={sheet.n} install={sheet.install} open={sheet.open} onClose={() => setSheet((s) => ({ ...s, open: false }))} />
     </>
@@ -78,14 +79,16 @@ function TvRow({ tv }: { tv: Television }) {
   )
 }
 
-/** A television's code; before it, « Installer l'app »: by Nexus itself (admins), or by hand. */
+/** A television's code; before it, « Installer l'app »: on a Roku by Nexus itself (admins) or by hand, on a Google TV by the television. */
 function TvSheet({ install, open, onClose }: { install: boolean; open: boolean; onClose: () => void }) {
   const flow = useTvConnect()
   const phone = useShell().device === 'phone'
   const admin = useAuthStore((s) => s.user?.role === 'admin')
+  const [on, setOn] = useState<'roku' | 'android'>('roku')
   const [hand, setHand] = useState(install && !admin)
   const [step, setStep] = useState<'install' | 'code'>(install ? 'install' : 'code')
-  const app = useInstallApp(open && step === 'install' && !hand)
+  const byNexus = on === 'roku' && !hand
+  const app = useInstallApp(open && step === 'install' && byNexus)
   const formId = useId()
   const refuse = async () => { if (await flow.answer(false)) { toast('Télévision refusée.'); onClose() } }
 
@@ -102,7 +105,7 @@ function TvSheet({ install, open, onClose }: { install: boolean; open: boolean; 
   const no = { loading: flow.busy === 'refuse', disabled: !!flow.busy, onClick: () => void refuse() }
   const cancel = <Button variant={phone ? 'plain' : 'secondary'} onClick={onClose} disabled={app.busy}>Annuler</Button>
   const strong = phone ? { variant: 'plain', className: 'font-semibold' } as const : { variant: 'primary' } as const
-  const right = step === 'install' ? (hand
+  const right = step === 'install' ? (!byNexus
     ? <Button {...strong} onClick={() => setStep('code')}>Suivant</Button>
     : <Button {...strong} type="submit" form={formId} loading={app.busy} disabled={!app.ready}>{app.roku?.app === 'old' ? 'Mettre à jour' : app.roku?.app ? 'Réinstaller' : 'Installer'}</Button>)
     : flow.done ? <Button {...strong} onClick={onClose}>OK</Button>
@@ -111,12 +114,17 @@ function TvSheet({ install, open, onClose }: { install: boolean; open: boolean; 
 
   return (
     <Sheet
-      open={open} onClose={onClose} size="sm" title={step === 'install' ? 'App pour Roku' : 'Télévision'}
+      open={open} onClose={onClose} size="sm" title={step === 'install' ? 'App pour la télévision' : 'Télévision'}
       dismissible={!app.busy && (!flow.busy || flow.busy === 'look')}
       phoneHeader={{ left, right }}
       footer={phone ? undefined : <>{left}{right}</>}
     >
-      {step === 'install' ? (hand ? <InstallByHand /> : <InstallApp flow={app} formId={formId} onHand={() => setHand(true)} />) : (
+      {step === 'install' ? (
+        <div className="flex flex-col gap-4">
+          {!app.busy && <SegmentedControl full label="Télévision" value={on} onChange={setOn} options={[{ value: 'roku', label: 'Roku' }, { value: 'android', label: 'Google TV' }]} />}
+          {on === 'android' ? <InstallAndroid /> : hand ? <InstallByHand /> : <InstallApp flow={app} formId={formId} onHand={() => setHand(true)} />}
+        </div>
+      ) : (
         <div className="py-2">
           <TvConnect flow={flow} heading="h3" intro={app.done ? `L’app est sur « ${app.done} » : saisis le code qu’elle affiche en s’ouvrant.` : undefined} />
         </div>

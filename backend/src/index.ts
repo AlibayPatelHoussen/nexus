@@ -39,13 +39,14 @@ import terminalRoutes from './routes/terminal'
 import clientErrorsRoutes from './routes/clientErrors'
 import imagesRoutes   from './routes/images'
 import castRoutes     from './routes/cast'
-import tvRoutes from './routes/tv'
+import tvRoutes, { tvLinkRoutes } from './routes/tv'
 import iptvRoutes     from './routes/iptv'
 import jarvisRoutes   from './routes/jarvis'
 import usersRoutes    from './routes/users'
 import transfersRoutes from './routes/transfers'
 import renameRoutes from './routes/rename'
 import { startTransfersWorker } from './services/transfers'
+import { startAndroidApp } from './services/tv/android'
 import { groupFilmVersions } from './services/filmVersions'
 import { groupEpisodeVersions } from './services/episodeVersions'
 import { withTransaction } from './config/database'
@@ -163,6 +164,9 @@ app.use('/api', notFound)
 
 registerSocketHandlers(io)
 
+// The Android app's short address, typed on a television
+app.use('/tv', tvLinkRoutes)
+
 // Serve frontend — __dirname is dist/ in production
 const frontendDist = path.resolve(__dirname, '../../frontend/dist')
 if (fs.existsSync(frontendDist)) {
@@ -234,6 +238,7 @@ if (require.main === module) {
     void startLibraryWatch()
     startJarvisNotifier()
     startTransfersWorker()
+    startAndroidApp()
     // Films downloaded twice (VF here, VOSTFR there) before versions existed: one title each
     groupFilmVersions().catch((err: Error) => logger.error(`Film versions: ${err.message}`))
     // Same for the episodes of a series downloaded in VF and in VOSTFR

@@ -4,13 +4,14 @@ import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
 import { query } from '../config/database'
 import { authenticate, authenticateStream, requireAdmin, requireIptv, requireMedia } from '../middleware/auth'
-import { probeLimiter } from '../middleware/rateLimit'
+import { probeLimiter, tvLinkLimiter } from '../middleware/rateLimit'
 import { addFavorite, assertChannelId, removeFavorite } from '../services/iptv'
 import { AuthService } from '../services/auth'
 import { MediaService } from '../services/media'
 import { titleOf } from '../services/filmVersions'
 import { readable, resolveReadable, subtitleTrack } from '../services/readableFile'
-import { addressesFor, rokuZip } from '../services/tv/app'
+import { androidApk, androidReady, linkOpens, newLink } from '../services/tv/android'
+import { addressesFor, publicAddress, rokuZip } from '../services/tv/app'
 import { trackCues } from '../services/tv/cues'
 import { capsOf, noteTrouble, startTv } from '../services/tv/device'
 import { installRoku, rokus, updateRoku } from '../services/tv/install'
@@ -27,6 +28,28 @@ import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../uti
  * channel, where it was left. Opened by any session; a television's opens little else (TV_PATHS, middleware/auth.ts).
  */
 const router = Router()
+
+async function sendAndroid(req: Request, res: Response): Promise<void> {
+  const app = await androidApk(addressesFor(req))
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive')
+  res.setHeader('Content-Disposition', contentDisposition('nexus-tv.apk'))
+  res.setHeader('Cache-Control', 'no-store')
+  res.send(app)
+}
+
+/**
+ * `/tv/482915`, typed on a television that has no app yet: the file, under a name that ends in .apk whatever asks for it.
+ * Outside /api, without an account: the six digits, given by the phone, serve for an hour.
+ */
+export const tvLinkRoutes = Router()
+tvLinkRoutes.get(/^\/(\d{6})(\/nexus-tv\.apk)?\/?$/, tvLinkLimiter, asyncHandler(async (req: Request, res: Response) => {
+  const [code, file] = [req.params[0], req.params[1]]
+  res.setHeader('Cache-Control', 'no-store')
+  if (!linkOpens(code)) { res.status(404).type('text/plain').send('Cette adresse n’existe pas ou ne sert plus : le téléphone en donne une nouvelle dans Réglages › Télévision.'); return }
+  if (!file) { res.redirect(302, `/tv/${code}/nexus-tv.apk`); return }
+  await sendAndroid(req, res)
+}))
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const mediaId = (v: unknown): string => {
   if (typeof v !== 'string' || !UUID.test(v)) throw new NotFoundError('Media')
@@ -53,6 +76,9 @@ router.get('/app/roku', authenticateStream, asyncHandler(async (req: Request, re
   res.send(app)
 }))
 
+/** The Android app, for the television that renews its own (the first time: an address typed on it, `/tv/482915`) */
+router.get('/app/android', authenticateStream, asyncHandler(sendAndroid))
+
 router.use(authenticate)
 /** Pages that belong to the media or to the IPTV: what the account needs for this one */
 const need = (what: 'media' | 'iptv') => (req: Request, res: Response, next: NextFunction) => (what === 'iptv' ? requireIptv : requireMedia)(req, res, next)
@@ -78,6 +104,15 @@ router.post('/app/update', asyncHandler(async (req: Request, res: Response) => {
   if (!req.user!.tv) throw new ForbiddenError('Depuis la télévision seulement')
   await updateRoku(req, req.body?.ip)
   res.json({ success: true })
+}))
+
+/** « Google TV »: the short address to type on the television, where the app is for an hour */
+router.post('/app/link', asyncHandler(async (req: Request, res: Response) => {
+  await androidReady()
+  const { code, expiresIn } = newLink()
+  const at = publicAddress(req) ?? addressesFor(req)[0] ?? `${req.protocol}://${req.get('host')}`
+  // (« https:// » is not typed: Nexus sends http to it)
+  res.json({ success: true, data: { address: `${at.replace(/^https?:\/\//, '')}/tv/${code}`, expiresIn } })
 }))
 
 // ─── What to watch ───────────────────────────────────────────────────────────

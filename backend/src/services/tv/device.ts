@@ -1,5 +1,6 @@
 import { query } from '../../config/database'
 import { logger } from '../../utils/logger'
+import { androidBuild } from './android'
 import { rokuBuild } from './app'
 import { readCaps, type TvCaps } from './caps'
 
@@ -23,7 +24,8 @@ export async function startTv(sid: string | undefined, body: unknown): Promise<{
     'UPDATE tv_devices SET app_version = COALESCE($2, app_version), caps = $3 WHERE session_id = $1 RETURNING platform', [sid, text(b.app, 20), JSON.stringify(kept)])
   // (an app that says no build was not made by a Nexus: being written, or on the simulator)
   const mine = text(b.build, 40)
-  return { update: !!mine && rows[0]?.platform === 'roku' && mine !== rokuBuild() }
+  const given = rows[0] && (rows[0].platform === 'roku' ? rokuBuild() : androidBuild())
+  return { update: !!mine && !!given && mine !== given }
 }
 
 /** What this television can play (never said: what any television can). */

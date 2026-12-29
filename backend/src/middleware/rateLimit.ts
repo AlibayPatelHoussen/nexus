@@ -51,6 +51,13 @@ export const tvTypedLimiter = rateLimit({
   keyGenerator: (req) => `tv:${(req as Request).user!.userId}`,
 })
 
+/** The short addresses of the Android app (`/tv/482915`, services/tv/android.ts): the wrong ones are counted. */
+export const tvLinkLimiter = rateLimit({
+  ...handler,
+  limit: parseInt(process.env.AUTH_RATE_LIMIT_MAX || '10', 10),
+  skipSuccessfulRequests: true,
+})
+
 /**
  * Searches and title details start Python scripts on the server: a fair use per account.
  */

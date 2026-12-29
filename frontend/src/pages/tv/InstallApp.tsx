@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query'
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Check, House, Tv, type LucideIcon } from 'lucide-react'
 import type { Roku } from '@/services/tvService'
 import { tvService } from '@/services/tvService'
@@ -7,6 +8,7 @@ import { ListRow } from '@/components/ui/GroupedList'
 import Button from '@/components/ui/Button'
 import Skeleton from '@/components/ui/Skeleton'
 import TextField from '@/components/ui/TextField'
+import { serverError } from '@/utils/errorToast'
 import { BY_ADDRESS, type useInstallApp } from './useInstallApp'
 
 type Flow = ReturnType<typeof useInstallApp>
@@ -128,6 +130,31 @@ export function InstallByHand() {
         <Step n={5}><p>Dans un navigateur, ouvre l’adresse que la Roku a affichée à l’étape 2 (http://192.168…). Nom&nbsp;: rokudev, avec ton mot de passe.</p></Step>
         <Step n={6}><p>Choisis le fichier avec «&nbsp;Upload&nbsp;», puis «&nbsp;Install&nbsp;». Nexus s’ouvre sur la télévision.</p></Step>
       </Prepare>
+    </div>
+  )
+}
+
+/** Google TV and Android TV: the television takes the app itself, at an address typed on it. */
+export function InstallAndroid() {
+  // A new one each time the sheet opens; not ready yet (GitHub is still building it): asked again
+  const { data: address, error } = useQuery({
+    queryKey: ['tv-app-address'], queryFn: tvService.androidAddress, staleTime: 50 * 60_000, gcTime: 0, retry: false,
+    refetchOnWindowFocus: false, refetchInterval: ({ state }) => (state.error ? 30_000 : false),
+  })
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-callout text-label2">Pour toutes les télévisions et les boîtiers Google TV ou Android TV.</p>
+      <ol className="flex flex-col gap-3.5 list-none rounded-group bg-fill2 px-4 py-3.5" aria-label="Installer l’app sur la télévision">
+        <Step n={1}><p>Sur la télévision, installe «&nbsp;Downloader&nbsp;» depuis le Play&nbsp;Store, puis ouvre-la.</p></Step>
+        <Step n={2}>
+          <p>Tape cette adresse, puis «&nbsp;Go&nbsp;»&nbsp;:</p>
+          {address ? <p className="self-start max-w-full rounded-control bg-fill px-3 py-2 text-headline tabular select-text break-words">{address.split('/').flatMap((part, n) => (n ? [<wbr key={n} />, `/${part}`] : part))}</p>
+            : error ? <p role="alert" className="text-subhead text-danger-text">{serverError(error)}</p>
+              : <Skeleton className="h-9 w-60 max-w-full" />}
+        </Step>
+        <Step n={3}><p>Choisis «&nbsp;Installer&nbsp;». La première fois, la télévision t’envoie dans ses paramètres&nbsp;: active «&nbsp;Downloader&nbsp;», puis reviens.</p></Step>
+      </ol>
+      <p className="text-subhead text-label2 text-balance">L’adresse sert pendant une heure. Ensuite, l’app se met à jour sans repasser par là.</p>
     </div>
   )
 }

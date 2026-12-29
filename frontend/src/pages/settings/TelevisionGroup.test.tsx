@@ -7,7 +7,7 @@ import { ConfirmProvider } from '@/components/ui/ConfirmDialog'
 import { tvService, type Roku } from '@/services/tvService'
 import { useAuthStore } from '@/stores/authStore'
 
-/** « Installer l'app sur une Roku… »: what is asked depends on the television chosen, then its code in the same sheet. */
+/** « Installer l'app sur une télévision… »: what is asked depends on the television chosen, then its code in the same sheet. */
 const ROKU: Roku = { id: 'roku:X1', name: 'Télé du salon', model: 'Roku TV', state: 'ready', app: null }
 const refused = (code: string, error: string) => Object.assign(new Error('422'), { isAxiosError: true, response: { status: 422, data: { success: false, code, error } } })
 
@@ -21,13 +21,31 @@ async function open(role: 'admin' | 'user', rokus: Roku[]) {
       <ConfirmProvider><TelevisionGroup /></ConfirmProvider><Toaster />
     </QueryClientProvider>,
   )
-  fireEvent.click(await screen.findByRole('button', { name: /Installer l’app sur une Roku/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /Installer l’app sur une télévision/ }))
   return within(await screen.findByRole('dialog'))
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
 
 beforeEach(() => { vi.spyOn(tvService, 'list').mockResolvedValue([]); vi.spyOn(tvService, 'install').mockResolvedValue({ name: 'Télé du salon' }) })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+describe('the app put on a Google TV', () => {
+  it('an address to type on it, asked again while the app is not ready, then the code', async () => {
+    const asked = vi.spyOn(tvService, 'androidAddress').mockRejectedValueOnce(refused('ANDROID_NOT_READY', 'Réessaie dans quelques minutes.')).mockResolvedValue('nexus.exemple.fr/tv/482915')
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const sheet = await open('user', [])
+      expect(asked).not.toHaveBeenCalled()
+      fireEvent.click(sheet.getByRole('radio', { name: 'Google TV' }))
+      expect((await sheet.findByRole('alert')).textContent).toBe('Réessaie dans quelques minutes.')
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(await sheet.findByText((_t, el) => el?.tagName === 'P' && el.textContent === 'nexus.exemple.fr/tv/482915')).toBeTruthy()
+      expect(sheet.queryByRole('alert')).toBeNull()
+      fireEvent.click(button('Suivant'))
+      expect(await sheet.findByLabelText('Code affiché par la télévision')).toBeTruthy()
+    } finally { vi.useRealTimers() }
+  })
+})
 
 describe('the app put on a Roku', () => {
   it('a television to prepare: its steps, then the password by itself once ready, then the code', async () => {
