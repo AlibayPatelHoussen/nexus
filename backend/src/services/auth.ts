@@ -9,7 +9,7 @@ import { AccountExpiredError, forgetSessions, isExpired } from './sessions'
 import { sendPush } from './push'
 import { takeCode } from './twoFactor'
 import { logger } from '../utils/logger'
-import type { ClientInfo } from '../utils/device'
+import { tvLabel, type ClientInfo, type TvInfo } from '../utils/device'
 
 /** What the journal keeps of a device's cookie: its hash, never the id itself. */
 const hashDeviceKey = (key: string) => createHash('sha256').update(`nexus-device:${key}`).digest('hex')
@@ -42,6 +42,10 @@ export function accessLifetime(): string | number {
 /** Compared against for an unknown name, so it takes as long as a wrong password */
 const DUMMY_HASH = bcrypt.hashSync('nexus-unknown-account', SALT_ROUNDS)
 const REFRESH_DAYS = 30
+/** A television stays signed in for as long as it is used: each time it is, its end moves this far again */
+const TV_DAYS = 180
+/** … so its token itself has no short end of its own (the session's row decides) */
+const TV_TOKEN = '3650d'
 /** Sign-in journal: older entries are removed */
 const JOURNAL_DAYS = 180
 
@@ -101,8 +105,8 @@ export class AuthService {
     return this.sign(payload, 'access', accessLifetime())
   }
 
-  static generateRefreshToken(payload: JwtPayload): string {
-    return this.sign(payload, 'refresh', process.env.JWT_REFRESH_EXPIRES_IN || `${REFRESH_DAYS}d`)
+  static generateRefreshToken(payload: JwtPayload, tv = false): string {
+    return this.sign(payload, 'refresh', tv ? TV_TOKEN : process.env.JWT_REFRESH_EXPIRES_IN || `${REFRESH_DAYS}d`)
   }
 
   /** Read-only token for media URLs (<video>, <img>, <iframe>), passed as ?token=. Same session as the caller. */
@@ -110,15 +114,19 @@ export class AuthService {
     return this.sign(payload, 'stream', process.env.JWT_STREAM_EXPIRES_IN || '6h')
   }
 
-  /** A new device session: its refresh token row (device, place) and both tokens. */
-  private static async openSession(user: Pick<User, 'id' | 'username' | 'role' | 'session_version'>, client: ClientInfo) {
+  /** A new device session: its refresh token row (device, place) and both tokens (`tv`: a television's). */
+  private static async openSession(user: Pick<User, 'id' | 'username' | 'role' | 'session_version'>, client: ClientInfo, tv?: TvInfo) {
     const sid = randomUUID()
     const payload: JwtPayload = { userId: user.id, username: user.username, role: user.role, sid, sv: user.session_version }
-    const refreshToken = this.generateRefreshToken(payload)
+    const refreshToken = this.generateRefreshToken(payload, !!tv)
+    // One statement: a session never exists without being marked as a television's
     await query(
-      `INSERT INTO refresh_tokens (id, user_id, token, expires_at, session_version, user_agent, device, ip, location)
-       VALUES ($1, $2, $3, NOW() + make_interval(days => $4), $5, $6, $7, $8, $9)`,
-      [sid, user.id, refreshToken, REFRESH_DAYS, user.session_version, client.userAgent, client.device, client.ip, client.location],
+      `WITH session AS (
+         INSERT INTO refresh_tokens (id, user_id, token, expires_at, session_version, user_agent, device, ip, location)
+         VALUES ($1, $2, $3, NOW() + make_interval(days => $4), $5, $6, $7, $8, $9) RETURNING id)
+       ${tv ? 'INSERT INTO tv_devices (session_id, platform, name, model, app_version) SELECT id, $10, $11, $12, $13 FROM session' : 'SELECT id FROM session'}`,
+      [sid, user.id, refreshToken, tv ? TV_DAYS : REFRESH_DAYS, user.session_version, client.userAgent, client.device, client.ip, client.location,
+        ...(tv ? [tv.platform, tv.name, tv.model, tv.app] : [])],
     )
     return { sid, accessToken: this.generateAccessToken(payload), refreshToken }
   }
@@ -139,11 +147,11 @@ export class AuthService {
   }
 
   /** « houssen · iPhone · Safari · Lyon, France » on the admins' devices. */
-  private static notifyNewDevice(username: string, client: ClientInfo, sid: string) {
+  private static notifyNewDevice(username: string, client: ClientInfo, sid: string, title = 'Nouvel appareil connecté') {
     void (async () => {
       const { rows } = await query<{ id: string }>(`SELECT id FROM users WHERE role = 'admin'`)
       await sendPush(rows.map((r) => r.id), {
-        title: 'Nouvel appareil connecté',
+        title,
         body: [username, client.device, client.location ?? client.ip].filter(Boolean).join(' · '),
         url: '/settings#appareils',
         tag: `login-${sid}`,
@@ -226,14 +234,32 @@ export class AuthService {
     }
   }
 
+  // ─── Televisions (services/tv/login.ts) ────────────
+  /**
+   * The session of a television whose code this account accepted on a phone: no password was asked
+   * again there, the phone was signed in. It only opens the media and the IPTV (middleware/auth.ts).
+   */
+  static async openTvSession(userId: string, tv: TvInfo, asked: ClientInfo) {
+    const { rows } = await query<User>('SELECT * FROM users WHERE id = $1', [userId])
+    const user = rows[0]
+    if (!user) throw new UnauthorizedError('User no longer exists')
+    if (isExpired(user.expires_at)) throw new AccountExpiredError()
+    const client: ClientInfo = { ...asked, device: tvLabel(tv), deviceKey: null }
+    const session = await this.openSession(user, client, tv)
+    await this.journal({ userId: user.id, username: user.username, reason: 'ok', newDevice: true }, client)
+    this.notifyNewDevice(user.username, client, session.sid, 'Nouvelle télévision connectée')
+    return { accessToken: session.accessToken, refreshToken: session.refreshToken, user: publicUser(user) }
+  }
+
   // ─── Refresh ──────────────────────────────────────
   static async refresh(refreshToken: string, client?: ClientInfo) {
     const payload = verifyToken(refreshToken, 'refresh')
     if (!payload) throw new UnauthorizedError('Invalid refresh token')
 
-    const result = await query<{ id: string; user_id: string; session_version: number }>(
-      `SELECT id, user_id, session_version FROM refresh_tokens
-       WHERE token = $1 AND expires_at > NOW()`,
+    const result = await query<{ id: string; user_id: string; session_version: number; tv: boolean }>(
+      `SELECT id, user_id, session_version, EXISTS (SELECT 1 FROM tv_devices t WHERE t.session_id = r.id) AS tv
+         FROM refresh_tokens r
+        WHERE token = $1 AND expires_at > NOW()`,
       [refreshToken],
     )
     const session = result.rows[0]
@@ -256,11 +282,13 @@ export class AuthService {
     if (client) {
       await query(
         `UPDATE refresh_tokens SET last_used_at = NOW(), ip = COALESCE($2, ip), location = COALESCE($3, location),
-           user_agent = COALESCE($4, user_agent), device = CASE WHEN $4::text IS NULL THEN device ELSE $5 END
+           user_agent = COALESCE($4, user_agent), device = CASE WHEN $4::text IS NULL OR $6 THEN device ELSE $5 END
          WHERE id = $1`,
-        [session.id, client.ip, client.location, client.userAgent, client.device],
+        [session.id, client.ip, client.location, client.userAgent, client.device, session.tv],
       )
     }
+    // A television in use stays signed in
+    if (session.tv) await query('UPDATE refresh_tokens SET expires_at = NOW() + make_interval(days => $2) WHERE id = $1', [session.id, TV_DAYS])
 
     return {
       accessToken: this.generateAccessToken({

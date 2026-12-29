@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The episodes over the video: the seasons, the pictures; the one that plays is under the focus -->
+<component name="Episodes" extends="Group">
+  <interface>
+    <field id="title" type="string" />
+    <!-- The episode that plays -->
+    <field id="current" type="string" />
+    <field id="open" type="boolean" value="false" onChange="onOpen" />
+    <!-- The episode pressed; `closed` when the list is left; `trouble`: it could not be read -->
+    <field id="chosen" type="string" alwaysNotify="true" />
+    <field id="closed" type="boolean" alwaysNotify="true" />
+    <field id="trouble" type="string" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="pkg:/source/ask.brs" />
+  <script type="text/brightscript" uri="Episodes.brs" />
+</component>

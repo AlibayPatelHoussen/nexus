@@ -27,6 +27,8 @@ function guard(need: 'any' | 'admin' | 'media'): Guard {
   return (socket, next) => {
     void authenticateSocket(socket).then((user) => {
       if (!user) { next(new Error('unauthorized')); return }
+      // A television's session opens no live channel of the server
+      if (user.tv) { next(new Error('forbidden')); return }
       if (need === 'admin' && user.role !== 'admin') { next(new Error('forbidden')); return }
       if (need === 'media' && user.role !== 'admin' && user.canMedia === false) { next(new Error('forbidden')); return }
       socket.data = { userId: user.userId, role: user.role, sid: user.sid, sv: user.sv, need } satisfies SocketUser

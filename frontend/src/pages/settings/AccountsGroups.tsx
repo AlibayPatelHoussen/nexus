@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { isAxiosError } from 'axios'
-import { CheckCircle2, Laptop, Smartphone, Tablet, Trash2, UserPlus, XCircle, type LucideIcon } from 'lucide-react'
+import { CheckCircle2, Laptop, Smartphone, Tablet, Trash2, Tv, UserPlus, XCircle, type LucideIcon } from 'lucide-react'
 import {
   ACCESS_LABEL, DURATIONS, SIGN_IN_REASON, endOf, endOfDay, firstEndDay, usersService,
   type Account, type AccountAccess, type DeviceSession, type Duration, type SignInEvent,
@@ -28,8 +28,9 @@ import { formatDay, formatWhen } from '@/utils'
 const errorOf = (err: unknown, fallback: string) =>
   (isAxiosError(err) ? (err.response?.data as { error?: string } | undefined)?.error : undefined) ?? fallback
 
-/** iPhone, iPad or computer, from « iPhone · Safari ». */
-function deviceIcon(device: string): LucideIcon {
+/** Television, iPhone, iPad or computer, from « iPhone · Safari ». */
+function deviceIcon({ device, tv }: Pick<DeviceSession, 'device' | 'tv'>): LucideIcon {
+  if (tv) return Tv
   if (/^(iPhone|iPod|Android)/.test(device)) return Smartphone
   if (/^iPad/.test(device)) return Tablet
   return Laptop
@@ -387,12 +388,12 @@ function DeviceRow({ s, withName = true }: { s: DeviceSession; withName?: boolea
   const qc = useQueryClient()
   const confirm = useConfirm()
   const [busy, setBusy] = useState(false)
-  const Icon = deviceIcon(s.device)
+  const Icon = deviceIcon(s)
 
   async function revoke() {
     const ok = await confirm({
       title: `Déconnecter ${withName ? `${s.username} sur ` : ''}${s.device} ?`,
-      message: 'Cet appareil devra se reconnecter avec le mot de passe. Ses notifications s’arrêtent.',
+      message: s.tv ? 'Cette télévision affichera de nouveau un code.' : 'Cet appareil devra se reconnecter avec le mot de passe. Ses notifications s’arrêtent.',
       confirmLabel: 'Déconnecter', danger: true,
     })
     if (!ok) return

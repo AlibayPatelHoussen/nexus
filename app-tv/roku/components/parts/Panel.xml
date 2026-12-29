@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  A glass panel at the right with lines to choose: [{ title, items: [{ id, label, note, flag, on }] }], or a text to read ({ title, text }).
+  Only the lines in sight exist (a country list has two hundred).
+-->
+<component name="Panel" extends="Group">
+  <interface>
+    <field id="sections" type="array" />
+    <field id="hint" type="string" />
+    <!-- The line under the focus at first (else the one that is on) -->
+    <field id="open" type="boolean" value="false" onChange="onOpen" alwaysNotify="true" />
+    <!-- The item pressed, whole; `closed` when the panel is left -->
+    <field id="chosen" type="assocarray" alwaysNotify="true" />
+    <field id="closed" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Panel.brs" />
+</component>

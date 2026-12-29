@@ -27,6 +27,8 @@ export interface SessionUser {
   /** What the account opens (admins: everything) */
   canMedia: boolean
   canIptv: boolean
+  /** A television's session: never an admin's rights, and only what the TV app asks (middleware/auth.ts) */
+  tv: boolean
 }
 
 const TTL_MS = 5_000
@@ -51,8 +53,12 @@ async function load(userId: string, sid: string | undefined) {
   const key = `${userId}|${sid ?? ''}`
   const hit = cache.get(key)
   if (hit && Date.now() - hit.at < TTL_MS) return hit
-  const { rows } = await query<{ username: string; role: 'admin' | 'user'; session_version: number; expires_at: Date | null; has_session: boolean; can_media: boolean; can_iptv: boolean }>(
+  const { rows } = await query<{
+    username: string; role: 'admin' | 'user'; session_version: number; expires_at: Date | null; has_session: boolean
+    can_media: boolean; can_iptv: boolean; is_tv: boolean
+  }>(
     `SELECT u.username, u.role, u.session_version, u.expires_at, u.can_media, u.can_iptv,
+            EXISTS (SELECT 1 FROM tv_devices t WHERE t.session_id = $2::uuid) AS is_tv,
             EXISTS (SELECT 1 FROM refresh_tokens r
                      WHERE r.id = $2::uuid AND r.user_id = u.id AND r.expires_at > NOW()
                        AND r.session_version = u.session_version) AS has_session
@@ -63,8 +69,8 @@ async function load(userId: string, sid: string | undefined) {
   const entry = {
     at: Date.now(),
     user: r ? {
-      username: r.username, role: r.role, sessionVersion: r.session_version, expiresAt: r.expires_at,
-      canMedia: r.role === 'admin' || r.can_media, canIptv: r.role === 'admin' || r.can_iptv,
+      username: r.username, role: r.is_tv ? 'user' : r.role, sessionVersion: r.session_version, expiresAt: r.expires_at,
+      canMedia: r.role === 'admin' || r.can_media, canIptv: r.role === 'admin' || r.can_iptv, tv: r.is_tv,
     } : null,
     session: !!r?.has_session,
   }

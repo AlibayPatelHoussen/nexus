@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Films, Séries, Animes, YouTube, Ma liste: shelves, and above them the title under the focus -->
+<component name="Browse" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="pkg:/source/ask.brs" />
+  <script type="text/brightscript" uri="pkg:/source/cards.brs" />
+  <script type="text/brightscript" uri="Browse.brs" />
+</component>

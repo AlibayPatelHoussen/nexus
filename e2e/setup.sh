@@ -255,6 +255,9 @@ IPTV_YTDLP="python3 '$ROOT/e2e/fake-ytdlp.py' --live http://localhost:$MOCK_PORT
 IPTV_DATA_DIR=$E2E/iptv-data
 IPTV_ALLOW_PRIVATE=1
 TRANSFERS_DIR=$E2E/transfers
+# The Google TV app built here, when there is one (app-tv/android/dev/television.mjs); never the one of GitHub
+TV_APP_DIR=$E2E/tv-app
+TV_ANDROID_APK=${TV_ANDROID_APK:-}
 EOF
 ( cd "$ROOT/backend"; set -a; . "$E2E/env"; set +a; exec node dist/index.js ) > "$E2E/backend.log" 2>&1 < /dev/null &
 echo $! > "$E2E/backend.pid"

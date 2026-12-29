@@ -59,6 +59,8 @@ interface ListRowProps {
   /** Let the subtitle wrap instead of truncating (explanations) */
   wrap?:       boolean
   'aria-label'?: string
+  /** A row that is a choice */
+  'aria-pressed'?: boolean
 }
 
 const TONE: Record<string, string> = {

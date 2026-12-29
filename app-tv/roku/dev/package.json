@@ -1,0 +1,19 @@
+{
+  "name": "nexus-tv-roku-dev",
+  "private": true,
+  "description": "Checks the Roku app without a television: language (BrighterScript) and a simulator (brs-engine). Not part of the app.",
+  "type": "module",
+  "scripts": {
+    "check": "bsc --project bsconfig.json",
+    "sim": "node sim.mjs"
+  },
+  "devDependencies": {
+    "@rokucommunity/bslint": "0.8.45",
+    "brighterscript": "0.73.10",
+    "brs-engine": "2.7.3",
+    "brs-scenegraph": "0.7.3"
+  },
+  "overrides": {
+    "decode-uri-component": "0.5.1"
+  }
+}

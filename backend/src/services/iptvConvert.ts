@@ -73,6 +73,12 @@ interface ProbeOut {
   format?: { format_name?: string }
 }
 
+/** What a stream read a moment ago holds, without reading it again (null: not known). */
+export function knownContent(id: string, s: number): Pick<Content, 'video' | 'audio' | 'plain'> | null {
+  const hit = probes.get(`${id}|${s}`)
+  return hit && Date.now() - hit.at < PROBE_TTL ? hit.content : null
+}
+
 const probeRuns = new Map<string, Promise<Content>>()
 const inProbeSlot = slotLimiter(3)
 const probeFailures = new Map<string, { at: number; err: Error }>()

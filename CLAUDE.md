@@ -190,6 +190,23 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   country, kept by every refresh, never checked in the background). The link may hold credentials: never sent to a
   browser (host only). Their logo, when none is given: the same channel (name without HD/FHD, same country) in the
   catalogue, else in iptv-org's whole database (`logo_index`, kept in `iptv_meta('logos')` at each refresh).
+- **TV apps** (`app-tv/`: `README.md` plan, `DESIGN.md` the look approved by the owner, `API.md` the contract; Roku in BrightScript, Google TV /
+  Android TV in Kotlin): only the media that can be watched, the IPTV and a small settings screen. The server prepares the screens, French texts
+  included (`routes/tv.ts`, `services/tv/`: `pages.ts` shelves, `title.ts`, `play.ts` — the file as it is when the television reads it, its `caps` sent at
+  `/api/tv/start` and kept in `tv_devices.caps`, else remux / transcode —, `live.ts`, `cues.ts` subtitles drawn by the apps, `pictures.ts` pictures cut and rounded,
+  `choices.ts` language per account in `tv_choices`): a change there reaches both apps without a new version of them, so an answer keeps the shape
+  of `API.md`. Sign-in by a code (`services/tv/login.ts`, `routes/tvAuth.ts`, migration 035; the phone's side `pages/tv/`, « Réglages › Télévision »): a device
+  session of its own (`tv_devices`, 180 days sliding) which only reaches `TV_PATHS` (`middleware/auth.ts`) and never has an admin's rights.
+  Roku app (`app-tv/roku/`, its README: what a Roku does its own way): given by `services/tv/app.ts` as a .zip with `nexus.json` (`addresses`, home first;
+  `build` = hash of its files, another one = `update` at `start`), put on the Rokus of the network by `services/tv/install.ts` (their developer page: digest,
+  password sealed in `app_settings('tv_roku')`; the phone's `useInstallApp.ts` / `InstallApp.tsx`), renewed from the television (`/api/tv/app/update`). Checked with
+  `npm run check` in `app-tv/roku/dev` (own packages: `npm ci` there) and tried on its simulator (`sim.mjs`, also « Roku app » in `e2e/run.mjs`); a name with a
+  capital that the app sends goes in `named` (`components/Api.brs`), else the television sends it in small letters.
+  Android app (`app-tv/android/`, its README; Compose without its focus: pages and pieces are plain objects that get the keys, Media3 in `player/Exo.kt`): built by the CI
+  (job `android`, only when its files changed: `nexus-tv-<first 12 of their Git tree>.apk`, unsigned, in the release `tv-android` once on `main`), taken by each server for its own
+  version (`dist/build-info.json` `tvAndroid`, `services/tv/android.ts`), given with its addresses inside and signed there (`apk.ts`, APK signature v2, key sealed in
+  `app_settings('tv_android')`: lost = the televisions install it again); `versionCode` never moves. A new television takes it at a short address (`POST /api/tv/app/link` →
+  `/tv/<6 digits>`, an hour). Checks: `./gradlew lintRelease testDebugUnitTest assembleRelease` (Android SDK), then `dev/television.mjs` on a virtual Android TV (the CI's; without KVM it runs too, slowly: `SLOW=2`). On no store, never (the owner's choice).
 - **Transfers** (Aperçu › Transferts, admins): `services/transfers.ts` + `routes/transfers.ts` keep files sent from one
   device in `TRANSFERS_DIR` (default `transfers/` of the installation, out of Git and backups) under their id, 7 days
   (`TRANSFERS_KEEP_DAYS`); socket namespace `/transfers` (`transfer:added` / `transfer:removed`, the sending page knows

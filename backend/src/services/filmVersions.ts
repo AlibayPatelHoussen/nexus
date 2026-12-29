@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg'
 import { query, withTransaction } from '../config/database'
 import { logger } from '../utils/logger'
 import { probe, type ProbeResult } from './transcode'
-import { langCode, listSubtitles } from './subtitles'
+import { tagLang, listSubtitles } from './subtitles'
 
 /*
  * Versions of a film, like Jellyfin: several files of the same film (same TMDB id: the VF from
@@ -165,7 +165,7 @@ export const AUDIO_OF: Record<string, VersionAudio> = { MULTi: 'multi', VF: 'fr'
  */
 export function languagesOf(p: ProbeResult | null, frenchSubs: boolean, hintLang: string | null, rel: string): string | null {
   const audio = (p?.streams ?? []).filter((s) => s.codec_type === 'audio')
-  const langs = new Set(audio.map((s) => langCode(s.tags?.language)).filter((l): l is string => !!l))
+  const langs = new Set(audio.map((s) => tagLang(s.tags?.language)).filter((l): l is string => !!l))
   if (langs.size) {
     if (langs.has('fr')) return langs.size > 1 ? 'MULTi' : 'VF'
     return frenchSubs ? 'VOSTFR' : 'VO'

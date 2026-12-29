@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Shelves of cards under each other: `rows` as components/Api.brs makes them -->
+<component name="Shelves" extends="Group">
+  <interface>
+    <field id="rows" type="node" onChange="onRows" />
+    <!-- Where the first card stands, and the width of the whole -->
+    <field id="left" type="float" value="184" onChange="onRows" />
+    <field id="wide" type="float" value="1920" onChange="onRows" />
+    <!-- Other sizes for a style: { poster: [230, 345] } -->
+    <field id="sizes" type="assocarray" />
+    <!-- { card, shelf, row, col } -->
+    <field id="focused" type="assocarray" alwaysNotify="true" />
+    <field id="chosen" type="assocarray" alwaysNotify="true" />
+    <field id="row" type="integer" value="0" alwaysNotify="true" />
+    <field id="at" type="intarray" onChange="onAt" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Shelves.brs" />
+</component>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- What is typed, over the keys: 6 a line, then two wide ones ([{ id, label }]; « space » and « erase » are done here) -->
+<component name="Keyboard" extends="Group">
+  <interface>
+    <field id="keys" type="stringarray" />
+    <field id="low" type="array" onChange="draw" />
+    <field id="icon" type="string" value="search" />
+    <field id="hint" type="string" />
+    <field id="text" type="string" onChange="onText" />
+    <!-- The remote control has a microphone that this box can use -->
+    <field id="speaks" type="boolean" value="false" />
+    <field id="chosen" type="string" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Keyboard.brs" />
+</component>

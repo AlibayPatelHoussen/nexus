@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Where Nexus is: found on the home network, or typed -->
+<component name="Address" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="pkg:/source/ask.brs" />
+  <script type="text/brightscript" uri="Address.brs" />
+</component>

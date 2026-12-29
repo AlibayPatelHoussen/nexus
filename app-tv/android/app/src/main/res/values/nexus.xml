@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Before the first picture of the app: its dark background, and nothing else on the screen -->
+    <color name="night">#1C1C1E</color>
+    <color name="blue">#0071E3</color>
+    <style name="Nexus" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

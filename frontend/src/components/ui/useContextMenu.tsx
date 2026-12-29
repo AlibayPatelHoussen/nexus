@@ -14,8 +14,8 @@ export function useContextMenu() {
   const pressed = useRef(false)
 
   const show = useCallback((x: number, y: number, items: MenuItem[], title?: string) => setState({ open: true, x, y, items, title }), [])
-  const closedAt = useRef(0)
-  const close = useCallback(() => { closedAt.current = Date.now(); setState((s) => ({ ...s, open: false })) }, [])
+  const pressedOut = useRef(0)
+  const close = useCallback((outside?: boolean) => { if (outside) pressedOut.current = Date.now(); setState((s) => ({ ...s, open: false })) }, [])
 
   const bind = (items: MenuItem[], title?: string) => ({
     onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); show(e.clientX, e.clientY, items, title) },
@@ -35,7 +35,7 @@ export function useContextMenu() {
   /** From a "…" button: the menu grows out of it (aligned on its right edge when it sits on the right) */
   const openFrom = (el: HTMLElement, items: MenuItem[], title?: string) => {
     // A tap on the button while its menu is open closes it (the outside press already did)
-    if (Date.now() - closedAt.current < 300) return
+    if (Date.now() - pressedOut.current < 300) return
     const r = el.getBoundingClientRect()
     const alignEnd = r.left + r.width / 2 > window.innerWidth / 2
     setState({ open: true, x: alignEnd ? r.right : r.left, y: r.bottom + 6, items, title, above: r.top, alignEnd })
@@ -46,5 +46,5 @@ export function useContextMenu() {
       above={state.above} alignEnd={state.alignEnd} onClose={close} />
   )
 
-  return { bind, openFrom, element, close }
+  return { bind, openFrom, element }
 }

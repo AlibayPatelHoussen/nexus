@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- « Tout voir », a category, a country: the whole list, page after page (`more`: the query of /api/tv/list) -->
+<component name="Grid" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="pkg:/source/ask.brs" />
+  <script type="text/brightscript" uri="pkg:/source/cards.brs" />
+  <script type="text/brightscript" uri="Grid.brs" />
+</component>

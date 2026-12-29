@@ -42,6 +42,10 @@ jobs:
       - name: Typecheck frontend
         run: npm run typecheck --workspace=frontend
 
+      - name: Check the Roku app
+        working-directory: app-tv/roku/dev
+        run: npm ci && npm run check
+
   # ─── TESTS BACKEND ──────────────────────────────────
   test-backend:
     name: Backend Tests
@@ -171,6 +175,10 @@ jobs:
           npx playwright install --with-deps chromium >/dev/null
           ls -d /usr/lib/postgresql/*/bin
 
+      - name: Install the Roku simulator
+        working-directory: app-tv/roku/dev
+        run: npm ci
+
       - name: Run E2E tests
         env:
           # Playwright's whole message when a step fails (what it was waiting for)
@@ -190,6 +198,131 @@ jobs:
           path: |
             /tmp/nexus-e2e/*.log
             /tmp/nexus-e2e/shots/
+
+  # ─── GOOGLE TV / ANDROID TV APP ─────────────────────
+  # Named after its files (their Git tree): the same files were already checked and built → nothing to do.
+  # Else: its language, its tests, then the app itself on an Android TV (an emulator), against a real Nexus
+  android:
+    name: Google TV App
+    runs-on: ubuntu-latest
+    needs: lint
+    timeout-minutes: 45
+    outputs:
+      build: ${{ steps.app.outputs.build }}
+      made: ${{ steps.app.outputs.made }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Is this version already made?
+        id: app
+        run: |
+          build="$(git rev-parse HEAD:app-tv/android | cut -c1-12)"
+          made=false
+          curl -sfIL -o /dev/null "https://github.com/$GITHUB_REPOSITORY/releases/download/tv-android/nexus-tv-$build.apk" && made=true
+          echo "nexus-tv-$build.apk: already made = $made"
+          printf 'build=%s\nmade=%s\n' "$build" "$made" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Java
+        if: steps.app.outputs.made == 'false'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      # (their Android, several hundred MB: Maven Central asks to keep it)
+      - name: Cache of the tests
+        if: steps.app.outputs.made == 'false'
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app-tv/android/gradle/libs.versions.toml') }}
+
+      - name: Lint, tests, build
+        if: steps.app.outputs.made == 'false'
+        working-directory: app-tv/android
+        run: ./gradlew --no-daemon --console=plain lintRelease testDebugUnitTest assembleRelease
+
+      - name: Reports (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-reports
+          retention-days: 7
+          path: app-tv/android/app/build/reports/
+
+      - name: The app
+        if: steps.app.outputs.made == 'false'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nexus-tv-android
+          retention-days: 7
+          path: app-tv/android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Setup Node.js
+        if: steps.app.outputs.made == 'false'
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Start a Nexus with its library, and an Android TV
+        if: steps.app.outputs.made == 'false'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          bash app-tv/android/dev/television.sh start > /tmp/television.log 2>&1 & tv=$!
+          npm ci
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg poppler-utils python3-pil >/dev/null
+          TV_ANDROID_APK="$PWD/app-tv/android/app/build/outputs/apk/release/app-release-unsigned.apk" bash e2e/setup.sh
+          wait "$tv" || { cat /tmp/television.log; exit 1; }
+
+      - name: The app on the television
+        if: steps.app.outputs.made == 'false'
+        run: node app-tv/android/dev/television.mjs /tmp/television
+
+      - name: Pictures of the television
+        if: always() && steps.app.outputs.made == 'false'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-television
+          retention-days: 7
+          path: |
+            /tmp/television/
+            /tmp/television.log
+            /tmp/nexus-e2e/backend.log
+
+  # Kept in one release, « tv-android »: each server takes the app of its own version there, adds its address and signs it
+  # (backend/src/services/tv/android.ts). It deploys itself once this whole run is green: the app is there by then
+  tv-release:
+    name: Google TV App (release)
+    runs-on: ubuntu-latest
+    needs: android
+    if: github.ref == 'refs/heads/main' && needs.android.outputs.made == 'false'
+    permissions:
+      contents: write
+
+    steps:
+      - name: The app
+        uses: actions/download-artifact@v8
+        with:
+          name: nexus-tv-android
+
+      - name: Add it to the release, without the oldest ones
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          APP: nexus-tv-${{ needs.android.outputs.build }}.apk
+        run: |
+          mv app-release-unsigned.apk "$APP"
+          gh release view tv-android >/dev/null 2>&1 || gh release create tv-android --prerelease --target "$GITHUB_SHA" \
+            --title 'App Google TV / Android TV' \
+            --notes 'Pris ici par les serveurs Nexus, qui y mettent leur adresse et leur signature : ces fichiers ne s’installent pas tels quels. L’app s’installe depuis « Réglages › Télévision » de ton Nexus.'
+          gh release upload tv-android "$APP" --clobber
+          gh release view tv-android --json assets --jq '.assets | sort_by(.createdAt) | reverse | .[10:][].name' |
+            while read -r old; do gh release delete-asset tv-android "$old" --yes; done
 
   # ─── BUILD ──────────────────────────────────────────
   build:
@@ -233,7 +366,7 @@ jobs:
   automerge:
     name: Merge dependency update
     runs-on: ubuntu-latest
-    needs: [build, e2e]
+    needs: [build, e2e, android]
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
     permissions:
       contents: write

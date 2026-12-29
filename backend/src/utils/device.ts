@@ -71,6 +71,22 @@ const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|fc|fd|fe
 
 const bare = (ip: string) => ip.replace(/^::ffff:/, '').trim()
 
+/** An address of the local network (or of this machine). */
+export const isLocalIp = (ip: string | null | undefined): boolean => !!ip && PRIVATE.test(ip)
+
+/** The network an address belongs to: an IPv4 address, or the /64 of an IPv6 one (a home gets a whole /64). */
+export function networkOf(ip: string | null | undefined): string | null {
+  if (!ip) return null
+  const a = bare(ip).toLowerCase().split('%')[0]
+  if (!a.includes(':')) return a
+  // « :: » spelt out, the first four groups kept
+  const [head, tail = ''] = a.split('::')
+  const h = head ? head.split(':') : []
+  const t = tail ? tail.split(':') : []
+  const groups = a.includes('::') ? [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')
+}
+
 /** Headers set by Cloudflare are only believed when the request came from this machine (cloudflared). */
 function fromTunnel(req: Request): boolean {
   return LOOPBACK.test(req.socket?.remoteAddress ?? '')
@@ -134,3 +150,19 @@ export function clientInfo(req: Request): ClientInfo {
   const ip = clientIp(req)
   return { ip, userAgent: ua, device: deviceLabel(ua), location: clientLocation(req, ip), deviceKey: deviceCookie(req) }
 }
+
+// ─── Televisions (app-tv/): they say themselves what they are ─────────────────
+export type TvPlatform = 'roku' | 'android'
+export interface TvInfo {
+  platform: TvPlatform
+  /** The name its owner gave it: « Salon » */
+  name:     string | null
+  /** « Roku Express 4K », « Chromecast » */
+  model:    string | null
+  app:      string | null
+}
+const TV_PLATFORMS: Record<TvPlatform, string> = { roku: 'Roku', android: 'Android TV' }
+
+/** « Salon · Roku Express 4K », « Chromecast », « Roku »: a television in the lists and the notifications. */
+export const tvLabel = (tv: Pick<TvInfo, 'platform' | 'name' | 'model'>) =>
+  [tv.name, tv.model ?? TV_PLATFORMS[tv.platform]].filter(Boolean).join(' · ').slice(0, 80)

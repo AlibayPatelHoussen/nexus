@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The title of a shelf, a country's with its flag -->
+<component name="RowTitle" extends="Group">
+  <interface>
+    <field id="content" type="node" onChange="onContent" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="RowTitle.brs" />
+</component>

@@ -24,7 +24,8 @@ interface ContextMenuProps {
   above?:  number
   /** x is the menu's right edge (a "…" button on the right of a bar) */
   alignEnd?: boolean
-  onClose: () => void
+  /** `outside`: by a press next to it (its button opens nothing then), not by a choice or a key */
+  onClose: (outside?: boolean) => void
 }
 
 /**
@@ -64,7 +65,7 @@ function Popover({ x, y, items, title, above, alignEnd, onClose }: Omit<ContextM
 
   useEffect(() => {
     const close = () => onClose()
-    const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
+    const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) onClose(true) }
     // A real scroll closes the menu, not the small moves a tap causes on iPhone (a shelf
     // snapping back into place, the page settling): the menu vanished right after opening
     const openedAt = performance.now()

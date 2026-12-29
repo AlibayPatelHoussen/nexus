@@ -1,6 +1,6 @@
 # Automatic updates: every Monday Dependabot opens pull requests for the new versions of the
-# npm packages (backend + frontend, one lockfile at the root) and of the GitHub Actions used by
-# the CI. Patches and minor versions come together in one pull request, merged by the CI itself
+# npm packages (backend + frontend, one lockfile at the root; the Roku app's tools), of the Google TV app's libraries and
+# of the GitHub Actions used by the CI. Patches and minor versions come together in one pull request, merged by the CI itself
 # once every job is green (.github/workflows/ci.yml, « automerge »), then deployed by the server
 # like any change. A new major version (which may need code changes) gets its own pull request,
 # left open for a person.
@@ -41,6 +41,40 @@ updates:
       jest:
         patterns: ["jest", "ts-jest", "@types/jest"]
         update-types: [major]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The tools that check the Roku app (its simulator, its language): the E2E tests drive the app with them
+  - package-ecosystem: npm
+    directory: /app-tv/roku/dev
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Paris
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "Mises à jour (Roku)"
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # The Google TV app (Kotlin, Compose, Media3) and its Gradle
+  - package-ecosystem: gradle
+    directory: /app-tv/android
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:00"
+      timezone: Europe/Paris
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "Mises à jour (Google TV)"
+    groups:
       minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]

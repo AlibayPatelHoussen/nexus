@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Nexus being asked who is there (the splash screen goes on), or why it does not answer. params.message: that reason -->
+<component name="Opening" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Opening.brs" />
+</component>
