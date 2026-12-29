@@ -1,7 +1,7 @@
 import { Router, Response } from 'express'
 import type { Request } from '../types/http'
 import asyncHandler from 'express-async-handler'
-import { authenticate, authenticateStream, requireAdmin, requireIptv } from '../middleware/auth'
+import { authenticate, authenticateStream, queryToken, requireAdmin, requireIptv } from '../middleware/auth'
 import { NotFoundError, ValidationError } from '../utils/errors'
 import {
   addFavorite, assertChannelId, checkChannel, facets, favorites, forgetPage, getChannel, getSettings, listChannels, playable,
@@ -25,7 +25,8 @@ function playParams(req: Request) {
   return { id, s }
 }
 const relayPath = (req: Request, id: string, s: number) => (abs: string) => {
-  const token = typeof req.query.token === 'string' ? `&token=${encodeURIComponent(req.query.token)}` : ''
+  const said = queryToken(req)
+  const token = said ? `&token=${encodeURIComponent(said)}` : ''
   return `/api/iptv/play/${encodeURIComponent(id)}/${s}/seg?a=${sealUrl(id, s, abs)}${token}`
 }
 
@@ -61,7 +62,7 @@ router.post('/play/:id/:s/convert', authenticateStream, requireIptv, asyncHandle
 
 router.get('/play/:id/:s/converted/index.m3u8', authenticateStream, requireIptv, asyncHandler(async (req: Request, res: Response) => {
   const { id, s } = playParams(req)
-  const text = await convertedPlaylist(id, s, typeof req.query.token === 'string' ? req.query.token : '')
+  const text = await convertedPlaylist(id, s, queryToken(req))
   res.setHeader('Content-Type', 'application/vnd.apple.mpegurl')
   res.setHeader('Cache-Control', 'no-store')
   res.send(text)

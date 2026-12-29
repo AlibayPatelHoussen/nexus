@@ -7,7 +7,7 @@ import fs from 'fs'
 import os from 'os'
 import { owner, sudoRun, withSudo } from '../utils/sudo'
 
-import { authenticate, authenticateCastStream, authenticateStream, requireAdmin, requireMedia } from '../middleware/auth'
+import { authenticate, authenticateCastStream, authenticateStream, queryToken, requireAdmin, requireMedia } from '../middleware/auth'
 import { forgetPaths } from '../services/libraryDelete'
 import { probeLimiter, sudoLimiter } from '../middleware/rateLimit'
 import { elevatedDelete } from '../services/elevatedDelete'
@@ -226,14 +226,14 @@ router.get('/transcode/:id/index.m3u8', authenticateStream, requireMedia, asyncH
   if (job.vod) {
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl')
     res.setHeader('Cache-Control', 'no-cache')
-    res.send(vodPlaylist(job, String(req.query.token ?? '')))
+    res.send(vodPlaylist(job, queryToken(req)))
     return
   }
   const text = await waitForPlaylist(job)
   if (!text) throw new AppError(job.failed ? `Conversion failed: ${job.failed}` : 'Conversion did not start in time', 502)
   res.setHeader('Content-Type', 'application/vnd.apple.mpegurl')
   res.setHeader('Cache-Control', 'no-cache')
-  res.send(rewritePlaylist(text, String(req.query.token ?? '')))
+  res.send(rewritePlaylist(text, queryToken(req)))
 }))
 
 router.get('/transcode/:id/:segment', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {

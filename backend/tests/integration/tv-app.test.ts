@@ -10,6 +10,7 @@ import { makeToken, testAccount } from '../helpers'
 import { forgetCodes } from '../../src/services/tv/login'
 import { forgetSessions } from '../../src/services/sessions'
 import { cleanTvImageCache } from '../../src/services/cacheCleanup'
+import { logger } from '../../src/utils/logger'
 
 /** What the televisions' app shows and plays, from a television signed in like a real one. */
 const ROOT = path.join(process.env.MEDIA_ROOT!, 'tv-app')
@@ -223,12 +224,17 @@ describe('a film', () => {
   })
 
   it('a file that does not play here comes as a stream, then made again, then said so', async () => {
-    const ask = (failed: string[]) => post('/api/tv/play', { id: id.film, version: id.film, position: 30, failed })
-    const p = await data(ask(['direct']))
+    const ask = (failed: string[], why?: string) => post('/api/tv/play', { id: id.film, version: id.film, position: 30, failed, why })
+    const warned = jest.spyOn(logger, 'warn').mockImplementation(() => logger)
+    const p = await data(ask(['direct'], 'malformed\ndata -3'))
+    expect(warned.mock.calls).toEqual([[`Television Roku (app 1.2.0): direct of ${id.film} did not play: malformed data -3`]])
+    warned.mockRestore()
     expect(p).toMatchObject({ mode: 'remux', format: 'hls', position: 30, offset: 0, audio: null })
     for (let i = 0; i < 100 && !(await data(request(app).get(p.status))).ready; i++) await new Promise((r) => setTimeout(r, 100))
     const list = await request(app).get(p.url)
     expect(list.text).toContain('#EXT-X-PLAYLIST-TYPE:VOD')
+    // A player that adds the playlist's own words to its address again
+    expect((await request(app).get(`${p.url}&${p.url.split('?')[1]}`)).text).toBe(list.text)
     const seg = list.text.split('\n').find((l) => l.startsWith('seg'))!
     expect((await request(app).get(`/api/files/transcode/${p.conversion}/${seg}`)).headers['content-type']).toBe('video/mp2t')
     expect((await data(ask(['direct', 'remux']))).mode).toBe('transcode')

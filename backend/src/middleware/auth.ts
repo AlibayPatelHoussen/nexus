@@ -105,6 +105,12 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
   useSession(req, next, token, 'access')
 }
 
+/** The token of an address; said twice (players that add a playlist's own to each of its pieces), the first counts. */
+export function queryToken(req: Request): string {
+  const token: unknown = [req.query.token].flat()[0]
+  return typeof token === 'string' ? token : ''
+}
+
 /**
  * Auth for media URLs used directly by <video>/<img>/<iframe>, which cannot
  * set headers. Accepts either an access token in the header, or a
@@ -114,8 +120,9 @@ export function authenticate(req: Request, _res: Response, next: NextFunction): 
 export function authenticateStream(req: Request, _res: Response, next: NextFunction): void {
   const header = bearerToken(req)
   if (header) { useSession(req, next, header, 'access'); return }
-  if (typeof req.query.token !== 'string') throw new UnauthorizedError('No token provided')
-  useSession(req, next, req.query.token, 'stream')
+  const token = queryToken(req)
+  if (!token) throw new UnauthorizedError('No token provided')
+  useSession(req, next, token, 'stream')
 }
 
 /**

@@ -27,6 +27,7 @@ sub init()
 
   m.play = invalid ' what Nexus said (../API.md)
   m.started = false ' a picture was shown
+  m.playing = false ' a video was given to the television, and did not fail
   m.paused = false
   m.jump = invalid ' the moment being chosen
   m.landing = invalid ' the moment asked of the video, not there yet
@@ -155,6 +156,7 @@ end sub
 
 sub start()
   m.started = false
+  m.playing = true
   m.video.content = contentOf(m.play.url, m.play.format, m.play.title)
   from = m.play.position - m.play.offset
   if from > 0 then m.video.seek = from
@@ -167,10 +169,11 @@ sub stopVideo()
   never("prepare")
   never("previews")
   m.waited = invalid
+  m.playing = false
   m.started = false
   m.jump = invalid
   m.bar.jumping = false
-  m.subs.visible = true
+  showSubs()
   m.landing = invalid
   m.video.control = "stop"
   m.video.visible = false
@@ -179,6 +182,7 @@ sub stopVideo()
 end sub
 
 sub onState()
+  if not m.playing then return
   state = m.video.state
   if state = "playing" then
     never("stall")
@@ -214,8 +218,15 @@ end sub
 ' It does not play: another way if no picture came, the same again from the moment it stopped
 sub broken()
   if m.play = invalid then return
+  why = whyNot()
+  m.playing = false
+  m.video.control = "stop"
   if not m.started then
     m.failed.push(m.play.mode)
+    if m.failed.count() > 4 then
+      trouble("Cette vidéo ne démarre pas sur cette télévision.")
+      return
+    end if
   else
     if nowSeconds() - m.fell < 60 then m.stumbles = m.stumbles + 1 else m.stumbles = 1
     m.fell = nowSeconds()
@@ -224,7 +235,7 @@ sub broken()
       return
     end if
   end if
-  begin({ position: m.at, version: m.play.version })
+  begin({ position: m.at, version: m.play.version, why: why })
 end sub
 
 sub onDuration()
@@ -345,12 +356,14 @@ sub onChoice()
   m.panel.open = false
   wake()
   if m.panel.chosen.on = true or m.play = invalid then return
+  if m.panel.chosen.id.left(2) = "v:" then m.failed = [] ' another file
   begin({ choose: m.panel.chosen.id, version: m.play.version, key: m.play.key, position: m.at })
 end sub
 
 sub trouble(message as string)
   stopVideo()
   hide()
+  m.back.opacity = 0.25
   m.notice.visible = true
   m.notice.setFields({ title: "Lecture impossible", button: "Réessayer", message: message })
   m.notice.setFocus(true)
@@ -358,6 +371,7 @@ end sub
 
 sub again()
   m.notice.visible = false
+  m.back.opacity = 0.6
   m.failed = []
   m.stumbles = 0
   m.play = invalid
@@ -372,12 +386,16 @@ sub wake()
   if not m.awake then
     m.awake = true
     if m.jump = invalid then m.bar.at = m.at
-    m.subs.visible = m.jump = invalid
     m.subs.bottom = 716
     glide("over", 0.2, [[m.over, "opacity", 1.0]])
   end if
+  showSubs()
   toZone(m.zone)
   later("hide", 4, "hideLater")
+end sub
+
+sub showSubs()
+  m.subs.visible = m.started and m.jump = invalid and not m.episodes.open
 end sub
 
 sub hideLater()
@@ -408,7 +426,7 @@ sub onButton()
   else if id = "episodes" then
     m.episodes.setFields({ title: m.top.params.id, current: some(m.episode) })
     m.episodes.open = true
-    m.subs.visible = false
+    showSubs()
     glide("over", 0.2, [[m.over, "opacity", 0.0]])
     m.awake = false
   else if id = "next" then
@@ -443,7 +461,7 @@ sub hop(seconds as float)
   if m.jump = invalid then m.jump = m.at
   m.jump = clamp(m.jump + seconds, 0, m.total - 2)
   m.bar.setFields({ at: m.jump, jumping: true })
-  m.subs.visible = false ' (the picture of the moment stands there)
+  showSubs() ' (the picture of the moment stands there)
   wake()
   later("land", 0.8, "land")
 end sub
@@ -454,7 +472,7 @@ sub land()
   target = m.jump
   m.jump = invalid
   m.bar.jumping = false
-  m.subs.visible = true
+  showSubs()
   spot = target - m.play.offset
   if m.play.conversion <> invalid and (spot < 0 or (m.video.duration > 0 and spot > m.video.duration)) then
     ' Outside of what is converted so far: converted again from there
@@ -502,7 +520,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if m.jump <> invalid then
       never("land")
       m.jump = invalid
-      m.subs.visible = true
+      showSubs()
       m.bar.setFields({ jumping: false, at: m.at })
     else if m.awake and m.started then
       hide()

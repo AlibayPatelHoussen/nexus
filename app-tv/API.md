@@ -49,7 +49,7 @@ in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglag
 
 ## Playing a video
 
-`POST /api/tv/play` `{ id, episodeId?, restart?, position?, choose?, version?, key?, failed? }` →
+`POST /api/tv/play` `{ id, episodeId?, restart?, position?, choose?, version?, key?, failed?, why? }` →
 
 ```
 { key, same, mode: 'direct'|'remux'|'transcode', url, format, position, offset, duration, conversion, status, over,
@@ -66,12 +66,13 @@ in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglag
 - `cues` (`GET`): `[[from, to, text], …]` in seconds of the film, one at a time, drawn by the app. Null: no subtitles.
 - `previews`: pictures of the moment while jumping, `url` + the number of the picture; not ready: ask `previewsUrl` later.
 - An error before the first picture: ask again with `failed: [mode]`. In the middle: ask again at the current position.
+  `why`: what the player of the television says of it, written in Nexus' log (the same for a channel).
 - `POST /api/tv/progress` `{ id, episodeId, position, duration }` every 10 seconds, on pause and on leaving.
 - 422 `CANNOT_PLAY`: nothing works for this file; show the sentence.
 
 ## Playing a channel
 
-`POST /api/tv/live` `{ id, tried?, from? }` → `{ id, title, logo, favorite, sub, tried, converted, format: 'hls', url, now, next, row }`.
+`POST /api/tv/live` `{ id, tried?, from?, why? }` → `{ id, title, logo, favorite, sub, tried, converted, format: 'hls', url, now, next, row }`.
 `from` is the shelf or the list the channel was opened from: `row` then holds its neighbours (first call only). When the
 stream does not play, the app sends back `tried` as it got it, and Nexus gives the next one; once a picture was shown, it
 starts again with `tried: []`. Finding a stream that works can take a minute: the app waits up to 100 seconds. Errors: 502

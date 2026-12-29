@@ -35,7 +35,7 @@ sub draw()
     if m.top.over then
       b.back = art(b.box, "over.9", [0, 0, w, 72])
     else
-      colour = t.fill
+      colour = t.button ' (a picture may be behind)
       if item.tone = "red" then colour = "0xFF453A2E"
       b.back = shape(b.box, 36, [0, 0, w, 72], colour)
     end if

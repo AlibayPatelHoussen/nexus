@@ -1,7 +1,7 @@
 sub init()
   t = ink()
   m.top.menu = "accueil"
-  m.top.clock = "0xFFFFFFFF"
+  m.top.clock = t.label ' (white once a picture is behind)
   m.heros = []
   m.at = 0
   m.down = false

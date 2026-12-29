@@ -78,8 +78,8 @@ sub load()
 end sub
 
 ' tried: the streams that did not play
-sub look(tried as object)
-  body = { id: m.card.id, tried: tried, from: m.top.params.from }
+sub look(tried as object, why = "" as string)
+  body = { id: m.card.id, tried: tried, from: m.top.params.from, why: why }
   m.asked = ask("/api/tv/live", "onLive", { make: "live", method: "POST", body: body, timeout: 100 })
 end sub
 
@@ -143,8 +143,10 @@ end sub
 sub broken()
   never("silence")
   never("stall")
+  why = whyNot()
   m.video.control = "stop"
   tried = m.play.tried
+  m.play = invalid ' (what the video still says is about the one before)
   if m.started then
     if nowSeconds() - m.fell < 60 then m.stumbles = m.stumbles + 1 else m.stumbles = 1
     m.fell = nowSeconds()
@@ -155,7 +157,7 @@ sub broken()
     tried = []
   end if
   status(true)
-  look(tried)
+  look(tried, why)
 end sub
 
 sub dead(message as string)

@@ -1,4 +1,5 @@
 import { query } from '../../config/database'
+import { logger } from '../../utils/logger'
 import { readCaps, type TvCaps } from './caps'
 
 /*
@@ -27,4 +28,12 @@ export async function capsOf(sid: string | undefined): Promise<TvCaps> {
   const caps = readCaps(rows[0]?.caps)
   if (sid && rows[0]?.caps) known.set(sid, caps)
   return caps
+}
+
+/** What a television says of a video that did not play there (`why`): nothing else would tell it. */
+export async function noteTrouble(sid: string | undefined, what: string, why: unknown): Promise<void> {
+  const said = text(why, 300)?.replace(/[^\p{L}\p{N}\p{P}\p{S}]+/gu, ' ')
+  if (!said) return
+  const { rows } = sid ? await query<{ model: string | null; app_version: string | null }>('SELECT model, app_version FROM tv_devices WHERE session_id = $1', [sid]) : { rows: [] }
+  logger.warn(`Television ${rows[0]?.model ?? '?'} (app ${rows[0]?.app_version ?? '?'}): ${what} did not play: ${said}`)
 }

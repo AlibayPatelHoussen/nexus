@@ -11,7 +11,7 @@ import { MediaService } from '../services/media'
 import { titleOf } from '../services/filmVersions'
 import { readable, resolveReadable, subtitleTrack } from '../services/readableFile'
 import { trackCues } from '../services/tv/cues'
-import { capsOf, startTv } from '../services/tv/device'
+import { capsOf, noteTrouble, startTv } from '../services/tv/device'
 import { live, readLive } from '../services/tv/live'
 import { listOf, menuOf, needOf, pageOf, searchPage } from '../services/tv/pages'
 import { previewPicture } from '../services/tv/pictures'
@@ -103,7 +103,9 @@ router.post('/favorite', asyncHandler(async (req: Request, res: Response) => {
 
 // ─── The player ──────────────────────────────────────────────────────────────
 router.post('/play', requireMedia, probeLimiter, asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await play(req.user!, readPlay(req.body), await capsOf(req.user!.sid)) })
+  const asked = readPlay(req.body)
+  await noteTrouble(req.user!.sid, `${asked.failed.at(-1) ?? 'the end'} of ${asked.episodeId ?? asked.id}`, req.body?.why)
+  res.json({ success: true, data: await play(req.user!, asked, await capsOf(req.user!.sid)) })
 }))
 
 router.post('/progress', requireMedia, asyncHandler(async (req: Request, res: Response) => {
@@ -135,7 +137,9 @@ router.get('/previews', requireMedia, asyncHandler(async (req: Request, res: Res
 }))
 
 router.post('/live', requireIptv, asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await live(req.user!, readLive(req.body), await capsOf(req.user!.sid)) })
+  const asked = readLive(req.body)
+  await noteTrouble(req.user!.sid, `stream ${asked.tried.at(-1) ?? '?'} of ${asked.id}`, req.body?.why)
+  res.json({ success: true, data: await live(req.user!, asked, await capsOf(req.user!.sid)) })
 }))
 
 export default router
