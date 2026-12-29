@@ -1,0 +1,8 @@
+{
+  "rules": {
+    "block-if-style": "then", "inline-if-style": "then", "condition-style": "no-group",
+    "named-function-style": "auto", "anon-function-style": "auto", "aa-comma-style": "off", "aa-comma-style-multiline": "off",
+    "no-print": "warn", "type-annotations": "off", "todo-pattern": "off", "eol-last": "off", "color-format": "off",
+    "no-array-component-field-type": "off", "no-assocarray-component-field-type": "off", "no-stop": "error"
+  }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- « Saison 1  Saison 2 »: [{ id, label }]; the one under the focus is `current` after a moment -->
+<component name="Tabs" extends="Group">
+  <interface>
+    <field id="items" type="array" onChange="draw" />
+    <field id="current" type="string" onChange="paint" />
+    <field id="chosen" type="string" alwaysNotify="true" />
+    <field id="wide" type="float" value="1656" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Tabs.brs" />
+</component>

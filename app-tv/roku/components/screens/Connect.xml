@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- « Connecte cette télévision »: the code and the QR code, until the phone says yes -->
+<component name="Connect" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="pkg:/source/ask.brs" />
+  <script type="text/brightscript" uri="pkg:/source/television.brs" />
+  <script type="text/brightscript" uri="Connect.brs" />
+</component>

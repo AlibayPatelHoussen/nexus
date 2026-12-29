@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Looks for Nexus on the home network: every address of the television's own, on Nexus' port -->
+<component name="Finder" extends="Task">
+  <interface>
+    <field id="found" type="string" alwaysNotify="true" />
+    <field id="over" type="boolean" value="false" />
+  </interface>
+  <script type="text/brightscript" uri="Finder.brs" />
+</component>

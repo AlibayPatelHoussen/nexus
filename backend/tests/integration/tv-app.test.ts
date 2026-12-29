@@ -162,6 +162,9 @@ describe('pages', () => {
     await data(post('/api/tv/favorite', { id: id.film, on: true }))
     expect((await data(get('/api/tv/page/liste'))).shelves).toMatchObject([{ id: 'films', items: [{ id: id.film }] }])
     expect((await data(get(`/api/tv/title/${id.film}`))).favorite).toBe(true)
+    const hero: { id: string; favorite: boolean }[] = (await data(get('/api/tv/page/accueil'))).hero
+    expect(hero.length).toBeGreaterThan(0)
+    expect(hero.map((c) => c.favorite)).toEqual(hero.map((c) => c.id === id.film))
     await data(post('/api/tv/favorite', { id: id.film, on: false }))
     expect(await data(get('/api/tv/page/liste'))).toMatchObject({ shelves: [], empty: { title: 'Ta liste est vide' } })
     expect((await post('/api/tv/favorite', { id: id.film })).status).toBe(422)

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- « Film · 2025 · Drame ★ 7,8 » -->
+<component name="Facts" extends="Group">
+  <interface>
+    <field id="text" type="string" onChange="onText" />
+    <field id="rating" type="string" onChange="onText" />
+    <field id="colour" type="string" value="0xFFFFFFE6" onChange="onColour" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Facts.brs" />
+</component>

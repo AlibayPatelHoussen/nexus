@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A page with nothing to show: why, and a button -->
+<component name="Notice" extends="Group">
+  <interface>
+    <field id="title" type="string" />
+    <field id="message" type="string" onChange="draw" alwaysNotify="true" />
+    <field id="button" type="string" />
+    <field id="middle" type="float" value="1010" />
+    <field id="chosen" type="string" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Notice.brs" />
+</component>

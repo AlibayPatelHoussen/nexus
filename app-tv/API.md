@@ -34,7 +34,7 @@ in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglag
 - shelf: `{ id, title, flag?, style: 'poster'|'wide'|'video'|'channel', items: [card], more? }`. `more` is the query of
   `/api/tv/list`: the shelf ends with « Tout voir ».
 - card: `{ id, act: 'title'|'play'|'channel'|'list', type, title, sub, facts, rating, overview, poster, wide, back, logo,
-  progress, episodeId }`; channel: `{ id, act: 'channel', type: 'channel', title, sub, logo, status, favorite }`.
+  progress, episodeId }` (`progress` 0 to 1; in `hero`, also `favorite`); channel: `{ id, act: 'channel', type: 'channel', title, sub, logo, status, favorite }`.
 - `filters`: `[{ id, label, options: [{ label, note, flag?, more }] }]` (« Catégories », « Pays »).
 - `empty`: `{ title, message }`, else null.
 
@@ -42,7 +42,7 @@ in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglag
 |---|---|
 | `GET /api/tv/list?of=films\|series\|animes\|youtube\|iptv&genre=&country=&category=&page=` | `{ id, title, sub, style, items, total, next }`, 60 a page |
 | `GET /api/tv/search?q=` | `{ shelves, empty }` |
-| `GET /api/tv/title/<id>` | `{ card (and full: the whole synopsis), favorite, play: { label, sub, episodeId, progress }\|null, restart, versions: { label, title, options: [{ id, label, note, on }], hint }\|null, tabs: [{ id, label }], tab, episodes: [{ id, line, title, still, watched, progress }], focus, shelves }` |
+| `GET /api/tv/title/<id>` | `{ card (and full: the whole synopsis), favorite, play: { label, sub, episodeId, progress }\|null, restart, versions: { label, title, options: [{ id, label, note, on }], hint }\|null, tabs: [{ id, label }], tab, episodes: [{ id, line, title, still, watched, progress }], focus (the episode to look at first), shelves }` |
 | `GET /api/tv/title/<id>/episodes?tab=` | the episodes of another season (long ones are cut in pieces of 50) |
 | `POST /api/tv/title/<id>/choose` `{ choose }` | another version or language of the title; the page is then read again |
 | `POST /api/tv/favorite` `{ id, on, channel?: true }` | « Ma liste », a channel's heart |

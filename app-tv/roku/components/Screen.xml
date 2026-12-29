@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- What every screen has. App opens it with `params`, then calls enter (it is seen, it takes the focus) and leave (it is hidden or gone) -->
+<component name="Screen" extends="Group">
+  <interface>
+    <field id="params" type="assocarray" />
+    <!-- { open: "Title", params } · { back: true } · { say: "…" } … (App.brs, onGo) -->
+    <field id="go" type="assocarray" alwaysNotify="true" />
+    <!-- The page of the menu it belongs to; "" = without the menu -->
+    <field id="menu" type="string" value="" />
+    <!-- The colour of the clock; "" = no clock -->
+    <field id="clock" type="string" value="" />
+    <function name="enter" />
+    <function name="leave" />
+  </interface>
+  <script type="text/brightscript" uri="Screen.brs" />
+</component>

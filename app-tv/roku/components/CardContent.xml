@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A card or a shelf for the lists: `card` as Nexus gives it, `look` = poster, wide, video, episode, channel or more -->
+<component name="CardContent" extends="ContentNode">
+  <interface>
+    <field id="card" type="assocarray" />
+    <field id="look" type="string" />
+    <field id="shelf" type="assocarray" />
+  </interface>
+</component>

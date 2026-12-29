@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Empty shapes breathing where the cards will be, until Nexus answers: [[top, style], …] -->
+<component name="Waiting" extends="Group">
+  <interface>
+    <field id="rows" type="array" onChange="draw" />
+    <field id="left" type="float" value="184" />
+    <!-- (nothing at all when Nexus answers at once) -->
+    <field id="on" type="boolean" value="false" onChange="onOn" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Waiting.brs" />
+</component>

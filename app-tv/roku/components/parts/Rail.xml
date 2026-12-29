@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The menu: icons at rest, open with the focus -->
+<component name="Rail" extends="Group">
+  <interface>
+    <field id="items" type="array" onChange="draw" />
+    <field id="current" type="string" onChange="draw" />
+    <field id="user" type="assocarray" />
+    <field id="open" type="boolean" value="false" onChange="onOpen" />
+    <field id="chosen" type="string" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Rail.brs" />
+</component>

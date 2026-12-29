@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The app: the menu, the screens over each other, the appearance, the session -->
+<component name="App" extends="Scene">
+  <interface>
+    <field id="quit" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="pkg:/source/theme.brs" />
+  <script type="text/brightscript" uri="pkg:/source/ask.brs" />
+  <script type="text/brightscript" uri="pkg:/source/television.brs" />
+  <script type="text/brightscript" uri="App.brs" />
+</component>

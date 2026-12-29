@@ -169,7 +169,8 @@ export interface TvPage {
   /** `home`: a large picture and what it announces · `browse`: the top tells about the card looked at · `iptv` */
   style: 'home' | 'browse' | 'iptv'
   title: string
-  hero: TvCard[]
+  /** `favorite`: in « Ma liste » already */
+  hero: (TvCard & { favorite: boolean })[]
   shelves: Shelf[]
   filters: TvFilter[]
   /** Said instead of the shelves when there is none */
@@ -179,25 +180,27 @@ const page = (p: Partial<TvPage> & Pick<TvPage, 'style' | 'title'>): TvPage => (
 const shelf = (s: Shelf): Shelf[] => (s.items.length ? [s] : [])
 
 /** Titles of the billboard: a few of each kind in turn, those with a wide picture only. */
-async function heroCards(kinds: Kind[], count: number): Promise<TvCard[]> {
+async function heroCards(userId: string, kinds: Kind[], count: number): Promise<TvPage['hero']> {
   const drawn = await Promise.all(kinds.map((k) => MediaService.getFeatured(k, count)))
   const ids: string[] = []
   for (let i = 0; i < count; i++) for (const list of drawn) if (list[i]?.backdropPath) ids.push(list[i].id as string)
   const kept = ids.slice(0, count)
   if (!kept.length) return []
-  const { rows } = await query<MediaRow>(`SELECT ${CARD_COLS} FROM media_items m WHERE m.id = ANY($1::uuid[])`, [kept])
+  const { rows } = await query<MediaRow & { favorite: boolean }>(
+    `SELECT ${CARD_COLS}, EXISTS (SELECT 1 FROM favorites f WHERE f.user_id = $2 AND f.media_item_id = m.id) AS favorite
+       FROM media_items m WHERE m.id = ANY($1::uuid[])`, [kept, userId])
   return kept.flatMap((id) => {
     const r = rows.find((x) => x.id === id)
     if (!r) return []
     const wide = proxied('media', r.id, 'herobackdrop', r.hero_backdrop_path) ?? proxied('media', r.id, 'backdrop', r.backdrop_path)
-    return [{ ...mediaCard(r), back: shaped(wide, 'hero') }]
+    return [{ ...mediaCard(r), back: shaped(wide, 'hero'), favorite: r.favorite }]
   })
 }
 
 async function home(user: JwtPayload): Promise<TvPage> {
   const can = accessOf(user)
   const [hero, resume, mine, films, series, animes, videos, channels] = await Promise.all([
-    heroCards(['film', 'serie', 'anime'], 5), continueCards(user.userId, null), favoriteRows(user.userId, ['film', 'serie', 'anime']),
+    heroCards(user.userId, ['film', 'serie', 'anime'], 5), continueCards(user.userId, null), favoriteRows(user.userId, ['film', 'serie', 'anime']),
     newest('film', ON_SHELF), newest('serie', ON_SHELF), newest('anime', ON_SHELF), newest('youtube', ON_SHELF),
     can.iptv ? recentChannels(user.userId, 12) : [],
   ])

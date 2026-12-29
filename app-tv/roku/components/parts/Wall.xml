@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Cards in lines and columns. A MarkupGrid cuts the ring and the shadow of its cards, a RowList keeps a column per line: neither is a wall -->
+<component name="Wall" extends="Group">
+  <interface>
+    <!-- { n: columns, w, room: a card (Card.brs), x, y: the spaces }, before `cards` -->
+    <field id="how" type="assocarray" />
+    <!-- As components/Api.brs makes them (`list`); `grown` once some were added at the end -->
+    <field id="cards" type="node" onChange="onCards" />
+    <field id="grown" type="boolean" alwaysNotify="true" onChange="fill" />
+    <field id="focused" type="integer" value="0" alwaysNotify="true" />
+    <field id="chosen" type="integer" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Wall.brs" />
+</component>

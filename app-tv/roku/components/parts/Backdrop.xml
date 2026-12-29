@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A large picture; the next one fades in over it once it is there -->
+<component name="Backdrop" extends="Group">
+  <interface>
+    <field id="box" type="floatarray" onChange="place" />
+    <field id="uri" type="string" onChange="onUri" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Backdrop.brs" />
+</component>

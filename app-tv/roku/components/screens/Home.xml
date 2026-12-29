@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Accueil: « À la une », then the shelves, which take the whole screen when they are looked at -->
+<component name="Home" extends="Screen">
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="pkg:/source/ask.brs" />
+  <script type="text/brightscript" uri="pkg:/source/cards.brs" />
+  <script type="text/brightscript" uri="Home.brs" />
+</component>

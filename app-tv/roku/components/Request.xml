@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A question to Nexus and its answer (source/ask.brs, components/Api.brs) -->
+<component name="Request" extends="Node">
+  <interface>
+    <field id="method" type="string" value="GET" />
+    <field id="path" type="string" />
+    <field id="body" type="assocarray" />
+    <!-- What the Api thread makes of the answer: page, list, search, title, episodes, live (rows of cards in `rows`), code, poll -->
+    <field id="make" type="string" />
+    <field id="timeout" type="integer" value="30" />
+    <!-- Another Nexus than the one of this television (its address being chosen) -->
+    <field id="host" type="string" />
+    <!-- Anything the screen wants to find again -->
+    <field id="note" type="assocarray" />
+    <field id="ok" type="boolean" value="false" />
+    <field id="status" type="integer" value="0" />
+    <field id="error" type="string" />
+    <field id="code" type="string" />
+    <field id="data" type="assocarray" />
+    <field id="rows" type="node" />
+    <field id="done" type="boolean" value="false" alwaysNotify="true" />
+  </interface>
+</component>

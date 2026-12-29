@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A line of buttons: [{ id, label, icon, round, pad, tone: "red" }]. `over`: over a picture -->
+<component name="Buttons" extends="Group">
+  <interface>
+    <field id="items" type="array" onChange="draw" />
+    <field id="over" type="boolean" value="true" />
+    <field id="gap" type="float" value="22" />
+    <field id="index" type="integer" value="0" onChange="onFocusHere" />
+    <field id="chosen" type="string" alwaysNotify="true" />
+    <field id="wide" type="float" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/ui.brs" />
+  <script type="text/brightscript" uri="Buttons.brs" />
+</component>
