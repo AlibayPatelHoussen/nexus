@@ -87,7 +87,7 @@ fun episodesShelf(episodes: List<Card>) = Shelf(id = "episodes", style = "episod
 // ── Signing in, the app itself ──────────────────────────
 
 @Serializable
-data class NewCode(val code: String = "", val deviceCode: String = "", val interval: Int = 3, val page: String? = null, /** PNG, in base64 */ val qr: String? = null)
+data class NewCode(val code: String = "", val deviceCode: String = "", val expiresIn: Int = 600, val interval: Int = 3, val page: String? = null, /** PNG, in base64 */ val qr: String? = null)
 
 @Serializable
 data class Poll(val status: String = "", val accessToken: String? = null, val refreshToken: String? = null)

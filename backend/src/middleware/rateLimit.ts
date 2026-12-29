@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit'
+import { rateLimit } from 'express-rate-limit'
 import type { Request } from '../types/http'
 
 const windowMs = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10) // 15 min
@@ -31,10 +31,14 @@ export const accountLoginLimiter = rateLimit({
   },
 })
 
-/** Televisions asking for a code to sign in (services/tv/login.ts): one lasts 10 minutes. */
+/**
+ * Televisions asking for a code to sign in (services/tv/login.ts): one lasts 10 minutes. Nobody tries anything there,
+ * and few wait at once whatever is asked: only a loop is stopped, in words made for the television's screen.
+ */
 export const tvCodeLimiter = rateLimit({
   ...handler,
-  limit: parseInt(process.env.TV_CODE_RATE_LIMIT_MAX || '30', 10),
+  limit: parseInt(process.env.TV_CODE_RATE_LIMIT_MAX || '100', 10),
+  message: { success: false, error: 'Trop de codes demandés : un nouveau dans quelques minutes.', code: 'RATE_LIMITED' },
 })
 
 /** … then asking every 3 seconds whether it was accepted, several televisions behind one address. */
@@ -96,12 +100,14 @@ export const passwordLimiter = rateLimit({
 export const apiLimiter = rateLimit({
   ...handler,
   limit: parseInt(process.env.RATE_LIMIT_MAX || '1000', 10),
+  message: { success: false, error: 'Trop de demandes depuis cette connexion : réessaie dans quelques minutes.', code: 'RATE_LIMITED' },
   // Playback (direct streaming, HLS playlists / segments) is never limited here (play-info: probeLimiter)
   skip: (req) => /^\/files\/(stream|transcode|archive-page)(\/|$)/.test(req.path) || req.path.startsWith('/images/')
     || req.path.startsWith('/iptv/play/')
     || /^\/media\/chapters\/[^/]+\/page\//.test(req.path)
-    // (a television waiting for its code: tvPollLimiter; one moving along a film's bar: a picture at each step)
-    || req.path === '/auth/tv/poll' || req.path === '/tv/preview',
+    // (a television and its code: their own limits above, it shares its address with the whole home; one moving along a
+    // film's bar: a picture at each step)
+    || req.path === '/auth/tv/code' || req.path === '/auth/tv/poll' || req.path === '/tv/preview',
 })
 
 /**

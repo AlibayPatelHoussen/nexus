@@ -39,8 +39,14 @@ npm run sim          # the app on a simulator, towards the test Nexus of e2e/set
 
 ## What a Roku does its own way
 
-- It keeps the names of `{ name: … }` and of `a.name = …` in small letters: what is sent is written by `named` (`Api.brs`),
-  which knows every name with a capital. The simulator is made to do the same (`asOnRoku`, `dev/sim.mjs`).
+- It keeps the names of `{ name: … }` and of `a.name = …` in small letters: Nexus reads what is sent whatever the capitals
+  (`backend/src/middleware/tvNames.ts`, every name with one). The simulator is made to do the same (`asOnRoku`, `dev/sim.mjs`).
+- A real television asked for codes in a loop until Nexus refused it, though the simulator did not: what happens when a question
+  arrives without its secret. So what is sent goes to the thread as text (`ask`, `source/ask.brs`), the secrets never leave that
+  thread (`written`, `Api.brs`), and a code that does not hold is asked again later and later (`another`, `Connect.brs`). The
+  screen then says in small what happened (the app's version, Roku's, the last answer): a photo of it is enough to understand.
+- The same one drew a text of two lines on a single one: `words` (`source/ui.brs`) sets `width`, `wrap`, `maxLines`, then
+  `lineSpacing`, one by one, and that space is a whole number of pixels.
 - A search by `id` goes into the components inside: animated nodes get an id of their own (`glide`, `source/ui.brs`).
 - Numbers over 32 bits lose their last digits: hours are sent in seconds.
 - `focusable` false on a component means that it never takes the focus back from its children.

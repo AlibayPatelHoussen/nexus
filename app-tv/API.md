@@ -13,9 +13,15 @@ A television's session may only call `/api/tv…`, `/api/auth/(me|stream-token|r
 | | |
 |---|---|
 | `POST /api/auth/tv/code` `{ platform: 'roku'\|'android', name, model, app, address }` | 201 `{ code: '47K29P', deviceCode, expiresIn: 600, interval: 3, page, qr }`. `code` is shown as « 47K-29P »; `deviceCode` is the television's secret, never shown; `qr` is a PNG (base64) of `page`, on its white plate with round corners; `address` is the one typed on the television (used when the server does not know its public one) |
-| `POST /api/auth/tv/poll` `{ deviceCode }`, every `interval` seconds | `{ status: 'waiting' }`, `'refused'` or `'expired'` (ask another code), or `{ status: 'ok', accessToken, refreshToken, user }`, once |
+| `POST /api/auth/tv/poll` `{ deviceCode }`, every `interval` seconds | `{ status: 'waiting' }`, `'refused'` or `'expired'` (ask another code), or `{ status: 'ok', accessToken, refreshToken, user }`, once. The secret also in the header `X-Nexus-Device`: enough by itself. `expired` says `why`: `unknown`, or `missing` when the question held no secret |
 | `POST /api/auth/refresh` `{ refreshToken }` | `{ accessToken }`: 15 minutes; the refresh token stays the same. A 401 means signed out: back to the code. Any other failure (no network, 429, 5xx) does not |
 | `POST /api/auth/logout` `{ refreshToken }` | « Se déconnecter » |
+
+A code that comes to nothing before its 10 minutes is never replaced at once: another is asked later and later (5 s, then up to
+60 s), since Nexus stops answering whoever asks for codes in a loop (100 in 15 minutes, for one address).
+
+The names above that have capitals (`deviceCode`, `refreshToken`, `episodeId`, `tsHevc`) are read without them too
+(`middleware/tvNames.ts`).
 
 Requests carry `Authorization: Bearer <accessToken>`. On a 401 the app refreshes once and tries again. Pictures
 (`/api/images/…`) need no session. Videos and channels carry their own `token=` in the addresses Nexus gives.

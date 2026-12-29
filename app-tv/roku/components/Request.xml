@@ -4,8 +4,9 @@
   <interface>
     <field id="method" type="string" value="GET" />
     <field id="path" type="string" />
-    <field id="body" type="assocarray" />
-    <!-- What the Api thread makes of the answer: page, list, search, title, episodes, live (rows of cards in `rows`), code, poll -->
+    <field id="body" type="string" />
+    <!-- What the Api thread makes of the answer: page, list, search, title, episodes, live (rows of cards in `rows`); code, poll,
+         out: this television's secrets, which only that thread holds -->
     <field id="make" type="string" />
     <field id="timeout" type="integer" value="30" />
     <!-- A change: the pages asked after it are read once it is made -->

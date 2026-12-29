@@ -111,14 +111,17 @@ function phonePage(code: string, address: unknown): string | null {
 }
 
 export type PollAnswer =
-  | { status: 'waiting' | 'refused' | 'expired' }
+  | { status: 'waiting' | 'refused' }
+  /** `why`: said on the television when it happens at once (« missing »: the question came without its secret) */
+  | { status: 'expired'; why: 'missing' | 'unknown' }
   | ({ status: 'ok' } & Awaited<ReturnType<typeof AuthService.openTvSession>>)
 
 /** Where the television's code stands; its session once accepted. */
 export async function poll(deviceCode: unknown): Promise<PollAnswer> {
-  const key = typeof deviceCode === 'string' && deviceCode.length <= 100 ? hash(deviceCode) : ''
+  if (typeof deviceCode !== 'string' || !deviceCode) return { status: 'expired', why: 'missing' }
+  const key = deviceCode.length <= 100 ? hash(deviceCode) : ''
   const p = pending.get(key)
-  if (!p || p.expiresAt <= Date.now()) { if (p) pending.delete(key); return { status: 'expired' } }
+  if (!p || p.expiresAt <= Date.now()) { if (p) pending.delete(key); return { status: 'expired', why: 'unknown' } }
   if (p.state === 'waiting') return { status: 'waiting' }
   if (p.state === 'refused' || !p.userId) { pending.delete(key); return { status: 'refused' } }
   if (!p.session) {

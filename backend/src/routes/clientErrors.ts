@@ -1,5 +1,5 @@
 import { Router, Response } from 'express'
-import rateLimit from 'express-rate-limit'
+import { rateLimit } from 'express-rate-limit'
 import type { Request } from '../types/http'
 import { verifyToken } from '../middleware/auth'
 import { logger } from '../utils/logger'

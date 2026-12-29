@@ -152,6 +152,32 @@ class AppTest {
     }
 
     @Test
+    fun `a code is replaced at once at the end of its time, later and later when Nexus does not know it`() {
+        kept.address = nexus.address
+        nexus.says["POST /api/auth/tv/code"] = { """{"code":"47K29P","deviceCode":"d","expiresIn":40,"interval":3}""" }
+        var known = true
+        nexus.says["POST /api/auth/tv/poll"] = { if (known) """{"status":"waiting"}""" else """{"status":"expired","why":"unknown"}""" }
+        fun codes() = nexus.asked("POST /api/auth/tv/code").size
+        fun seconds(n: Int) = repeat(n) {
+            pass(1000)
+            Thread.sleep(3) // (the answers come from another thread)
+        }
+        activity.setup()
+        activity.get().setContent { app.Draw() }
+        app.open()
+        hears("4 7 K 2 9 P")
+        seconds(35)
+        assertEquals(1, codes())
+        known = false
+        until("another code") { codes() == 2 }
+        assertFalse("ne sert plus" in said)
+        hears("Ce code ne sert plus")
+        // Five minutes: a hundred codes if each was replaced at once
+        seconds(300)
+        assertTrue("${codes()} codes", codes() in 5..10)
+    }
+
+    @Test
     fun `the menu opens at the left, leads to a page, and Back leaves the app from it`() {
         opened()
         press(Key.Left)

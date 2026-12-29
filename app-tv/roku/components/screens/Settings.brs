@@ -147,7 +147,7 @@ sub onUpdated(event as object)
 end sub
 
 sub onOut()
-  ask("/api/auth/logout", "onGone", { method: "POST", body: { refreshToken: "me" }, timeout: 8 })
+  ask("/api/auth/logout", "onGone", { method: "POST", make: "out", timeout: 8 })
 end sub
 
 ' Whatever Nexus says, this television forgets the session
