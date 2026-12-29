@@ -13,8 +13,12 @@ if [ "${1:-start}" = stop ]; then "$ADB" emu kill || true; exit 0; fi
 (yes || true) | "$TOOLS/sdkmanager" --install "$IMAGE" emulator platform-tools >/dev/null
 echo no | "$TOOLS/avdmanager" create avd --force -n nexus-tv -k "$IMAGE" -d tv_1080p >/dev/null
 SLOWLY=(); [ -w /dev/kvm ] || { export ANDROID_I_WANT_MY_TCG=yes; SLOWLY=(-accel off); }
-nohup "$SDK/emulator/emulator" "${SLOWLY[@]}" -avd nexus-tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -memory 3072 \
-  > "${TMPDIR:-/tmp}/emulator.log" 2>&1 &
-timeout 1200 "$ADB" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+LOG="${TMPDIR:-/tmp}/emulator.log"
+nohup "$SDK/emulator/emulator" "${SLOWLY[@]}" -avd nexus-tv -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -memory 3072 > "$LOG" 2>&1 &
+tv=$!
+ready() { [ "$(timeout 20 "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; }
+# (20 minutes at most: without /dev/kvm it takes a few)
+for _ in $(seq 1 400); do ready && break; kill -0 "$tv" 2>/dev/null || break; sleep 3; done
+ready || { echo "❌ the television does not start:"; tail -40 "$LOG"; exit 1; }
 "$ADB" shell settings put global window_animation_scale 0
 "$ADB" shell getprop ro.build.fingerprint
