@@ -310,7 +310,10 @@ describe('Undo, new downloads, the API', () => {
     const done = await request(app).post('/api/library/rename/apply').set(admin).send({})
     expect(done.body.data.renamed).toHaveLength(1)
     const history = await request(app).get('/api/library/rename/history').set(admin)
-    expect(history.body.data[0]).toMatchObject({ batch: done.body.data.batch, titles: 1, files: 1, undone: false })
+    // (its own line, not the first one: film-names.test.ts may write in the same history meanwhile)
+    expect(history.body.data).toContainEqual(expect.objectContaining({ batch: done.body.data.batch, titles: 1, files: 1, undone: false }))
+    const at = (history.body.data as { at: string }[]).map((b) => b.at)
+    expect(at).toEqual([...at].sort().reverse())                           // the latest first
     expect((await request(app).get('/api/library/rename/settings').set(admin)).body.data).toEqual({ auto: true })
     expect((await request(app).put('/api/library/rename/settings').set(admin).send({ auto: false })).body.data).toEqual({ auto: false })
     expect((await request(app).put('/api/library/rename/settings').set(admin).send({ auto: 'yes' })).status).toBe(422)
