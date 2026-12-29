@@ -37,11 +37,16 @@ end function
 
 ' A text at x, y with the line height of the design. more: w (cut with …), lines (several lines, needs w), align, node (extra fields)
 function words(parent as dynamic, text as string, size as integer, weight as string, colour as string, x as float, y as float, line as float, more = {} as object) as object
-  tall = size * 1.21 ' what the font takes by itself
-  label = put(parent, "Label", { text: text, font: face(weight, size), color: colour, translation: [x, y + (line - tall) / 2] })
+  tall = Cint(size * 1.21) ' what the font takes by itself
+  label = put(parent, "Label", { text: text, font: face(weight, size), color: colour, translation: [Cint(x), Cint(y + (line - tall) / 2)] })
   if more.w <> invalid then label.width = more.w
   if more.align <> invalid then label.horizAlign = more.align
-  if more.lines <> invalid then label.setFields({ wrap: true, maxLines: more.lines, lineSpacing: line - tall })
+  if more.lines <> invalid then
+    ' (one by one, in this order, a whole number of pixels between the lines, never negative: a television draws one line less)
+    label.wrap = true
+    label.maxLines = more.lines
+    label.lineSpacing = clamp(line - tall, 0, line)
+  end if
   return label
 end function
 

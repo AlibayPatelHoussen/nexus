@@ -2799,6 +2799,7 @@ test('Roku app (app-tv/roku) on a simulator: its code accepted, the pages, « Ma
     eq((await api(`/api/auth/tv/code/${tv.code}`, { method: 'POST', token: alice.accessToken, body: { accept: true } })).status, 200, 'accepted')
     await asks('POST /api/tv/start')
     await asks('GET /api/tv/page/accueil', 1200)
+    eq(tv.asked.filter((q) => q === 'POST /api/auth/tv/code').length, 1, 'one code was enough')
     eq(sql("SELECT platform, caps->>'height', caps->>'tsHevc' FROM tv_devices"), 'roku|1080|false', 'what it can play, said at its start')
 
     // The menu › Films › the first film › « Ma liste », then « Lecture »

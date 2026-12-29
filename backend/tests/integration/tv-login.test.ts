@@ -2,10 +2,13 @@ import request from 'supertest'
 import sharp from 'sharp'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
+import { apiLimiter } from '../../src/middleware/rateLimit'
+import { named } from '../../src/middleware/tvNames'
 import { FIXTURES, makeToken } from '../helpers'
 import { CODE_ALPHABET, forgetCodes, readCode, readTv } from '../../src/services/tv/login'
 import { forgetSessions } from '../../src/services/sessions'
 import { networkOf, tvLabel } from '../../src/utils/device'
+import { logger } from '../../src/utils/logger'
 
 /** A television signs in with a code accepted on the phone; its session only opens the media and the IPTV. */
 const bearer = (t: string) => ({ Authorization: `Bearer ${t}` })
@@ -19,7 +22,7 @@ async function ask(from = ip(), tv: object = { platform: 'roku', name: 'Salon', 
 }
 const pollFor = async (deviceCode: string) =>
   (await request(app).post('/api/auth/tv/poll').send({ deviceCode }).expect(200)).body.data as {
-    status: string; accessToken?: string; refreshToken?: string; user?: { username: string; role: string }
+    status: string; why?: string; accessToken?: string; refreshToken?: string; user?: { username: string; role: string }
   }
 const decide = (code: string, accept: boolean, token = makeToken('user')) =>
   request(app).post(`/api/auth/tv/code/${code}`).set(bearer(token)).send({ accept })
@@ -88,7 +91,7 @@ describe('a television signs in by a code', () => {
     const { code, deviceCode } = await ask()
     await decide(code, false).expect(200)
     expect(await pollFor(deviceCode)).toEqual({ status: 'refused' })
-    expect(await pollFor(deviceCode)).toEqual({ status: 'expired' })
+    expect(await pollFor(deviceCode)).toEqual({ status: 'expired', why: 'unknown' })
     const { rows } = await query('SELECT 1 FROM tv_devices t JOIN refresh_tokens r ON r.id = t.session_id WHERE r.user_id = $1', [FIXTURES.user.id])
     expect(rows).toHaveLength(0)
   })
@@ -99,7 +102,42 @@ describe('a television signs in by a code', () => {
     await request(app).post(`/api/auth/tv/code/${code}`).send({ accept: true }).expect(401)
     await request(app).post(`/api/auth/tv/code/${code}`).set(bearer(makeToken('user'))).send({}).expect(422)
     expect(await pollFor(deviceCode)).toEqual({ status: 'waiting' })
-    expect(await pollFor('something-else')).toEqual({ status: 'expired' })
+    expect(await pollFor('something-else')).toEqual({ status: 'expired', why: 'unknown' })
+  })
+
+  // A real Roku kept asking for other codes until Nexus refused them all: its question must be understood whatever happens to it
+  it('knows a television by its secret in a header, or under a name that has lost its capitals', async () => {
+    const { deviceCode } = await ask()
+    const poll = async (body: object, headers = {}) => (await request(app).post('/api/auth/tv/poll').set(headers).send(body).expect(200)).body.data
+    expect(await poll({}, { 'X-Nexus-Device': deviceCode })).toEqual({ status: 'waiting' })
+    expect(await poll({ devicecode: deviceCode })).toEqual({ status: 'waiting' })
+    const warn = jest.spyOn(logger, 'warn').mockImplementation(() => logger)
+    try {
+      expect(await poll({})).toEqual({ status: 'expired', why: 'missing' })
+      // (the log tells what came, never the secret itself)
+      const form = await request(app).post('/api/auth/tv/poll').type('form').send(JSON.stringify({ deviceCode })).expect(200)
+      expect(form.body.data).toEqual({ status: 'expired', why: 'missing' })
+      const said = warn.mock.calls.map(([line]) => String(line))
+      expect(said).toEqual([expect.stringContaining('application/json, 2, names: none'), expect.stringContaining('application/x-www-form-urlencoded')])
+      expect(said.join()).not.toContain(deviceCode)
+    } finally { warn.mockRestore() }
+  })
+
+  it('never takes its codes from what the whole home may ask', async () => {
+    const from = ip()
+    await ask(from)
+    await request(app).post('/api/auth/tv/poll').set('X-Forwarded-For', from).send({}).expect(200)
+    expect(await apiLimiter.getKey(from)).toBeUndefined()
+    await request(app).get('/api/auth/tv').set('X-Forwarded-For', from).set(bearer(makeToken('user'))).expect(200)
+    expect((await apiLimiter.getKey(from))?.totalHits).toBe(1)
+  })
+
+  it('stops a television that asks for codes in a loop, in words for its screen', async () => {
+    const from = ip()
+    let last = await request(app).post('/api/auth/tv/code').set('X-Forwarded-For', from).send({})
+    for (let i = 0; i < 100 && last.status === 201; i++) last = await request(app).post('/api/auth/tv/code').set('X-Forwarded-For', from).send({})
+    expect([last.status, last.body.code]).toEqual([429, 'RATE_LIMITED'])
+    expect(last.body.error).toMatch(/codes demandés/)
   })
 
   it('counts the wrong codes typed, per account', async () => {
@@ -153,7 +191,7 @@ describe('a television’s session', () => {
   it('stays signed in for as long as it is used, under its own name', async () => {
     const { refresh } = await signedIn()
     await query(`UPDATE refresh_tokens SET expires_at = NOW() + INTERVAL '2 days' WHERE token = $1`, [refresh])
-    await request(app).post('/api/auth/refresh').set('User-Agent', 'Roku/DVP-14.0').send({ refreshToken: refresh }).expect(200)
+    await request(app).post('/api/auth/refresh').set('User-Agent', 'Roku/DVP-14.0').send({ refreshtoken: refresh }).expect(200)
     const { rows } = await query<{ device: string; days: number }>(
       `SELECT device, ROUND(EXTRACT(EPOCH FROM expires_at - NOW()) / 86400)::int AS days FROM refresh_tokens WHERE token = $1`, [refresh])
     expect(rows[0]).toEqual({ device: 'Salon · Roku Express 4K', days: 180 })
@@ -183,6 +221,13 @@ describe('a television’s session', () => {
 })
 
 describe('codes and names', () => {
+  it('gives back their capitals to the names a Roku has written small', () => {
+    expect(named({ id: 1, episodeid: 'e', caps: { tshevc: true, video: ['h264'] }, tried: [{ url: 'u' }] }))
+      .toEqual({ id: 1, episodeId: 'e', caps: { tsHevc: true, video: ['h264'] }, tried: [{ url: 'u' }] })
+    expect(named({ devicecode: 'small', deviceCode: 'right' })).toEqual({ deviceCode: 'right' })
+    for (const other of [null, undefined, 'text', [1]]) expect(named(other)).toEqual(other)
+  })
+
   it('reads a code however it is typed', () => {
     expect(readCode('47k-29p')).toBe('47K29P')
     expect(readCode(' 47K 29P ')).toBe('47K29P')

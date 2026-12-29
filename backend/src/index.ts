@@ -13,6 +13,7 @@ import { logger }       from './utils/logger'
 import { errorHandler } from './middleware/errorHandler'
 import { notFound }     from './middleware/notFound'
 import { apiLimiter }   from './middleware/rateLimit'
+import { tvNames }      from './middleware/tvNames'
 import authRoutes     from './routes/auth'
 import systemRoutes   from './routes/system'
 import deployRoutes   from './routes/deploy'
@@ -116,6 +117,8 @@ app.use(express.urlencoded({ extended: true, limit: '100kb' }))
 // Express 5 leaves req.body undefined when nothing was parsed (a POST without a body): an empty
 // object, as before, so a handler reading one of its fields never throws
 app.use((req, _res, next) => { req.body ??= {}; next() })
+// What the televisions send (app-tv/), whose names may have lost their capitals
+app.use(['/api/tv', '/api/auth/tv', '/api/auth/refresh', '/api/auth/logout'], tvNames)
 // (tokens passed in query strings are taken out by the logger; the encrypted addresses of the IPTV
 // relay are long, one per segment, and say nothing)
 morgan.token('safe-url', (req) =>

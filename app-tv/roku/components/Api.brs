@@ -12,6 +12,7 @@ sub listen()
   m.after = []
   m.access = ""
   m.refresh = kept("refresh")
+  m.waiting = "" ' the secret behind the code on the screen, until the phone says yes
   ' Where Nexus is: at home first, then by the internet (it says them all, and writes them in the app it gives)
   m.address = kept("address")
   m.addresses = joined(listOf(kept("addresses")), builtIn().addresses)
@@ -127,11 +128,9 @@ sub send(job as object)
   if m.access <> "" and asked.host = "" then http.addHeader("Authorization", "Bearer " + m.access)
   sent = false
   if asked.method = "POST" then
-    body = asked.body
-    if body = invalid then body = {}
-    if body.refreshToken = "me" then body.refreshToken = m.refresh ' « Se déconnecter »: the screens never hold it
+    if asked.make = "poll" then http.addHeader("X-Nexus-Device", m.waiting)
     http.addHeader("Content-Type", "application/json")
-    sent = http.asyncPostFromString(FormatJson(named(body)))
+    sent = http.asyncPostFromString(written(job))
   else
     if asked.method <> "GET" then http.setRequest(asked.method)
     sent = http.asyncGetToString()
@@ -142,19 +141,13 @@ sub send(job as object)
   if sent then m.jobs[http.getIdentity().toStr()] = job else over(job, 0, "")
 end sub
 
-' What is sent, its names as Nexus reads them: a Roku keeps those of { name: … } and of a.name = … in small letters.
-' Every name sent with a capital is here (dev/sim.mjs makes the simulator do as a Roku, or it would not show)
-function named(said as object) as object
-  capitals = { refreshtoken: "refreshToken", devicecode: "deviceCode", episodeid: "episodeId", tshevc: "tsHevc" }
-  out = {}
-  for each name in said
-    value = said[name]
-    if type(value) = "roAssociativeArray" then value = named(value)
-    proper = capitals[lcase(name)]
-    if proper = invalid then proper = name
-    out[proper] = value ' (between brackets, a name keeps its capitals)
-  end for
-  return out
+' What is sent. The television's secrets are written here, by hand: no screen holds them, nothing on the way can lose them
+function written(job as object) as string
+  asked = job.asked
+  if asked.make = "poll" then return "{""deviceCode"":""" + m.waiting + """}"
+  if job.renew = true or asked.make = "out" then return "{""refreshToken"":""" + m.refresh + """}"
+  if asked.body = invalid or asked.body = "" then return "{}"
+  return asked.body
 end function
 
 sub received(msg as object)
@@ -181,7 +174,7 @@ end sub
 
 sub over(job as object, status as integer, text as string)
   said = invalid
-  if text.left(1) = "{" then said = ParseJson(text) ' (else a page of what stands before Nexus)
+  if text.left(1) = "{" then said = ParseJson(text, "i") ' (its names whatever their capitals; else a page of what stands before Nexus)
   if type(said) <> "roAssociativeArray" then said = {}
   if job.rank <> invalid then
     sought(job, status, said)
@@ -295,7 +288,7 @@ end sub
 sub renew()
   if m.renewing = true then return
   m.renewing = true
-  send({ renew: true, asked: { method: "POST", path: "/api/auth/refresh", body: { refreshToken: m.refresh }, host: "", timeout: 20 } })
+  send({ renew: true, asked: { method: "POST", path: "/api/auth/refresh", host: "", timeout: 20 } })
 end sub
 
 sub renewed(status as integer, said as object)
@@ -323,6 +316,9 @@ end sub
 ' Rows of cards made here, not on the thread that draws; the rest stays in `data`
 function built(make as string, data as object) as dynamic
   if make = "code" then
+    m.waiting = data.deviceCode
+    data.delete("deviceCode")
+    if data.qr = invalid then return invalid
     ' The QR code comes as a picture in base64
     bytes = CreateObject("roByteArray")
     bytes.fromBase64String(data.qr)

@@ -3,6 +3,7 @@ package app.nexus.tv.screens
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import androidx.compose.foundation.Image
@@ -57,6 +58,9 @@ private fun televisionModel(): String {
     return if (model.startsWith(maker, true)) model else "${maker.replaceFirstChar { it.uppercase() }} $model".trim()
 }
 
+/** What became of a code */
+private enum class End { Used, Refused, Old, Lost }
+
 private val Light = Color(0xFFF5F5F7)
 private val Grey = Color(0xFFB4B4BA)
 
@@ -79,33 +83,46 @@ class Connect(app: App) : Screen(app) {
     private fun ask() {
         asking?.cancel()
         asking = scope.launch {
+            var lost = 0 // codes that came to nothing
             while (true) {
                 val ask = CodeAsk("android", televisionName(app.context), televisionModel(), BuildConfig.VERSION_NAME, api.address)
                 val answer = api.post<NewCode, CodeAsk>("/api/auth/tv/code", ask)
                 code = answer.data
                 trouble = answer.error
-                if (answer.data == null) delay(5000) else if (waited(answer.data)) return@launch
+                when (answer.data?.let { waited(it) }) {
+                    End.Used -> return@launch
+                    End.Refused, End.Old -> continue
+                    End.Lost -> {
+                        code = null
+                        trouble = "Ce code ne sert plus : un nouveau arrive dans un instant."
+                    }
+                    null -> Unit
+                }
+                // Later and later: asked in a loop, Nexus would end up refusing them all
+                lost++
+                delay((10 * lost - 5).coerceAtMost(60) * 1000L)
             }
         }
     }
 
-    /** Until the code is used (true), refused or too old */
-    private suspend fun waited(code: NewCode): Boolean {
+    /** Until the code is used, refused, at the end of its time, or unknown to Nexus before that */
+    private suspend fun waited(code: NewCode): End {
+        val since = SystemClock.elapsedRealtime()
         delay(code.interval * 1000L)
         while (true) {
             when (api.poll(code.deviceCode).data?.status) {
                 "ok" -> {
                     app.start()
                     app.say("Connecté")
-                    return true
+                    return End.Used
                 }
-                "waiting" -> delay(3000)
                 "refused" -> {
                     app.say("Connexion refusée sur le téléphone")
-                    return false
+                    return End.Refused
                 }
+                "expired" -> return if (SystemClock.elapsedRealtime() - since >= (code.expiresIn - 10) * 1000L) End.Old else End.Lost
                 null -> delay(5000)
-                else -> return false
+                else -> delay(3000)
             }
         }
     }

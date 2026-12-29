@@ -28,7 +28,11 @@ export function useInstallApp(on: boolean) {
 
   const { data: rokus, isError } = useQuery({
     queryKey: ROKUS_KEY, queryFn: tvService.rokus, enabled: on && !done, staleTime: 0,
-    refetchInterval: ({ state }) => (picked && state.data?.find((r) => r.id === picked)?.state === 'ready' ? false : 3000),
+    refetchInterval: ({ state }) => {
+      const id = picked ?? (state.data?.length === 1 ? state.data[0].id : null)
+      if (state.data?.find((r) => r.id === id)?.state !== 'ready') return 3000
+      return picked ? false : 15_000 // (chosen because it is alone: another one may still answer)
+    },
   })
   // The only one there needs no choice
   const choice = picked ?? (rokus?.length === 1 ? rokus[0].id : rokus && !rokus.length ? BY_ADDRESS : null)
