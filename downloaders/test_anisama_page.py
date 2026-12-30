@@ -167,6 +167,48 @@ class LinksTest(unittest.TestCase):
         self.assertEqual(resolve("lien:999", ep), "")
 
 
+class StreamInThePageTest(unittest.TestCase):
+    """Players that write their stream in their page (December 2026): no browser for them."""
+    ANSEMBED = """<script>player.setup({ sources: [{ file: 'https://cdn.example/hls2/03/,ep_n,ep_l,.urlset/master.m3u8?t=aB_c&s=17&e=43200' }],
+      tracks: [{ file: 'https://cdn.example/fr.vtt', kind: 'captions' }], image: "https://cdn.example/ep.jpg" });</script>"""
+    SENDVID = """<video id="v" poster="//t.example/p.jpg"><source src="https://videos.example/2f/8d/ep.mp4?validfrom=1&amp;validto=2&amp;ip=x" type="video/mp4"></video>"""
+    PACKED = """<script>eval(function(p,a,c,k,e,d){return p}('0 1=2("3")',4,4,'var|player|jwplayer|vplayer'.split('|'),0,{}))</script>"""
+
+    def setUp(self):
+        import html
+        import types
+        self.pages, self.browser, self.asked = {}, [], []
+
+        def get(session, url, headers=None, timeout=None):
+            self.asked.append((url, headers["Referer"]))
+            if url not in self.pages:
+                raise OSError("refused")
+            return types.SimpleNamespace(status_code=200, text=self.pages[url])
+        cli = types.SimpleNamespace(safe_get=get, public_url=lambda u: "127.0.0.1" not in u)
+        self.ns = {"re": re, "html": html, "nexus_cli": cli, "requests": None, "BASE_URL": "https://anime.example", "print": lambda *a: None,
+                   "SESSION": types.SimpleNamespace(headers={"User-Agent": "Nexus-test"}),
+                   "_resolve_with_playwright": lambda url: self.browser.append(url) or "https://found.example/by-the-browser.m3u8"}
+        exec(SRC[SRC.index("# Players that write their stream"):SRC.index("def download_direct")], self.ns)
+
+    def direct(self, page):
+        self.pages["https://player.example/embed-1.html"] = page
+        return self.ns["resolve_direct_url"]("https://player.example/embed-1.html")
+
+    def test_written_in_the_page(self):
+        stream = "https://cdn.example/hls2/03/,ep_n,ep_l,.urlset/master.m3u8?t=aB_c&s=17&e=43200"
+        self.assertEqual(self.direct(self.ANSEMBED), stream)
+        self.assertEqual(self.direct(self.ANSEMBED.replace("/", "\\/").replace("file:", '"file":')), stream)      # a JSON text
+        self.assertEqual(self.direct(self.SENDVID), "https://videos.example/2f/8d/ep.mp4?validfrom=1&validto=2&ip=x")
+        self.assertEqual((self.browser, self.asked[0]), ([], ("https://player.example/embed-1.html", "https://anime.example/")))
+
+    def test_the_browser_for_the_others(self):
+        for page in (self.PACKED, "<h1>File Not Found</h1>", self.ANSEMBED.replace("cdn.example", "127.0.0.1")):
+            self.assertEqual(self.direct(page), "https://found.example/by-the-browser.m3u8")
+        self.assertEqual(self.ns["resolve_direct_url"]("https://down.example/e/1"), "https://found.example/by-the-browser.m3u8")
+        self.assertEqual(self.ns["resolve_direct_url"]("http://127.0.0.1/e/1"), "")
+        self.assertEqual(len(self.browser), 4)
+
+
 class DomainTest(unittest.TestCase):
     """anime-sama.to moved to anime-sama.tv (13/12/2026): .to sends every page to its « transfert » page."""
 

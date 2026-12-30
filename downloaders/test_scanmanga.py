@@ -61,6 +61,8 @@ SEARCH = {"title": [
     {"nom_match": "Dog Days", "url": "/6764-80562/Dog-Days.html", "type": "Manhwa", "statut": 1, "image": "Days.jpg", "l_ch": 9, "v_l_ch": "Saison 1"},
     {"nom_match": "Dog", "url": "/11446/Beware-of-the-Dog.html", "type": "Manhua", "statut": 3, "image": "Dog_1.jpg", "l_ch": 3},
     {"nom_match": "Dog (Novel)", "url": "/7/Dog-Novel.html", "type": "Novel", "statut": 1},
+    {"nom_match": "Dogma", "url": "/8/Dogma.html", "type": "Manga", "statut": 5},
+    {"nom_match": "The Gods' Kitchen", "nom": "Kami no Daidokoro", "url": "/9/Kitchen.html", "type": "Manga", "statut": 1},
     {"nom_match": "Évité", "url": "https://evil.example/x", "type": "Manga", "statut": 1}]}
 # Chapter 1: its pages in the page, held back by lazy loading. Chapter 2: made by the reader's script, as one scrolls
 LAZY_READER = "<img src='/logo.png'>" + "".join(f'<img src="data:image/gif;base64,R0lGOD" data-original="/scans/1/{n}.jpg">' for n in (1, 2, 3))
@@ -73,6 +75,18 @@ for (let n = 1; n <= 4; n++) { const b = document.createElement('div'); b.classN
   new IntersectionObserver(async ([e], o) => { if (!e.isIntersecting || n === %d) return; o.disconnect()
     const blob = await (await fetch('/real/' + n + '.png')).blob(); const i = new Image(); i.src = URL.createObjectURL(blob)
     if (n === 2) i.onload = () => URL.revokeObjectURL(i.src); b.append(i) }).observe(b) }
+</script>"""
+
+# A title « réservé à un public averti »: no page until « OK »; a notice with that button alone is only told
+def notice(text, choice=False):
+    return ("<div class='overlay_avertissement'><div class='overlay_avertissement-container'><p>%s</p><button class='oui-avertissement-btn'>OK</button>"
+            "%s</div></div>") % (text, "<button class='non-avertissement-btn'>Annuler</button>" if choice else "")
+
+
+ADULT_READER = notice("Cette oeuvre est réservé à un public averti.", True) + """<div id="r"></div><script>
+document.querySelector('.oui-avertissement-btn').addEventListener('click', () => { document.querySelector('.overlay_avertissement').remove()
+  for (const n of [1, 2]) { const b = document.createElement('div'); b.className = 'image-container'; r.append(b)
+    fetch('/real/' + n + '.png').then((f) => f.blob()).then((f) => { const i = new Image(); i.src = URL.createObjectURL(f); b.append(i) }) } })
 </script>"""
 
 
@@ -95,7 +109,7 @@ class ScanManga(unittest.TestCase):
 
     def setUp(self):
         self.good, self.asked, self.opened, self.reader_pages, self.refuse, self.closed = "s1", [], [], 4, None, False
-        self.stuck, self.box = 0, False
+        self.stuck, self.box, self.reader = 0, False, None
         outer = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -130,7 +144,7 @@ class ScanManga(unittest.TestCase):
                 body = {"/": HOME, "/11446/Beware-of-the-Dog.html": TITLE_PAGE, "/search": json.dumps(SEARCH),
                         "/lecture-en-ligne/Dog-Chapitre-1-FR_1.html": LAZY_READER,
                         "/lecture-en-ligne/Dog-Chapitre-2-FR_3.html": SCRIPT_READER % outer.reader_pages,
-                        "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html": BLOB_READER % outer.stuck}.get(path)
+                        "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html": outer.reader or BLOB_READER % outer.stuck}.get(path)
                 self.send(200 if body else 404, body or "")
         srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -182,6 +196,54 @@ class ScanManga(unittest.TestCase):
         self.assertEqual(res[1]["description"], "Manhwa · En cours · Saison 1 · Ch. 9")
         self.assertEqual(res[0]["poster_url"], "https://static.scan-manga.com/img/manga/Dog_1.jpg")
         self.assertTrue(all(r["source"] == "scanmanga" and r["kind"] == "manga" and r["langs"] == ["VF"] for r in res))
+        self.assertTrue(all("close" not in r for r in res))
+
+    def test_the_titles_that_are_the_one_typed(self):
+        """The site's search answers any title that holds the letters of one of the words."""
+        def titles(query, *names):
+            sm.quick_search = lambda q: [{"nom_match": a, "nom": b, "url": f"/{i}/t.html", "type": "Manga", "statut": 1}
+                                         for i, (a, b) in enumerate(((*n, "")[:2] if isinstance(n, tuple) else (n, "")) for n in names)]
+            return [r["title"] for r in sm.search_results(query)]
+        self.addCleanup(setattr, sm, "quick_search", sm.quick_search)
+        self.assertEqual(titles("les gouttes de dieu", "The Margrave's Worthless Mage", "La Lettre d'Adieu", "Le Prince de Lesnie",
+                                ("Les Gouttes de Dieu - Mariage", "Kami no Shizuku - Mariage")), ["Les Gouttes de Dieu - Mariage"])
+        # Its exact name first, then those that begin with it, then those that hold it
+        self.assertEqual(titles("nana", "Kimi to Nana", "Nana to Kaoru", "Nana", "Banana Fish"), ["Nana", "Nana to Kaoru", "Kimi to Nana"])
+        # Typed without its accents, its marks or its spaces, by its other name, with a mistake
+        self.assertEqual(titles("re zero", "Love: Zero", "Re:Zero kara Hajimeru"), ["Re:Zero kara Hajimeru"])
+        self.assertEqual(titles("dan da dan", "Dancer", "Dandadan"), ["Dandadan"])
+        self.assertEqual(titles("ile infernale", "While You're at It", "L'Île infernale"), ["L'Île infernale"])
+        self.assertEqual(titles("shingeki no kyojin", ("L'Attaque sur les titans", "Shingeki no Kyojin")), ["L'Attaque sur les titans"])
+        self.assertEqual(titles("jujutsu kaizen", "Jujutsu Kaisen", "Toritsu Jujutsu Gakkou"), ["Jujutsu Kaisen"])
+        # Only empty words, or another alphabet: nothing is put aside for them
+        self.assertEqual(titles("the one", "The One", "Someone"), ["The One"])
+        self.assertEqual(titles("made in abyss", "Follow the Sheep in the Abyss"), [])
+        self.assertEqual(titles("ワンピース", "One Piece"), ["One Piece"])
+
+    def test_a_name_the_site_does_not_find_as_typed(self):
+        site = {"paradise": ["Shadow of Paradise", "Hell's Paradise: Jigokuraku"], "berse": ["Berserk", "Berserk of Gluttony"]}
+        asked = []
+
+        def quick(term):
+            asked.append(term)
+            return [{"nom_match": n, "url": f"/{i}/t.html", "type": "Manga", "statut": 1} for i, n in enumerate(site.get(term, []))]
+        self.addCleanup(setattr, sm, "quick_search", sm.quick_search)
+        sm.quick_search = quick
+        self.assertEqual([r["title"] for r in sm.search_results("Hells Paradise")], ["Hell's Paradise: Jigokuraku"])
+        self.assertEqual(asked, ["Hells Paradise", "paradise"])         # its longest word, and no more once found
+        self.assertEqual([r["title"] for r in sm.search_results("berserck")], ["Berserk", "Berserk of Gluttony"])
+        asked.clear()
+        self.assertEqual(sm.search_results("gto"), [])
+        self.assertEqual(asked, ["gto"])
+
+    def test_a_search_that_finds_nothing(self):
+        r = type("R", (), {"json": lambda self: []})()        # what the site sends then: [], not {"title": []}
+        self.addCleanup(setattr, sm, "get", sm.get)
+        sm.get = lambda *a, **k: r
+        self.assertEqual(sm.search_results("berserck"), [])
+        r.json = lambda: "<html>"
+        with self.assertRaises(sm.SiteError):
+            sm.search_results("berserck")
 
     def test_details(self):
         (self.dest / "Beware of the Dog" / "VF").mkdir(parents=True)
@@ -301,6 +363,22 @@ class ScanManga(unittest.TestCase):
         self.assertEqual(self.download("2"), 2)
         self.assertIn("3 blob, 1 canvas", self.lines("error")[0]["message"])
 
+    def test_a_chapter_the_site_does_not_have_is_told_in_its_words(self):
+        said = ["Ce chapitre n'est pas disponible (503)"]
+
+        class Tab:
+            async def evaluate(self, js):
+                return {sm.READER: json.dumps({"images": [], "count": 0}), sm.NOTICE: said[0], sm.SEEN: "2 vide"}.get(js, True)
+        self.addCleanup(setattr, sm.asyncio, "sleep", sm.asyncio.sleep)
+
+        async def at_once(_):
+            pass
+        sm.asyncio.sleep = at_once
+        with self.assertRaisesRegex(LookupError, r"scan-manga dit : « Ce chapitre n'est pas disponible \(503\) »"):
+            sm.asyncio.run(sm._read_pages(Tab()))
+        said[0] = ""
+        self.assertEqual(sm.asyncio.run(sm._read_pages(Tab())), ([], 0, "2 vide"))
+
     def test_joins_the_folder_already_there(self):
         (self.dest / "Le chien").mkdir()
         self.download("1", "Le chien")
@@ -376,6 +454,19 @@ class ScanManga(unittest.TestCase):
         self.assertEqual([struct.unpack(">I", p[20:24])[0] for p in pages], [2, 3, 4, 5])
         self.assertEqual([pages[0], pages[2], pages[3]], [png(1), png(3), png(4)])
         self.assertEqual(self.lines("progress")[-1]["pages_total"], 4)
+
+    @unittest.skipIf(CHROME is None, "nodriver, Chrome or a DISPLAY missing")
+    def test_a_title_for_a_warned_public(self):
+        """The site asks before its reader loads anything; its notices without a choice are only told, at once."""
+        sm._browse, self.reader = self.real_browse, ADULT_READER
+        self.assertEqual(self.download("3"), 0, self.out.getvalue())
+        with zipfile.ZipFile(self.dest / "Beware of the Dog!" / "VF" / "Chapitre 3.cbz") as z:
+            self.assertEqual([z.read(n) for n in z.namelist()], [png(1), png(2)])
+        self.reader = notice("Ce chapitre n'est pas disponible (503)")
+        at = sm.time.monotonic()
+        with self.assertRaisesRegex(LookupError, "scan-manga dit : « Ce chapitre n'est pas disponible"):
+            sm.chapter_pages(sm.SITE + "/lecture-en-ligne/Dog-Chapitre-3-FR_5.html")
+        self.assertLess(sm.time.monotonic() - at, 20)
 
     @unittest.skipIf(CHROME is None, "nodriver, Chrome or a DISPLAY missing")
     def test_a_page_that_does_not_come_fails_the_chapter(self):

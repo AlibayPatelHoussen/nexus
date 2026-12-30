@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -18,8 +19,58 @@ SRC = open(os.path.join(HERE, "youtube.py"), encoding="utf-8").read()
 ns = {"re": re, "json": json, "Path": Path, "subprocess": subprocess, "nexus_cli": nexus_cli}
 exec(SRC[SRC.index("# yt-dlp's intermediate files"):SRC.index("def json_download")], ns)
 
+a, b = SRC.index("VIDEO_ID = "), SRC.index("# yt-dlp's intermediate files")
+search = {"re": re, "json": json, "subprocess": subprocess, "nexus_cli": nexus_cli, "print": lambda *x: None}
+exec(SRC[a:b], search)
+
 VID = "TS93delvy8U"
 NAME = f"LE JEU DU BLUFF (Avec Anyme) [{VID}]"
+
+
+class Search(unittest.TestCase):
+    """yt-dlp's answers (December 2026): a search, a link, a link whose page YouTube refuses to the server."""
+    BOT = f"ERROR: [youtube] {VID}: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser or --cookies for the authentication."
+
+    def search(self, query, **answers):
+        """What Nexus reads, and what yt-dlp was asked for; `answers`: page / search → (its videos, its error)."""
+        asked = []
+
+        def run(cmd, **kw):
+            asked.append(cmd[-1])
+            videos, error = answers.get("search" if cmd[-1].startswith("ytsearch") else "page", ([], None))
+            return subprocess.CompletedProcess(cmd, 1 if error else 0, "".join(json.dumps(v) + "\n" for v in videos), error or "")
+        out, old = io.StringIO(), nexus_cli._OUT
+        nexus_cli._OUT = out
+        try:
+            with mock.patch.object(subprocess, "run", run), mock.patch.object(nexus_cli, "ytdlp_cmd", lambda: ["yt-dlp"]):
+                search["json_search"](query, 6)
+        except SystemExit:
+            pass
+        finally:
+            nexus_cli._OUT = old
+        lines = [json.loads(l) for l in out.getvalue().splitlines()]
+        return [l["title"] for l in lines if l["type"] == "result"], [l["message"] for l in lines if l["type"] == "error"], asked
+
+    VIDEO = {"id": VID, "title": "LE JEU DU BLUFF", "ie_key": "Youtube", "duration": 1800}
+
+    def test_a_search_and_a_link(self):
+        other = {"id": "UCabcdefghijklmnopqrstuv", "title": "Mastu", "ie_key": "YoutubeTab"}          # a channel
+        self.assertEqual(self.search("mastu bluff", search=([self.VIDEO, other], None)), (["LE JEU DU BLUFF"], [], ["ytsearch6:mastu bluff"]))
+        page = f"https://www.youtube.com/watch?v={VID}"
+        for link in (page, f"https://youtu.be/{VID}?si=x", f"https://m.youtube.com/watch?app=desktop&v={VID}", f"youtube.com/shorts/{VID}",
+                     f"https://www.youtube.com/live/{VID}", f"https://www.youtube.com/embed/{VID}"):
+            self.assertEqual(self.search(link, page=([self.VIDEO], None)), (["LE JEU DU BLUFF"], [], [page]))
+        self.assertEqual(self.search("introuvable"), ([], [], ["ytsearch6:introuvable"]))
+
+    def test_a_page_refused_to_the_server(self):
+        copy = {**self.VIDEO, "id": "AAAAAAAAAAA", "title": f"copie {VID}"}
+        titles, errors, asked = self.search(f"https://youtu.be/{VID}", page=([], self.BOT), search=([copy, self.VIDEO], None))
+        self.assertEqual((titles, errors, asked[1]), (["LE JEU DU BLUFF"], [], f"ytsearch5:{VID}"))
+        # Not found that way either: why
+        self.assertEqual(self.search(f"https://youtu.be/{VID}", page=([], self.BOT), search=([copy], None))[:2],
+                         ([], ["Recherche YouTube impossible : YouTube demande de prouver qu'on n'est pas un robot (le serveur est bloqué par YouTube)"]))
+        self.assertEqual(self.search("x", search=([], "ERROR: Unable to download API page: HTTP Error 403: Forbidden"))[1],
+                         ["Recherche YouTube impossible : YouTube refuse le téléchargement (403) — yt-dlp est sans doute trop ancien"])
 
 
 class Leftovers(unittest.TestCase):

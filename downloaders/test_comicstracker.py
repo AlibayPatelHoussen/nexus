@@ -44,6 +44,17 @@ SEARCH = {"items": [
     {"type": "french_edition", "id": "absolute_batman_2026_n8", "french_title": "Absolute Batman #8 (Scantrad exclusif)"},
     {"type": "french_edition", "id": "BAD ID", "french_title": "Évité"},
 ], "total": 5, "has_more": False}
+# A series is a name and a year on the site: one numbering over several years, one that starts again, « Vol. N »
+SERIES = {
+    "bone_1995": BONE,
+    "sin_city_1994": [edition("sin_city_1994_t1", "Sin City Tome 1", pages=210)],
+    "sin_city_1995": [edition("sin_city_1995_t3", "Sin City Tome 3: Le Grand Carnage"), edition("sin_city_1995_t2", "Sin City Tome 2")],
+    "sin_city_1996": [edition("sin_city_1996_t4", "Sin City Tome 4")],
+    "aquaman_2012": [edition("aquaman_2012_t1", "Aquaman Tome 1"), edition("aquaman_2012_t2", "Aquaman Tome 2")],
+    "aquaman_2018": [edition("aquaman_2018_t1", "Aquaman Tome 1: Atlantis")],
+    "aquaman_2026": [edition("aquaman_2026_t4", "Aquaman Tome 4")],
+    "the_boys_2012": [edition(f"the_boys_2012_v{n}", f"The Boys Vol. {n}") for n in (1, 2, 10)],
+}
 PAGE_KEYS = ["comics/scantrad/Absolute_Batman_8/P00001.jpg", "comics/scantrad/Absolute_Batman_8/P00002.jpg",
              "comics/scantrad/Absolute_Batman_8/notes.txt"]
 
@@ -60,7 +71,7 @@ class ComicsTracker(unittest.TestCase):
         import io
         import threading
         import nexus_cli
-        self.asked = []
+        self.asked, self.found, self.broken = [], None, ()
         self.cdn_up = False
         outer = self
 
@@ -83,10 +94,15 @@ class ComicsTracker(unittest.TestCase):
                 u = urlparse(self.path)
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 if u.path == "/api/search":
-                    return self.send(200, json.dumps(SEARCH if "bone" in q.get("q", "") or "batman" in q.get("q", "")
-                                                     else {"items": [], "has_more": False}))
+                    asked, page, limit = ct.norm(q.get("q")), int(q["page"]), int(q["limit"])
+                    found = outer.found if outer.found is not None else SEARCH["items"] if asked in ("bone", "batman") else [
+                        e for es in SERIES.values() for e in es if all(w in ct.norm(e["french_title"]) for w in asked.split())]
+                    return self.send(200, json.dumps({"items": found[page * limit:(page + 1) * limit], "total": len(found),
+                                                      "has_more": (page + 1) * limit < len(found)}))
                 if u.path == "/api/editions/by-series":
-                    return self.send(200, json.dumps(BONE if q.get("seriesId") == "bone_1995" else []))
+                    if q["seriesId"] in outer.broken:
+                        return self.send(410, "{}")
+                    return self.send(200, json.dumps(SERIES.get(q["seriesId"], [])))
                 if u.path == "/api/editions/batman_ego/data":
                     return self.send(200, json.dumps(edition("batman_ego", "Batman: Ego", "comics/collections/Batman_Ego/", 164)))
                 if u.path == "/api/editions/absolute_batman_2026_n8/data":
@@ -138,6 +154,17 @@ class ComicsTracker(unittest.TestCase):
         self.assertEqual(ct.split_edition("batman_ego"), (None, None, None))
         self.assertEqual(ct.year_of("bone_1995"), 1995)
         self.assertEqual(ct.safe_name('A/B: "C"?'), "AB C")
+        self.assertEqual(ct.clean_title("Y, le dernier homme Vol.2"), "Y, le dernier homme")
+        self.assertEqual(ct.split_edition("the_boys_2012_v10"), ("the_boys_2012", "v", 10))
+        self.assertEqual((ct.without_year("sin_city_1995"), ct.without_year("fantastic_four")), ("sin_city", "fantastic_four"))
+        self.assertEqual([ct.with_year(t, 1987) for t in ("Bone", "Deadpool (1997)", "Superman Chronicles 1987")],
+                         ["Bone (1987)", "Deadpool (1997)", "Superman Chronicles 1987"])
+        self.assertEqual([ct.bare_name(t) for t in ("The Boys", "boys", "Spider-Man (2017)", "spiderman", "L'Envol", "Flash (Scantrad)")],
+                         ["boys", "boys", "spiderman", "spiderman", "envol", "flash"])
+        called = lambda *titles: ct.usual_name([{"french_title": t} for t in titles])
+        self.assertEqual(called("Danger Girl Tome 1", "Danger Girl: Face à l'armée Tome 5", "Danger Girl Tome 2"), "Danger Girl")
+        self.assertEqual(called("Lady Mechanika Intégrale Cycle I: La Tablette", "Lady Mechanika Intégrale Cycle II: Sabina"), "Lady Mechanika Intégrale")
+        self.assertEqual((called("Bone Tome 1"), called()), ("Bone", None))
 
     # ── search ──
 
@@ -148,7 +175,7 @@ class ComicsTracker(unittest.TestCase):
         # Bone's two albums are one title, its whole series counted (by-series: 3 albums)
         self.assertEqual(by_id["comics:manga:bone_1995~t"]["title"], "Bone (1995)")
         self.assertIn("3 tomes", by_id["comics:manga:bone_1995~t"]["description"])
-        self.assertIn("/api/image-proxy/image/images/bone1.webp", by_id["comics:manga:bone_1995~t"]["poster_url"])
+        self.assertIn("/api/image-proxy/image/images/bone_1995_t1.webp", by_id["comics:manga:bone_1995~t"]["poster_url"])
         self.assertEqual(by_id["comics:manga:big_bone_2000"]["title"], "Big Bone")
         # A scantrad issue belongs to its scantrad series
         self.assertEqual(by_id["comics:manga:absolute_batman_2026~s"]["title"], "Absolute Batman (Scantrad)")
@@ -161,7 +188,40 @@ class ComicsTracker(unittest.TestCase):
     def test_a_scantrad_series_named_like_the_search_is_found_without_the_search(self):
         self.assertIn("comics:manga:batgirl_2000~s", [r["id"] for r in ct.search_results("batgirl")])
 
+    def test_the_years_of_one_numbering_are_one_title(self):
+        (r,) = ct.search_results("sin city")
+        self.assertEqual((r["id"], r["title"], r["year"], r["description"]), ("comics:manga:sin_city_1994~t", "Sin City (1994)", 1994, "4 tomes"))
+        # Numbers that start again, or jump, are another title
+        self.assertEqual([(r["id"], r["description"]) for r in ct.search_results("aquaman")],
+                         [("comics:manga:aquaman_2012~t", "2 tomes"), ("comics:manga:aquaman_2018~t", "1 tome"), ("comics:manga:aquaman_2026~t", "1 tome")])
+        # Found by the title of one album: its whole series
+        self.assertEqual([(r["title"], r["description"]) for r in ct.search_results("grand carnage")], [("Sin City (1994)", "4 tomes")])
+        # « The Boys Vol. 1 », « Vol. 2 »… were one title each
+        self.assertEqual([(r["id"], r["title"], r["description"]) for r in ct.search_results("boys")],
+                         [("comics:manga:the_boys_2012~v", "The Boys (2012)", "3 tomes")])
+
+    def test_a_series_the_site_does_not_answer_for(self):
+        self.broken = ("sin_city_1995",)
+        (r,) = ct.search_results("sin city")
+        self.assertEqual(r["description"], "4 tomes")                      # as the search showed it
+
+    def test_the_whole_search_is_read(self):
+        self.found = [edition(f"batman_x_{n}", f"Batman X{n}") for n in range(230)] + [edition("batman_2012_t1", "Batman Tome 1")]
+        res = ct.search_results("batman")
+        self.assertEqual((res[0]["title"], len(res)), ("Batman (2012)", 12))       # the 231st edition, named like the search: first
+        self.assertEqual(sorted(parse_qs(urlparse(a).query)["page"][0] for a in self.asked if a.startswith("/api/search")), ["0", "1", "2"])
+
     # ── details ──
+
+    def test_details_from_any_year(self):
+        for base in ("sin_city_1994", "sin_city_1995", "sin_city_1996"):
+            info = ct.title_info(base, "t")
+            self.assertEqual((info["title"], info["year"], [c["n"] for c in info["chapters"]]), ("Sin City (1994)", 1994, [1, 2, 3, 4]))
+            self.assertEqual(info["ids"], [f"comics:manga:sin_city_{y}~t" for y in (1994, 1995, 1996)])
+        self.assertEqual([c["id"] for c in ct.title_info("aquaman_2018", "t")["chapters"]], ["aquaman_2018_t1"])
+        self.assertEqual([c["label"] for c in ct.title_info("the_boys_2012", "v")["chapters"]], ["Tome 1", "Tome 2", "Tome 10"])
+        with self.assertRaises(LookupError):
+            ct.title_info("gone_2012", "t")
 
     def test_details_of_a_series(self):
         ct.json_details("comics:manga:bone_1995~t", str(self.dest))
@@ -231,8 +291,21 @@ class ComicsTracker(unittest.TestCase):
         mine = self.dest / "Mon Batman"
         mine.mkdir()
         (mine / ".nexus.json").write_text(json.dumps({"comics": {"id": "comics:manga:absolute_batman_2026~s"}}))
-        self.assertEqual(ct.target_folder(self.dest, "comics:manga:absolute_batman_2026~s", "Absolute Batman (Scantrad)"), mine)
-        self.assertEqual(ct.target_folder(self.dest, "comics:manga:bone_1995~t", "Bone (1995)"), self.dest / "Bone (1995)")
+        self.assertEqual(ct.title_folders(self.dest, "comics:manga:absolute_batman_2026~s", {"title": "Absolute Batman (Scantrad)"}), [mine])
+        self.assertEqual(ct.title_folders(self.dest, "comics:manga:bone_1995~t", {"title": "Bone (1995)"}), [self.dest / "Bone (1995)"])
+
+    def test_the_folders_of_each_year_from_before(self):
+        for year, album in ((1995, "Tome 2"), (1996, "Tome 4")):
+            vf = self.dest / f"Sin City ({year})" / "VF"
+            vf.mkdir(parents=True)
+            (vf / f"{album}.cbz").write_bytes(b"x")
+            (vf.parent / ".nexus.json").write_text(json.dumps({"comics": {"id": f"comics:manga:sin_city_{year}~t"}}))
+        ct.json_details("comics:manga:sin_city_1994~t", str(self.dest))
+        self.assertEqual([c["downloaded"] for c in self.lines()[0]["langs"][0]["chapters"]], [False, True, False, True])
+        info = ct.title_info("sin_city_1994", "t")
+        folders = ct.title_folders(self.dest, "comics:manga:sin_city_1994~t", info)
+        self.assertEqual([ct.folder_of(folders, c).name for c in info["chapters"]],
+                         ["Sin City (1995)", "Sin City (1995)", "Sin City (1995)", "Sin City (1996)"])
 
     # ── latest ──
 
