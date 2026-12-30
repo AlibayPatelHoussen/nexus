@@ -743,6 +743,35 @@ class VoPlayers(unittest.TestCase):
         self.assertIsNone(found("en", 34 * 60))                                     # it does not answer
 
 
+class TmdbCopy(unittest.TestCase):
+    """What a VO player's page asks its copy of TMDB, asked to TMDB."""
+
+    def test_only_what_tells_of_a_title(self):
+        match = movix()["TMDB_COPY"].match
+        self.assertEqual(match("https://db.example/3/movie/587412?append_to_response=credits&language=fr-FR").groups(),
+                         ("movie/587412", "append_to_response=credits&language=fr-FR"))
+        self.assertEqual(match("https://db.example/3/tv/101352/season/2/episode/1").groups(), ("tv/101352/season/2/episode/1", None))
+        self.assertTrue(match("https://db.example/3/tv/101352/season/2"))
+        for other in ("https://api.themoviedb.org/3/movie/1", "https://db.example/3/account/1", "https://db.example/3/movie/1/../../x",
+                      "https://db.example/x/3/movie/1", "http://db.example/3/movie/1", "https://db.example/3/movie/abc"):
+            self.assertIsNone(match(other), other)
+
+    def test_the_key_stays_here(self):
+        calls, said = [], []
+        mx = movix(TMDB_KEY="the-key", print=lambda *a, **k: said.append(" ".join(map(str, a))))
+
+        def get(url, params=None, timeout=None):
+            calls.append((url, params))
+            if len(calls) > 2:
+                raise OSError(f"{url}?api_key=the-key")
+            return types.SimpleNamespace(status_code=200 if len(calls) == 1 else 504, json=lambda: {"id": 7})
+        mx["SESSION"] = types.SimpleNamespace(get=get)
+        answers = [mx["_tmdb_answer"]("movie/7", q) for q in ("language=fr-FR&append_to_response=images&api_key=theirs&x=1", None, "")]
+        self.assertEqual(answers, [{"id": 7}, None, None])
+        self.assertEqual(calls[0], ("https://api.themoviedb.org/3/movie/7", {"language": "fr-FR", "append_to_response": "images", "api_key": "the-key"}))
+        self.assertEqual(said, ["TMDB movie/7 : OSError"])
+
+
 @unittest.skipIf(async_playwright is None, "playwright missing")
 class VoPlayersPages(unittest.TestCase):
     """The players' pages in a real Chromium: what they ask for is seen, with its headers; what they have not got too."""
@@ -761,7 +790,10 @@ class VoPlayersPages(unittest.TestCase):
                 test.asked.append(self.path)
                 page = {"/movie/1": "fetch('/api/b/movie/tok?multiLang=0').then(r => r.json()).then(d => fetch(d.stream.playlist))",
                         "/movie/2": "fetch('/api/b/movie/none')",
-                        "/movie/3": "window.open('/advert'); setTimeout(() => fetch('/vd/x/index.m3u8?s=1'), 400); fetch('/pub.mp4')",
+                        "/movie/3": "window.open('/advert'); setTimeout(() => fetch('/vd/x/index.m3u8?s=1'), 400); fetch('/pub.mp4')"
+                                    "; fetch('/vd/x/init-s1080p-v1-a1.mp4')",
+                        "/movie/4": "fetch('https://copy.example/3/movie/4?append_to_response=credits,external_ids&language=fr-FR')"
+                                    ".then(r => r.json()).then(d => fetch('/vd/' + d.original_title + '/index.m3u8'))",
                         "/tv/9/1/1": "fetch('/api/b/tv/tok/1/1?multiLang=0')"}.get(self.path.split("?")[0])
                 if page:
                     status, kind, body = 200, "text/html", f"<html><body><script>{page}</script></body></html>"
@@ -805,6 +837,19 @@ class VoPlayersPages(unittest.TestCase):
         self.assertEqual((found[0].headers["Referer"], found[0].headers["Origin"]), (self.site + "/", self.site))
         found, _ = self.run_page(self.mx["vo_streams"](self.site + "/movie/3", wait_s=15))
         self.assertEqual([s.url for s in found], [self.site + "/vd/x/index.m3u8?s=1", self.site + "/pub.mp4"])       # the playlist first
+
+    def test_a_titles_facts_from_tmdb_itself(self):
+        """The page's own copy of TMDB answers 504 for minutes at a time (it is not even reached here)."""
+        asked = []
+        mx = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: True,
+                   _tmdb_answer=lambda path, query: asked.append((path, query)) or {"original_title": "kgf"})
+        found, took = self.run_page(mx["vo_streams"](self.site + "/movie/4", wait_s=15))
+        self.assertEqual([s.url for s in found], [self.site + "/vd/kgf/index.m3u8"])
+        self.assertEqual(asked, [("movie/4", "append_to_response=credits,external_ids&language=fr-FR")])
+        self.assertLess(took, 12)
+        # TMDB does not answer: its copy is asked, as the page would
+        mx["_player_page"].__globals__["_tmdb_answer"] = lambda path, query: None
+        self.assertEqual(self.run_page(mx["vo_streams"](self.site + "/movie/4", wait_s=2))[0], [])
 
     def test_nothing_is_known_at_once(self):
         found, took = self.run_page(self.mx["vo_streams"](self.site + "/movie/2", wait_s=30))
@@ -889,9 +934,10 @@ class DeadPlayers(unittest.TestCase):
         self.assertNotIn("/clicked", self.asked)                 # a site's check is never clicked
 
     def test_what_a_player_says_of_a_gone_video(self):
-        gone = movix()["GONE"]
+        gone = nexus_cli.PLAYER_GONE
         for text in ("File Not Found", "File is no longer available as it expired or has been deleted.", "This video has been removed",
-                     "Cette vidéo est momentanément indisponible", "Vidéo introuvable", "Le fichier a été supprimé", "Cette page n'existe plus"):
+                     "Cette vidéo est momentanément indisponible", "Vidéo introuvable", "Le fichier a été supprimé", "Cette page n'existe plus",
+                     "Vidéo en cours de transfert..."):
             self.assertTrue(gone.search(text), text)
         for text in ("Loading player…", "Cliquez pour lancer la vidéo", "Votre navigateur ne lit pas les vidéos", "Publicité"):
             self.assertIsNone(gone.search(text), text)

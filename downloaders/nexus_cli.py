@@ -395,6 +395,15 @@ def probe_duration(url, headers_arg=None):
         return None
 
 
+# What the page of a player says of a video that is gone, or not there yet (uqload, vidzy, voe, sharecloudy…, December 2026)
+PLAYER_GONE = re.compile(
+    r"file (?:was |is |has been )?(?:not found|deleted|removed|expired|no longer available)|no longer available|"
+    r"has (?:expired|been (?:deleted|removed))|(?:video|page|embed) (?:was |is |has been )?(?:not found|deleted|removed|unavailable)|"
+    r"momentan[ée]ment indisponible|(?:vid[ée]o|fichier|page)\s+(?:introuvable|supprim[ée]e?|indisponible|inexistante?)|"
+    r"(?:vid[ée]o|fichier) en cours de (?:transfert|traitement|conversion)|"
+    r"(?:n.existe|n.est) (?:pas|plus) disponible|n.existe (?:pas|plus)|a [ée]t[ée] supprim[ée]e?", re.I)
+
+
 def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_input=(), more_inputs=(), output_args=(), fmt="mp4"):
     """ffmpeg -i <m3u8> -c copy <output>, with progress lines. True when the file is written.
     more_inputs: other streams read with the same headers (an audio track apart), taken by output_args (-map…).

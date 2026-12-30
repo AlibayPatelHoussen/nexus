@@ -753,9 +753,13 @@ def run_ffmpeg(m3u8_url, m3u8_headers, cookies, referer, output_file):
 CHOSEN_TITLE = None   # --title (Nexus): the title chosen in the search
 
 
-def _file_title(page_title, titre):
-    """The page's title, unless Nexus gave the one chosen and the page's does not name the film."""
-    page_title = page_title.strip()
+def _file_title(page_title, titre, url=""):
+    """The page's title without the site's name (« Tiktav - Avatar (2009) », December 2026), unless Nexus gave the one
+    chosen and the page's does not name the film."""
+    page_title, host = page_title.strip(), (urlparse(url).hostname or "").split(".")
+    if len(host) > 1:
+        site = re.escape(host[-2])
+        page_title = re.sub(rf"^{site}\s+[-–—|:·]\s+|\s+[-–—|:·]\s+{site}$", "", page_title, flags=re.I)
     if CHOSEN_TITLE and _plain(CHOSEN_TITLE) not in _plain(page_title):
         return CHOSEN_TITLE
     return page_title or titre
@@ -766,7 +770,41 @@ def _plain(text):
     return re.sub(r"[^0-9a-z]+", " ", text).strip()
 
 
+# Nexus: the player's page writes its stream in clear (sharecloudy, December 2026): read there when the player has not
+# asked for it by itself (its library gone or slow, a tap waited for)
+_STREAM_IN_PAGE = re.compile(r"""["'`]((?:https?:)?/[^"'`\s<>\\]+\.m3u8[^"'`\s<>\\]*)["'`]""")
+PLAYER_S = 5                     # the player's own request first
+
+
+async def _stream_in_frames(page):
+    """(address, headers) of the stream written in a page's player, or None."""
+    for frame in page.frames:
+        try:
+            text = (await frame.content()).replace("\\/", "/").replace("&amp;", "&")
+        except Exception:            # gone meanwhile
+            continue
+        for u in _STREAM_IN_PAGE.findall(text):
+            u = urljoin(frame.url, u)
+            if _ALLOW_PRIVATE or nexus_cli.public_url(u, ("https", "http")):
+                home = urljoin(frame.url if frame.url.startswith("http") else page.url, "/")
+                return u, {"user-agent": await page.evaluate("navigator.userAgent"), "referer": home}
+    return None
+
+
+async def _said_in_frames(page):
+    """What the film's player says instead of playing it (« Vidéo en cours de transfert »), or None."""
+    for frame in page.frames[1:]:
+        try:
+            text = await frame.evaluate("() => (document.body ? document.body.innerText : '').slice(0, 1500)")
+        except Exception:
+            continue
+        if said := nexus_cli.PLAYER_GONE.search(text):
+            return said.group(0)
+    return None
+
+
 async def playwright_download(url, titre):
+    said         = None
     m3u8_url     = None
     m3u8_headers = {}
     page_title   = ""
@@ -800,8 +838,14 @@ async def playwright_download(url, titre):
         await page.goto(url, wait_until="domcontentloaded")
         step("Attente du flux m3u8 (max 60 secondes)...")
 
-        for _ in range(60):
+        for n in range(60):
             if m3u8_url:
+                break
+            if n >= PLAYER_S and (seen := await _stream_in_frames(page)):      # Nexus
+                m3u8_url, m3u8_headers = seen
+                ok("m3u8 lu dans la page du lecteur !")
+                break
+            if n >= PLAYER_S and (said := await _said_in_frames(page)):
                 break
             await page.wait_for_timeout(1000)
 
@@ -811,11 +855,14 @@ async def playwright_download(url, titre):
         await browser.close()
 
     if m3u8_url:
-        nom = slugify(_file_title(page_title, titre))
+        nom = slugify(_file_title(page_title, titre, url))
         output_file = os.path.join(FILMS_DIR, f"{nom}.mp4")
         dl(f"Sauvegarde : {output_file}")
         print(sep())
         run_ffmpeg(m3u8_url, m3u8_headers, cookie_str, url, output_file)
+    elif said:
+        err(f"L'hébergeur du film répond « {said} ».")
+        _RESULT["why"] = f"L'hébergeur du film répond « {said} » : réessaie plus tard, ou prends-le sur un autre site"
     else:
         err("Aucun flux m3u8 trouvé après 60 secondes.")
 
@@ -1036,7 +1083,7 @@ def json_search(query, limit):
             nexus_cli.emit("result", **res)
 
 
-_RESULT = {"status": None, "item": ""}
+_RESULT = {"status": None, "item": "", "why": None}
 
 
 def _ffmpeg_json(m3u8_url, m3u8_headers, cookies, referer, output_file):
@@ -1089,7 +1136,7 @@ async def json_download(args):
         print(f"playwright: {e}")
     status = _RESULT["status"] or "failed"
     if status == "failed":
-        nexus_cli.emit("error", message="Aucun flux vidéo trouvé", item=_RESULT["item"], fatal=False)
+        nexus_cli.emit("error", message=_RESULT["why"] or "Aucun flux vidéo trouvé", item=_RESULT["item"], fatal=False)
     nexus_cli.emit("done", ok=int(status == "ok"), failed=int(status == "failed"), skipped=int(status == "skipped"))
     return 0 if status != "failed" else 2
 

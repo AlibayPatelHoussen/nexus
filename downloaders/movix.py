@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 from typing import NamedTuple
-from urllib.parse import urlencode, urljoin, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import requests
 from playwright.async_api import async_playwright
@@ -677,12 +677,7 @@ def run_ffmpeg(m3u8_url, headers, output_file):
     else:
         err("ffmpeg a echoue.")
 
-# Nexus copy: what a player says of a video that is gone (uqload, vidzy, voe…, December 2026)
-GONE = re.compile(r"file (?:was |is |has been )?(?:not found|deleted|removed|expired|no longer available)|no longer available|"
-                  r"has (?:expired|been (?:deleted|removed))|(?:video|page|embed) (?:was |is |has been )?(?:not found|deleted|removed|unavailable)|"
-                  r"momentan[ée]ment indisponible|(?:vid[ée]o|fichier|page)\s+(?:introuvable|supprim[ée]e?|indisponible|inexistante?)|"
-                  r"(?:n.existe|n.est) (?:pas|plus) disponible|n.existe (?:pas|plus)|a [ée]t[ée] supprim[ée]e?", re.I)
-# No such address, refused, a certificate that is not its own: nothing will come (a page slow to load may)
+# Nexus copy: no such address, refused, a certificate that is not its own: nothing will come (a page slow to load may)
 UNREACHABLE = re.compile(r"net::ERR_(?!ABORTED|TIMED_OUT|BLOCKED|NETWORK_CHANGED)|NS_ERROR_(?:UNKNOWN_HOST|CONNECTION_REFUSED)")
 
 
@@ -697,7 +692,7 @@ async def _player_gone(page, status, waited=False):
         return None
     if videos:
         return None
-    said = GONE.search(text)
+    said = nexus_cli.PLAYER_GONE.search(text)
     dead = status in (404, 410) or (status >= 500 and status != 503) or (waited and status >= 400)
     return said.group(0) if said else f"HTTP {status}" if dead else None
 
@@ -1687,8 +1682,8 @@ async def take_streams(streams, part, final, lang, original=None, ref=(), item="
 # ── The VO players of movix's page ───────────────────────────────────────────
 # Nexus copy, December 2026: what no French source has (Panchayat, KGF 2, Taare Zameen Par: many Indian titles) movix's
 # page still plays in VO (« Lecteurs VO/VOSTFR »), with the subtitles of subs.wing.st over it. Each player's page is
-# opened like the others, the stream it asks for is taken. Their services stop for minutes at a time: the next one is
-# tried, and Nexus says so. Never those that first check for a person (111Movies, vidsrc.wtf); vidsrc.io plays nothing.
+# opened like the others, the stream it asks for is taken. When one gives nothing the next one is tried, and Nexus says
+# so. Never those that first check for a person (111Movies, vidsrc.wtf); vidsrc.io plays nothing.
 
 # The best picture first (Vidy 1080p, Vidlink 480p)
 VO_PLAYERS = {"Vidy": "https://www.vidy.st/fr/{}?color=DC2626", "Vidlink": "https://vidlink.pro/{}",
@@ -1720,14 +1715,41 @@ async def _json_of(response):
     return d if isinstance(d, dict) else None
 
 
-async def _player_page(pw, url):
+# Vidy's page takes a title's facts (its original name, its year) from a copy of TMDB of its own, which stops for minutes
+# at a time: 504 after 7 s, and nothing plays. TMDB itself answers in its place (Nexus asks it already), at once.
+TMDB_COPY = re.compile(r"^https://(?!api\.themoviedb\.org/)[^/]+/3/((?:movie|tv)/\d+(?:/season/\d+(?:/episode/\d+)?)?)(?:\?(.*))?$")
+
+
+def _tmdb_answer(path, query):
+    """What TMDB answers to what a player's page asks its copy, or None."""
+    asked = {k: v[0] for k, v in parse_qs(query or "").items() if k in ("append_to_response", "language")}
+    try:
+        r = SESSION.get(f"{TMDB_BASE}/{path}", params={**asked, "api_key": TMDB_KEY}, timeout=10)
+        return r.json() if r.status_code == 200 else None
+    except Exception as e:
+        print(f"TMDB {path} : {type(e).__name__}")       # (never the address: the key is in it)
+        return None
+
+
+async def _player_page(pw):
     """(browser, page) of a player: its windows (adverts) closed, never an address of the server's network."""
     browser = await pw.chromium.launch(headless=True, args=["--disable-blink-features=AutomationControlled"])
     ctx = await browser.new_context(user_agent=UA, locale="fr-FR", viewport={"width": 1280, "height": 720})
     page = await ctx.new_page()
     await nexus_cli.guard_browser_requests(page)
+
+    async def facts(route):
+        told = await asyncio.to_thread(_tmdb_answer, *TMDB_COPY.match(route.request.url).groups())
+        try:
+            await (route.fulfill(json=told, headers={"Access-Control-Allow-Origin": "*"}) if told else route.fallback())
+        except Exception:           # the page closed meanwhile
+            pass
+    await page.route(TMDB_COPY, facts)
     ctx.on("page", lambda p: None if p is page else asyncio.ensure_future(_shut(p)))
     return browser, page
+
+
+PLAYED = re.compile(r"\.m3u8$|/(?!init)[^/]+\.mp4$", re.I)        # (« init….mp4 »: the head of a playlist's pieces)
 
 
 async def vo_streams(url, wait_s=40):
@@ -1735,11 +1757,11 @@ async def vo_streams(url, wait_s=40):
     found, home = {}, "{0.scheme}://{0.netloc}".format(urlparse(url))
     state = {"last": 0.0, "none": False}
     async with async_playwright() as pw:
-        browser, page = await _player_page(pw, url)
+        browser, page = await _player_page(pw)
         t0 = time.monotonic()
         try:
             def asked(r):
-                if re.search(r"\.(?:m3u8|mp4)$", urlparse(r.url).path, re.I) and _stream_ok(r.url):
+                if PLAYED.search(urlparse(r.url).path) and _stream_ok(r.url):
                     seen_on = "{0.scheme}://{0.netloc}".format(urlparse(r.headers.get("referer") or url))
                     found.setdefault(r.url, {"User-Agent": UA, "Referer": seen_on + "/", "Origin": seen_on})
 
@@ -1795,7 +1817,7 @@ async def vidlink_captions(refs, wait_s=12):
     first, *others = refs
     answers = []
     async with async_playwright() as pw:
-        browser, page = await _player_page(pw, VIDLINK)
+        browser, page = await _player_page(pw)
         try:
             async def answered(r):
                 if r.url.startswith(VIDLINK + "/api/b/"):

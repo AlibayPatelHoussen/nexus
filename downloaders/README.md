@@ -53,6 +53,8 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   purstream's « MULTI » playlists); for VF, the players that do not say theirs; for VOSTFR / VOSTA, the VO players of movix's
   page (`take_vo`, « Lecteurs VO/VOSTFR »: Vidy in 1080p, Vidlink, Videasy — never those that first check for a person). A player three
   titles in a row got nothing from is left out for the run; what is far shorter than TMDB's length is an advert.
+  Vidy's page asks a title's facts to a copy of TMDB that answers 504 for minutes at a time, and then plays nothing: TMDB itself
+  answers in its place (`TMDB_COPY`, `_tmdb_answer`; the key stays here).
 - The sound of a VO is the film's original language (TMDB `original_language`, never a French one or a dub: `_vo_audio`; another
   language of India's for an Indian film, whose « original » differs from one source to the other: `INDIAN`), read by ffmpeg with that
   track only (`ffmpeg_download(…, more_inputs, output_args)`). Vodix's streams come from the watch page (`/watch/movie/<id>`,
@@ -177,7 +179,11 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   Film cards: the title is read from every link to the film (image `alt`, a `…title` / `…titre` element, the text),
   then from the card around them (its title element or heading), and the year from the card (`<span>2009</span>`):
   the poster link alone gives no title any more (zagziv.com, December 2026). `--title` (Nexus passes the one chosen
-  in the search) names the item and the file when the film's page title does not name the film.
+  in the search) names the item and the file when the film's page title does not name the film; the site's own name is taken
+  out of it (« Tiktav - Avatar (2009) »).
+  The stream is the one the player asks for; after 5 s, the one written in the player's page (`_stream_in_frames`: sharecloudy
+  writes it in clear, its player's library may be gone). What the host says instead (« Vidéo en cours de transfert ») is told
+  in Nexus at once (`_said_in_frames`, `nexus_cli.PLAYER_GONE`, shared with movix's players).
 
 ## IPTV (`iptv_cli.py` + package `iptv/`)
 

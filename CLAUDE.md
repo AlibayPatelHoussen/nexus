@@ -166,7 +166,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   English subtitles; `VOSTA/` folders, `LANG_FOLDER` in `utils/libraryFolders.ts`). `download_title`: the players that say the language →
   the streams whose sound can be chosen (`take_streams`: Vodix through the watch page, purstream's « MULTI »; a film keeps the French
   sound too) → VF: the players that say nothing / VO: the VO players of movix's page (`take_vo`, `VO_PLAYERS`: Vidy, Vidlink, Videasy; what no
-  French source has, many Indian titles). Subtitles beside the video (`_find_subtitles`: the playlist's, Vodix's, subs.wing.st's,
+  French source has, many Indian titles; TMDB answers in place of their page's copy of it, often down: `TMDB_COPY`). Subtitles beside the video (`_find_subtitles`: the playlist's, Vodix's, subs.wing.st's,
   Vidlink's); none = nothing downloaded, the message says why. A dead player is left at once (`_player_gone`).
   One file per film: a language asked when the other is there joins its file (`add_language`: only the missing sound when
   the file is Vodix's video, else the film again from Vodix with both sounds, same path); subtitles `.fr.srt` then.

@@ -4,7 +4,7 @@ import os
 import re
 import unicodedata
 import unittest
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 try:
     from bs4 import BeautifulSoup
@@ -36,7 +36,7 @@ ZAGZIV = ('<html><body><header><form method="post" action="/65b2ee4/home/zagziv"
 class FilmCardsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.ns = {"re": re, "urljoin": urljoin, "unicodedata": unicodedata, "CHOSEN_TITLE": None}
+        cls.ns = {"re": re, "urljoin": urljoin, "urlparse": urlparse, "unicodedata": unicodedata, "CHOSEN_TITLE": None}
         for start, end in (("# ── Film cards", "\ndef scrape_category"),
                            ("def _parse_films_with_posters", "\ndef _encode_id"),
                            ("def _split_year", "\ndef _tmdb_poster"),
@@ -92,9 +92,16 @@ class FilmCardsTest(unittest.TestCase):
             self.assertEqual(file_title("zagziv - films en streaming", "zagziv"), "Avatar : La Voie de l'eau")
             self.assertEqual(file_title("AVATAR : LA VOIE DE L’EAU (2022)", "zagziv"), "AVATAR : LA VOIE DE L’EAU (2022)")
             self.assertEqual(file_title("", "zagziv"), "Avatar : La Voie de l'eau")
+            page = "https://tiktav.example/c0de/b/tiktav/3"
+            self.assertEqual(file_title("Tiktav - Avatar : La voie de l'eau (2022)", "x", page), "Avatar : La voie de l'eau (2022)")
+            self.assertEqual(file_title("Tiktav - Films en streaming", "x", page), "Avatar : La Voie de l'eau")
         finally:
             self.ns["CHOSEN_TITLE"] = None
         self.assertEqual(file_title("  ", "Avatar"), "Avatar")
+        # The site's own name, before the film's or after it; never a part of the film's
+        for title, site, name in (("Tiktav - Matrix (1999)", "www.tiktav", "Matrix (1999)"), ("Dune (2021) | TIKTAV", "tiktav", "Dune (2021)"),
+                                  ("Spider-Man (2002)", "spider", "Spider-Man (2002)"), ("Avatar - Tiktav - Dune", "tiktav", "Avatar - Tiktav - Dune")):
+            self.assertEqual(file_title(title, "x", f"https://{site}.example/b/1"), name)
 
 
 def answer(*cards, h1="Résultats", meant=""):
