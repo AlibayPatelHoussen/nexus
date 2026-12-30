@@ -934,6 +934,127 @@ test('UI: terminal — login shell, clean env, session survives leaving the page
   await page.context().close()
 })
 
+test('UI: terminal on a phone — one finger scrolls, a long press selects, a handle goes further, « Copier » and « Coller », less', async () => {
+  admin = await login('admin', 'Admin1234')
+  const page = await newPage(admin)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: B })
+  await page.goto(`${B}/terminal`, { waitUntil: 'networkidle' })
+  const cdp = await page.context().newCDPSession(page)
+  const finger = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] })
+  /** One finger from a point to another, stopped before it is lifted: the text stays where it was brought */
+  const slide = async (x0, y0, x1, y1) => {
+    await finger('touchStart', x0, y0)
+    for (let i = 1; i <= 12; i++) { await finger('touchMove', x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * i / 12); await sleep(16) }
+    await sleep(200)
+    await finger('touchEnd')
+    await still()
+  }
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.xterm-rows > div')].map((r) => r.textContent.replace(/\u00a0/g, ' ').trimEnd()))
+  const first = async () => Number((await rows()).find((r) => /^\d+$/.test(r)))
+  const until = (t) => page.waitForFunction((t) => [...document.querySelectorAll('.xterm-rows > div')].some((r) => r.textContent.replace(/\u00a0/g, ' ').includes(t)), t, { timeout: 10000 })
+  /** Nothing moves any more: the same rows at the same place, twice 200 ms apart */
+  const still = () => page.waitForFunction(() => {
+    const now = document.querySelector('.xterm-rows').textContent + document.querySelector('.xterm-screen').style.transform
+    const same = window.__was === now
+    window.__was = now
+    return same
+  }, null, { polling: 200, timeout: 10000 })
+  /** Typed, then the keyboard goes away again (its field is left) */
+  const run = async (cmd, seen) => {
+    await page.evaluate(() => document.querySelector('.xterm-helper-textarea').focus())
+    await page.keyboard.type(cmd)
+    await until(seen)
+    await page.evaluate(() => document.activeElement.blur())
+    await still()
+  }
+  /** Where a text is on screen */
+  const place = (text) => page.evaluate((text) => {
+    const row = [...document.querySelectorAll('.xterm-rows > div')].find((r) => r.textContent.replace(/\u00a0/g, ' ').includes(text))
+    const from = row.textContent.replace(/\u00a0/g, ' ').indexOf(text), to = from + text.length
+    const range = document.createRange()
+    const texts = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+    for (let n = 0, t; (t = texts.nextNode()); n += t.length) {
+      if (from >= n && from < n + t.length) range.setStart(t, from - n)
+      if (to > n && to <= n + t.length) range.setEnd(t, to - n)
+    }
+    const r = range.getBoundingClientRect()
+    return { left: r.left, right: r.right, y: r.top + r.height / 2, h: row.getBoundingClientRect().height }
+  }, text)
+  const handle = (side) => page.evaluate((side) => {
+    const el = document.querySelector(`[data-testid="terminal-selection-${side}"]`), r = el.getBoundingClientRect()
+    return el.style.visibility === 'visible' ? { x: r.left, y: side === 'end' ? r.bottom + 8 : r.top - 8 } : null
+  }, side)
+  /** Held until the word is selected, then lifted: the menu */
+  const hold = async (p) => {
+    await finger('touchStart', p.left + 20, p.y)
+    await page.waitForFunction(() => document.querySelector('[data-testid="terminal-selection-end"]').style.visibility === 'visible', null, { timeout: 5000 })
+    eq(await page.locator('[data-testid="terminal-edit-menu"]').count(), 0, 'no menu under the finger')
+    await finger('touchEnd')
+    await page.waitForSelector('[data-testid="terminal-edit-menu"]', { timeout: 5000 })
+  }
+  const menu = (label) => page.tap(`[data-testid="terminal-edit-menu"] button:has-text("${label}")`)
+  const copied = async () => {
+    await page.evaluate(() => navigator.clipboard.writeText(''))
+    await menu('Copier')
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()) !== '', null, { timeout: 5000 })
+    await page.waitForSelector('[data-testid="terminal-edit-menu"]', { state: 'detached', timeout: 5000 })
+    eq(await handle('end'), null, 'copied: nothing selected any more')
+    return page.evaluate(() => navigator.clipboard.readText())
+  }
+  await page.waitForFunction(() => /[$#]\s*$/.test([...document.querySelectorAll('.xterm-rows > div')].map((r) => r.textContent).join('\n').trimEnd()), null, { timeout: 10000 })
+  await run('clear; seq 1 300; echo "film : /srv/films/un.mkv fin-$((1+1))"\n', 'fin-2')
+
+  // The text follows the finger (Chromium keeps the first 15 px of a gesture for itself: about a row), and stays there
+  const { h } = await place('fin-2')
+  const end = await first()
+  await slide(200, 200, 200, 200 + 14 * h)
+  const up = end - await first()
+  assert(up === 13 || up === 14, `14 rows of finger: ${up} rows of text`)
+  eq(await page.evaluate(() => document.querySelector('.xterm-screen').style.transform), '', 'on a whole row')
+  eq(await page.evaluate(() => [scrollY, document.querySelector('.xterm-viewport').scrollTop]), [0, 0], 'only the terminal moved')
+  await slide(200, 500, 200, 500 - 6 * h)
+  const down = end - await first()
+  assert(down < up && down >= up - 6, `then 6 back: ${up} → ${down}`)
+  // More than half a screen away, « ↓ » goes back to the prompt
+  eq(await page.locator('button[aria-label="Revenir en bas"]').count(), 0, 'not for a few rows')
+  for (let i = 0; i < 2; i++) await slide(200, 200, 200, 200 + 14 * h)
+  await page.tap('button[aria-label="Revenir en bas"]')
+  await page.waitForSelector('button[aria-label="Revenir en bas"]', { state: 'detached', timeout: 5000 })
+  await still()
+  eq(await first(), end, 'back to the end')
+
+  // A long press: the word, its handles and the menu, without the keyboard
+  await hold(await place('/srv/films/un.mkv'))
+  eq(await page.locator('[data-testid="terminal-edit-menu"] button').allTextContents(), ['Copier', 'Coller', 'Tout sélectionner'], 'menu')
+  assert(!(await page.evaluate(() => document.activeElement?.closest('.xterm'))), 'the keyboard stays closed')
+  await page.screenshot({ path: `${SHOTS}/terminal-phone-selection.png` })
+  eq(await copied(), '/srv/films/un.mkv', 'the word')
+  // The handle at its end, brought further
+  await hold(await place('/srv/films/un.mkv'))
+  const [from, word, to] = [await handle('end'), await place('/srv/films/un.mkv'), await place('fin-2')]
+  await slide(from.x, from.y, from.x + to.right - word.right, from.y)
+  await page.waitForSelector('[data-testid="terminal-edit-menu"]', { timeout: 5000 })
+  eq(await copied(), '/srv/films/un.mkv fin-2', 'further')
+  // « Coller »: what was copied goes to the prompt; a key of the bar goes back to it from anywhere
+  await hold(await place('/srv/films/un.mkv'))
+  await menu('Coller')
+  await page.waitForFunction(() => [...document.querySelectorAll('.xterm-rows > div')].filter((r) => r.textContent.replace(/\u00a0/g, ' ').includes('un.mkv fin-2')).length === 2, null, { timeout: 5000 })
+  for (let i = 0; i < 2; i++) await slide(200, 200, 200, 200 + 14 * h)
+  assert(await first() < end - 24, 'scrolled again')
+  await page.tap('button:text-is("Ctrl+C")')
+  await until('^C')
+  await page.waitForSelector('button[aria-label="Revenir en bas"]', { state: 'detached', timeout: 5000 })
+
+  // A program that has the whole screen moves with the finger too
+  await run('seq 1 400 | less\n', ':')
+  await page.waitForFunction(() => document.querySelector('.xterm-rows > div').textContent.trim() === '1', null, { timeout: 10000 })
+  await slide(200, 500, 200, 500 - 12 * h)
+  const less = await first()
+  assert(less === 12 || less === 13, `less: 12 rows of finger from line 1 to line ${less}`)
+  await run('q', '^C')
+  await page.context().close()
+})
+
 test('UI: regular user — no admin pages, can still watch', async () => {
   const page = await newPage(alice)
   await page.goto(`${B}/dashboard`, { waitUntil: 'networkidle' })
