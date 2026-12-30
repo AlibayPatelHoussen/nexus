@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -12,6 +13,7 @@ import time
 import types
 import unittest
 from unittest import mock
+from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nexus_cli  # noqa: E402
@@ -172,7 +174,7 @@ class OneTitle(unittest.TestCase):
 
             async def vo(part, final, asked, ref, original, item, runtime):
                 tried.append(("lecteurs VO", asked, ref, original, runtime))
-                return write("vo") if "vo" in good else "Aucun lecteur VO"
+                return write("vo") if "vo" in good else "Aucun lecteur VO : réessaie plus tard"
             mx = movix(title_players=lambda *r: {**{"VF": [], "VOSTFR": [], "MULTI": [], "?": []}, **(self.PLAYERS if players is None else players)},
                        vodix_labels=lambda *r: set(labels), _try_embeds=embeds, vodix_streams=page, take_streams=streams, take_vo=vo)
             why = asyncio.run(mx["download_title"](part, os.path.join(d, "film.mp4"), lang, ref, original, "Film", both=both, runtime=90, out=out))
@@ -198,8 +200,12 @@ class OneTitle(unittest.TestCase):
         ref = (101352, 1, 1)                                          # Panchayat
         asked = ("VOSTFR", [], ref, False)
         tried, why = self.title("VOSTFR", players={}, ref=ref, both=False, original="hi")
-        self.assertEqual((tried, why), ([asked, ("lecteurs VO", "VOSTFR", ref, "hi", 90)], "Aucun lecteur VO"))
+        self.assertEqual((tried, why), ([asked, ("lecteurs VO", "VOSTFR", ref, "hi", 90)], "Aucun lecteur VO : réessaie plus tard"))
         self.assertIsNone(self.title("VOSTFR", players={}, ref=ref, both=False, original="hi", good=["vo"])[1])
+        # Its French sound is there: said
+        for players in ({"VF": ["vf"]}, {"?": ["untold"]}):
+            self.assertEqual(self.title("VOSTFR", players=players, original="hi")[1], "Aucun lecteur VO : réessaie plus tard, ou prends-le en VF")
+            self.assertIsNone(self.title("VOSTFR", players=players, original="hi", good=["vo"])[1])
         # Not when the VO was there but for its subtitles, nor for a French title, nor for an episode to come
         self.assertEqual(self.title("VOSTFR", labels=["VO"])[1], "VO sur movix, mais sans sous-titres français")
         self.assertEqual(self.title("VOSTFR", players={}, ref=ref, both=False, original="fr"), ([asked], nothing))
@@ -344,6 +350,19 @@ class Subtitles(unittest.TestCase):
         self.assertNotIn("https://evil.example/other-host", [u for u, _ in asked])
         self.assertNotIn("https://subs.wing.st/sub/en", [u for u, _ in asked])
         self.assertIn("02:06:40,000", mx["site_subtitles"]("en", 603, duration=8160, fetch=fetch))     # 7600 s: the English one
+
+    def test_never_those_of_another_film(self):
+        # « Leo » (164 min), December 2026: subs.wing.st's first ones are the other « Leo »'s (107 min)
+        leo, others = 161.4 * 60, [(self.entry(f"other{i}"), self.srt(40, 102 * 60)) for i in range(10)]
+        mx = movix()
+        found = lambda files, duration=leo: mx["site_subtitles"]("fr", 949229, duration=duration, fetch=self.site(files)[0])
+        self.assertIn("02:39:00,000", found([*others, (self.entry("leo"), self.srt(40, 159 * 60))]))
+        self.assertIsNone(found(others))
+        self.assertIsNone(found([(self.entry("disc-1"), self.srt(40, 80 * 60))]))
+        self.assertIsNone(found([(self.entry("longer-cut"), self.srt(40, 190 * 60))]))
+        self.assertIsNotNone(found(others, None))                                  # a video whose length is unknown
+        # A long end without a word (WandaVision: 0.72 of the episode)
+        self.assertIsNotNone(found([(self.entry("s1e1"), self.srt(40, 21.4 * 60))], 29.7 * 60))
 
     def test_an_episode_and_what_there_is(self):
         mx = movix()
@@ -567,6 +586,9 @@ class TheSoundAsked(unittest.TestCase):
         self.assertEqual(self.player(minutes=1, runtime=0)[1], [])
         self.assertEqual(len(self.player(minutes=3, runtime=0)[1]), 1)                 # length unknown to TMDB
         self.assertEqual(self.player(minutes=40, runtime=90)[1], [])
+        self.assertEqual(self.player(minutes=107, runtime=164)[1], [])                 # another film of that name (« Leo »)
+        self.assertEqual(self.player(minutes=164, runtime=107)[1], [])
+        self.assertEqual(len(self.player(minutes=224, runtime=200)[1]), 1)             # its long version (Pushpa 2)
         self.assertEqual(self.player(lang="VF")[1], [])                                # never taken for a French one
 
     def test_a_vo_player_s_file_or_master(self):
@@ -681,8 +703,9 @@ class VoPlayers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             part = os.path.join(d, ".part-e.mp4")
 
-            async def streams(url):
+            async def streams(url, is_it):
                 opened.append(url)
+                self.is_it = is_it
                 return [(url, "VO (lecteur)", {})]
 
             async def take(found, part, final, asked, original, ref, item, runtime):
@@ -713,6 +736,40 @@ class VoPlayers(unittest.TestCase):
         answers, opened = self.vo(plays=(), times=4)
         self.assertEqual(answers[0], "Aucun lecteur VO de movix n'a pu donner ce titre (Vidy, Vidlink, Videasy) : réessaie plus tard")
         self.assertEqual(len(opened), 9)
+
+    def test_the_length_of_the_title(self):
+        """What the page plays is judged there: another film of that name, the page's next server is asked."""
+        self.REF = (949229, None, None)
+        self.vo()                                                                   # (runtime 34, told by `vo`)
+        lasts = {"https://m/leo.m3u8": 34 * 60, "https://m/other.m3u8": 22 * 60, "https://m/advert.mp4": 30, "https://m/gone.m3u8": None}
+
+        def judged():
+            told = self.is_it.func.__globals__
+            told["_stream_seconds"] = lambda stream: lasts[stream.url]
+            return [self.is_it(told["Stream"](url)) for url in lasts]
+        self.assertEqual(judged(), [True, False, False, False])
+        # TMDB gives an episode its series' usual length
+        self.REF = (101352, 1, 1)
+        self.vo()
+        self.assertEqual(judged(), [True, True, False, False])
+
+    def test_how_long_a_stream_lasts(self):
+        home, page = "https://m.example/vd/", {"Referer": "https://www.vidy.st/"}
+        files = {home + "master.m3u8": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n", home + "v.m3u8": "#EXTM3U\n" + "#EXTINF:60,\ns.ts\n" * 164}
+        asked = []
+
+        def fetch(url, headers=None, timeout=30):
+            asked.append((url, headers, timeout))
+            if "gone" in url:
+                raise OSError("timed out")
+            return types.SimpleNamespace(status_code=200 if url in files else 403, text=files.get(url, ""), url=url)
+        mx = movix(_vodix_fetch=fetch)
+        lasts = lambda name: mx["_stream_seconds"](mx["Stream"](home + name, "", page))
+        self.assertEqual([lasts(x) for x in ("master.m3u8", "v.m3u8", "refused.m3u8", "gone.m3u8")], [164 * 60, 164 * 60, None, None])
+        self.assertTrue(all((headers, timeout) == (page, 10) for _, headers, timeout in asked))       # its page's headers
+        with mock.patch.object(nexus_cli, "probe_duration", return_value=30.0) as probe:
+            self.assertEqual(lasts("advert.mp4?s=1"), 30.0)
+        probe.assert_called_once_with(home + "advert.mp4?s=1", "Referer: https://www.vidy.st/\r\n")
 
     def test_no_player_opened_without_subtitles(self):
         self.assertEqual(self.vo(there=("en",)), (["Pas de sous-titres français pour ce titre : prends-le en VOSTA (sous-titres anglais)"], []))
@@ -801,12 +858,15 @@ class VoPlayersPages(unittest.TestCase):
                         "/movie/5": "(async () => { for (const s of ['miami', 'boise', 'reno']) await fetch(`/${s}/sources?t=5`); })()"
                                     "; document.onclick = e => { window.tapped ||= e.isTrusted; }",
                         "/movie/6": "fetch('/miami/sources?t=6')",
+                        "/movie/7": "fetch('/miami/sources?t=7').then(() => fetch('/res/other.m3u8'))",
+                        # Its own search ends just after the pick, and undoes it
+                        "/movie/8": "window.undone = 1; (async () => { for (const s of ['miami', 'boise']) await fetch(`/${s}/sources?t=8`); })()",
                         "/tv/9/1/1": "fetch('/api/b/tv/tok/1/1?multiLang=0')"}.get(self.path.split("?")[0])
                 # Vidy's menu: a dub's server, one more with the original sound, then the one that had the title
                 menu = ("""<button onclick="fetch('/res/dub.m3u8')"><span></span>Paris</button>"""
                         """<button onclick="fetch('/oakland/sources?t=5')"><img title="Oakland" src="/flags/us.svg">Oakland</button>"""
-                        """<button onclick="fetch('/phoenix/sources?t=5').then(() => window.tapped || fetch('/res/a1.m3u8?s=1'))">"""
-                        """<img title="Phoenix" src="/flags/us.svg">Phoenix</button>""") if self.path[:8] in ("/movie/5", "/movie/6") else ""
+                        """<button onclick="fetch('/phoenix/sources?t=5').then(() => window.tapped || window.undone-- > 0 || fetch('/res/a1.m3u8?s=1'))">"""
+                        """<img title="Phoenix" src="/flags/us.svg">Phoenix</button>""") if re.match("/movie/[5-8]", self.path) else ""
                 if page:
                     status, kind, body = 200, "text/html", f"<html><body>{menu}<script>{page}</script></body></html>"
                 elif self.path.startswith("/api/b/movie/tok"):
@@ -875,6 +935,29 @@ class VoPlayersPages(unittest.TestCase):
         self.asked.clear()
         self.assertEqual(self.run_page(mx["vo_streams"](self.site + "/movie/6", wait_s=3))[0], [])
         self.assertEqual([p for p in self.asked if "/sources" in p], ["/miami/sources?t=6"])
+
+    def test_another_film_of_that_name(self):
+        """« Leo » (164 min), December 2026: Vidy's first server played the other one (107 min), the next one the right one."""
+        mx = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: True, SERVER_S=1)
+        judged = []
+
+        def is_it(stream):
+            judged.append((urlparse(stream.url).path, stream.headers["Referer"]))
+            return "other" not in stream.url
+        found, took = self.run_page(mx["vo_streams"](self.site + "/movie/7", wait_s=30, is_it=is_it))
+        self.assertEqual([s.url for s in found], [self.site + "/res/a1.m3u8?s=1"])
+        self.assertEqual(judged, [("/res/other.m3u8", self.site + "/"), ("/res/a1.m3u8", self.site + "/")])
+        self.assertLess(took, 15)
+        # Every server has the other one: nothing, and the page is left once its menu is done
+        found, took = self.run_page(mx["vo_streams"](self.site + "/movie/7", wait_s=30, is_it=lambda s: False))
+        self.assertEqual(found, [])
+        self.assertLess(took, 20)
+
+    def test_a_server_picked_twice(self):
+        mx = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: True, SERVER_S=1)
+        found, _ = self.run_page(mx["vo_streams"](self.site + "/movie/8", wait_s=30))
+        self.assertEqual([s.url for s in found], [self.site + "/res/a1.m3u8?s=1"])
+        self.assertEqual([p.split("/")[1] for p in self.asked if "/sources" in p], ["miami", "boise", "phoenix", "phoenix"])
 
     def test_nothing_is_known_at_once(self):
         found, took = self.run_page(self.mx["vo_streams"](self.site + "/movie/2", wait_s=30))

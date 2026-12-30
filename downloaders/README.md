@@ -56,7 +56,9 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   Vidy's page asks a title's facts to a copy of TMDB that answers 504 for minutes at a time, and then plays nothing: TMDB itself
   answers in its place (`TMDB_COPY`, `_tmdb_answer`; the key stays here). It asks its servers one after the other and waits
   for ever for one that says nothing: after 3 s of silence the next one is picked in its menu, Phoenix first, only among those with the
-  original sound (`NEXT_SERVER`: Stree 2, Mirzapur and the end of Panchayat's season 4 were there).
+  original sound (`NEXT_SERVER`: Stree 2, PK, Mirzapur and the end of Panchayat's season 4 were there). The same when a server plays
+  another film of that name (« Leo »: 107 minutes for 164): what a player gives must last what TMDB says (`_right_length`), and the
+  subtitles must end with the video (`_same_title`).
 - The sound of a VO is the film's original language (TMDB `original_language`, never a French one or a dub: `_vo_audio`; another
   language of India's for an Indian film, whose « original » differs from one source to the other: `INDIAN`), read by ffmpeg with that
   track only (`ffmpeg_download(…, more_inputs, output_args)`). Vodix's streams come from the watch page (`/watch/movie/<id>`,
