@@ -50,6 +50,8 @@ npm run sim          # the app on a simulator, towards the test Nexus of e2e/set
   version, Roku's, the last answer): a photo of it is enough to understand.
 - A real television drew a text of two lines on a single one: `words` (`source/ui.brs`) sets `width`, `wrap`, `maxLines`, then
   `lineSpacing`, one by one, and that space is a whole number of pixels.
+- The row of a `RowList` that has the focus is cut at its own height, the simulator's too (`AS_ON_ROKU`): the shadow of a card ends
+  before it (`end`, `dev/art.mjs`), else its edge shows as a line, above all in the light look.
 - A search by `id` goes into the components inside: animated nodes get an id of their own (`glide`, `source/ui.brs`).
 - Numbers over 32 bits lose their last digits: hours are sent in seconds.
 - `focusable` false on a component means that it never takes the focus back from its children.

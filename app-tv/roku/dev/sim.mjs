@@ -38,7 +38,9 @@ const AS_ON_ROKU = {
         try { for (const f of [...this.holders]) { f.notifyObservers(); f.getContainer()?.fanOutFieldToObservingTasks(f.getName().toLowerCase()) } } finally { this.telling = false }
       }
     }
-    `]],
+    `],
+  // The row that has the focus is cut at its own height (the engine lets what leaves it be seen: a shadow)
+  ['try{this.renderRowContent(e,n,i.rowItemWidth,a,i.itemRect,i)}finally{', `const own=e===this.focusIndex&&!this.motion?.rowMoved&&i.draw2D;own&&own.pushClip({x:i.rect.x-1e5,y:d,width:2e5,height:h});try{this.renderRowContent(e,n,i.rowItemWidth,a,i.itemRect,i)}finally{own&&own.popClip();`]],
 }
 function asOnRoku(file, name) {
   let text = file.toString()
