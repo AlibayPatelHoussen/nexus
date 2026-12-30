@@ -1749,13 +1749,26 @@ async def _player_page(pw):
     return browser, page
 
 
+# Vidy asks its servers one after the other, and waits for ever for one that says nothing (Reno, December 2026). Its menu
+# (« SERVEUR ») has them all: « Original audio » under the American flag, the dubs under others (Paris, Delhi, Berlin…).
+# Phoenix had what the first ones had not: Stree 2, Mirzapur, Panchayat's S4E5–E8
+SERVER_CALL = re.compile(r"^https?://[^/]+/([a-z]+)/sources\?")
+NEXT_SERVER = """([tried, first]) => {
+    const left = [...document.querySelectorAll('button')].map(b => [b.querySelector('img[src*="/flags/us."]'), b])
+        .filter(([flag]) => flag && !tried.includes(flag.title.toLowerCase()));
+    const [flag, button] = left.find(([f]) => f.title === first) || left[0] || [];
+    if (button) button.click();
+    return flag ? flag.title.toLowerCase() : null;
+}"""
+SERVER_S = 3                     # silent that long: the next one (each is asked twice, less than two seconds apart)
+TAP_S = 15                       # nothing played by then: some pages wait for a tap
 PLAYED = re.compile(r"\.m3u8$|/(?!init)[^/]+\.mp4$", re.I)        # (« init….mp4 »: the head of a playlist's pieces)
 
 
 async def vo_streams(url, wait_s=40):
     """What a VO player's page plays, as [Stream]: [] when it has not got the title, or does not answer today."""
     found, home = {}, "{0.scheme}://{0.netloc}".format(urlparse(url))
-    state = {"last": 0.0, "none": False}
+    state, tried = {"last": 0.0, "none": False, "server": 0.0}, set()
     async with async_playwright() as pw:
         browser, page = await _player_page(pw)
         t0 = time.monotonic()
@@ -1765,14 +1778,24 @@ async def vo_streams(url, wait_s=40):
                     seen_on = "{0.scheme}://{0.netloc}".format(urlparse(r.headers.get("referer") or url))
                     found.setdefault(r.url, {"User-Agent": UA, "Referer": seen_on + "/", "Origin": seen_on})
 
-            async def answered(r):
-                if r.request.resource_type in ("xhr", "fetch"):
+            def server_call(r):
+                if server := SERVER_CALL.match(r.url):
+                    tried.add(server[1])
+                    state["server"] = time.monotonic()
+
+            def ended(r):
+                if r.resource_type in ("xhr", "fetch"):
                     state["last"] = time.monotonic()
+                server_call(r)
+
+            async def answered(r):
                 if r.url.startswith(home + "/api/b/"):       # Vidlink: an empty answer, it has not got it
                     state["none"] = not (await _json_of(r) or {}).get("stream")
             page.context.on("request", asked)
             page.on("response", lambda r: asyncio.ensure_future(answered(r)))
-            page.on("requestfailed", lambda r: state.update(last=time.monotonic()) if r.resource_type in ("xhr", "fetch") else None)
+            page.on("request", server_call)
+            page.on("requestfinished", ended)
+            page.on("requestfailed", ended)
             try:
                 await page.goto(url, wait_until="domcontentloaded", timeout=25000)
             except Exception as e:
@@ -1783,8 +1806,14 @@ async def vo_streams(url, wait_s=40):
                 now = time.monotonic()
                 if now - t0 > wait_s or (state["last"] and now - t0 > 20 and now - state["last"] > 10):
                     break                # its servers have all said no
-                if not clicked and now - t0 > 15:
-                    clicked = True       # some wait for a tap
+                if len(tried) > 1 and now - state["server"] > SERVER_S:      # (the first one has said no)
+                    server = await page.evaluate(NEXT_SERVER, [sorted(tried), "Phoenix"])
+                    if not server:
+                        break
+                    tried.add(server)
+                    state.update(server=now, last=now)
+                if not clicked and not tried and now - t0 > TAP_S:      # (never Vidy's: it stops the server just picked)
+                    clicked = True
                     await page.mouse.click(640, 360)
                 await page.wait_for_timeout(250)
             for _ in range(16):          # a file alone may be an advert's: a playlist is waited for a little

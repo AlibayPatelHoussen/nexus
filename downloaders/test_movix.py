@@ -780,7 +780,8 @@ class VoPlayersPages(unittest.TestCase):
         import http.server
         import threading
         test = self
-        self.asked = []
+        self.asked, self.silent = [], threading.Event()
+        self.addCleanup(self.silent.set)
 
         class Site(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -788,15 +789,26 @@ class VoPlayersPages(unittest.TestCase):
 
             def do_GET(self):
                 test.asked.append(self.path)
+                if self.path.startswith("/reno/"):       # a server that says nothing
+                    test.silent.wait(60)
+                    return
                 page = {"/movie/1": "fetch('/api/b/movie/tok?multiLang=0').then(r => r.json()).then(d => fetch(d.stream.playlist))",
                         "/movie/2": "fetch('/api/b/movie/none')",
                         "/movie/3": "window.open('/advert'); setTimeout(() => fetch('/vd/x/index.m3u8?s=1'), 2500); fetch('/pub.mp4')"
                                     "; fetch('/vd/x/init-s1080p-v1-a1.mp4')",
                         "/movie/4": "fetch('https://copy.example/3/movie/4?append_to_response=credits,external_ids&language=fr-FR')"
                                     ".then(r => r.json()).then(d => fetch('/vd/' + d.original_title + '/index.m3u8'))",
+                        "/movie/5": "(async () => { for (const s of ['miami', 'boise', 'reno']) await fetch(`/${s}/sources?t=5`); })()"
+                                    "; document.onclick = e => { window.tapped ||= e.isTrusted; }",
+                        "/movie/6": "fetch('/miami/sources?t=6')",
                         "/tv/9/1/1": "fetch('/api/b/tv/tok/1/1?multiLang=0')"}.get(self.path.split("?")[0])
+                # Vidy's menu: a dub's server, one more with the original sound, then the one that had the title
+                menu = ("""<button onclick="fetch('/res/dub.m3u8')"><span></span>Paris</button>"""
+                        """<button onclick="fetch('/oakland/sources?t=5')"><img title="Oakland" src="/flags/us.svg">Oakland</button>"""
+                        """<button onclick="fetch('/phoenix/sources?t=5').then(() => window.tapped || fetch('/res/a1.m3u8?s=1'))">"""
+                        """<img title="Phoenix" src="/flags/us.svg">Phoenix</button>""") if self.path[:8] in ("/movie/5", "/movie/6") else ""
                 if page:
-                    status, kind, body = 200, "text/html", f"<html><body><script>{page}</script></body></html>"
+                    status, kind, body = 200, "text/html", f"<html><body>{menu}<script>{page}</script></body></html>"
                 elif self.path.startswith("/api/b/movie/tok"):
                     status, kind, body = 200, "application/json", json.dumps({"stream": {"playlist": "/hls/1/local.m3u8?h=1", "captions": [
                         {"url": "https://c/fr.srt", "language": "Français", "type": "srt"}]}})
@@ -850,6 +862,19 @@ class VoPlayersPages(unittest.TestCase):
         # TMDB does not answer: its copy is asked, as the page would
         mx["_player_page"].__globals__["_tmdb_answer"] = lambda path, query: None
         self.assertEqual(self.run_page(mx["vo_streams"](self.site + "/movie/4", wait_s=2))[0], [])
+
+    def test_a_server_that_says_nothing_holds_no_other_back(self):
+        """Vidy waits for ever for one of its servers: the others are picked in its menu (Stree 2, December 2026), which a tap
+        on the page undoes (Mirzapur)."""
+        mx = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: True, SERVER_S=1, TAP_S=1)
+        found, took = self.run_page(mx["vo_streams"](self.site + "/movie/5", wait_s=30))
+        self.assertEqual([s.url for s in found], [self.site + "/res/a1.m3u8?s=1"])
+        self.assertLess(took, 15)
+        self.assertEqual([p for p in self.asked if "/sources" in p], [f"/{s}/sources?t=5" for s in ("miami", "boise", "reno", "phoenix")])
+        # Its first server alone was asked: it may still answer, nothing is picked in its place
+        self.asked.clear()
+        self.assertEqual(self.run_page(mx["vo_streams"](self.site + "/movie/6", wait_s=3))[0], [])
+        self.assertEqual([p for p in self.asked if "/sources" in p], ["/miami/sources?t=6"])
 
     def test_nothing_is_known_at_once(self):
         found, took = self.run_page(self.mx["vo_streams"](self.site + "/movie/2", wait_s=30))
