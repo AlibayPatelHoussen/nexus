@@ -33,18 +33,22 @@ export const accountLoginLimiter = rateLimit({
 
 /**
  * Televisions asking for a code to sign in (services/tv/login.ts): one lasts 10 minutes. Nobody tries anything there,
- * and few wait at once whatever is asked: only a loop is stopped, in words made for the television's screen.
+ * and few wait at once whatever is asked: only a loop is stopped, in words made for the television's screen, and for a
+ * minute only — once put right, the app of that same television gets its code without waiting for a quarter of an hour.
  */
 export const tvCodeLimiter = rateLimit({
   ...handler,
-  limit: parseInt(process.env.TV_CODE_RATE_LIMIT_MAX || '100', 10),
-  message: { success: false, error: 'Trop de codes demandés : un nouveau dans quelques minutes.', code: 'RATE_LIMITED' },
+  windowMs: 60_000,
+  limit: parseInt(process.env.TV_CODE_RATE_LIMIT_MAX || '20', 10),
+  message: { success: false, error: 'Trop de codes demandés : un nouveau dans une minute.', code: 'RATE_LIMITED' },
 })
 
 /** … then asking every 3 seconds whether it was accepted, several televisions behind one address. */
 export const tvPollLimiter = rateLimit({
   ...handler,
-  limit: parseInt(process.env.TV_POLL_RATE_LIMIT_MAX || '1500', 10),
+  windowMs: 60_000,
+  limit: parseInt(process.env.TV_POLL_RATE_LIMIT_MAX || '100', 10),
+  message: { success: false, error: 'Trop de demandes de cette télévision : encore une minute.', code: 'RATE_LIMITED' },
 })
 
 /** Codes typed on the phone: the wrong ones are counted per account, so nobody guesses a television's code. */

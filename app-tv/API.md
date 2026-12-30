@@ -18,7 +18,7 @@ A television's session may only call `/api/tv…`, `/api/auth/(me|stream-token|r
 | `POST /api/auth/logout` `{ refreshToken }` | « Se déconnecter » |
 
 A code that comes to nothing before its 10 minutes is never replaced at once: another is asked later and later (5 s, then up to
-60 s), since Nexus stops answering whoever asks for codes in a loop (100 in 15 minutes, for one address).
+60 s), since Nexus stops answering whoever asks for codes in a loop (20 in a minute, for one address, until that minute is over).
 
 The names above that have capitals (`deviceCode`, `refreshToken`, `episodeId`, `tsHevc`) are read without them too
 (`middleware/tvNames.ts`).

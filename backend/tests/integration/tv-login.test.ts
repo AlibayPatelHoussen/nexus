@@ -132,12 +132,16 @@ describe('a television signs in by a code', () => {
     expect((await apiLimiter.getKey(from))?.totalHits).toBe(1)
   })
 
-  it('stops a television that asks for codes in a loop, in words for its screen', async () => {
+  // (a minute: the app put right meanwhile on that television must not wait for what the one before asked)
+  it('stops a television that asks for codes in a loop, for a minute, in words for its screen', async () => {
     const from = ip()
     let last = await request(app).post('/api/auth/tv/code').set('X-Forwarded-For', from).send({})
     for (let i = 0; i < 100 && last.status === 201; i++) last = await request(app).post('/api/auth/tv/code').set('X-Forwarded-For', from).send({})
     expect([last.status, last.body.code]).toEqual([429, 'RATE_LIMITED'])
-    expect(last.body.error).toMatch(/codes demandés/)
+    expect(last.body.error).toMatch(/codes demandés : un nouveau dans une minute/)
+    expect(last.headers['ratelimit-policy']).toMatch(/;w=60$/)
+    const poll = await request(app).post('/api/auth/tv/poll').set('X-Forwarded-For', from).send({}).expect(200)
+    expect(poll.headers['ratelimit-policy']).toMatch(/;w=60$/)
   })
 
   it('counts the wrong codes typed, per account', async () => {
