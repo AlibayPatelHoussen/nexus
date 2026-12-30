@@ -2,6 +2,7 @@ import fs from 'fs/promises'
 import path from 'path'
 import type { PoolClient } from 'pg'
 import { query, withTransaction } from '../config/database'
+import { LANG_FOLDER } from '../utils/libraryFolders'
 import { logger } from '../utils/logger'
 import { probe, type ProbeResult } from './transcode'
 import { tagLang, listSubtitles } from './subtitles'
@@ -114,7 +115,7 @@ export interface FilmVersion {
   duration: number | null
   /** « VF · 1080p », « MULTi · 4K », « VOSTFR · 720p » */
   label: string
-  /** « MULTi » | « VF » | « VOSTFR » | « VO » (null: not known) */
+  /** « MULTi » | « VF » | « VOSTFR » | « VOSTA » | « VO » (null: not known) */
   languages: string | null
   /** « 4K » | « 1080p » | « 720p » | « 480p »… */
   quality: string | null
@@ -124,8 +125,6 @@ export interface FilmVersion {
   /** The title itself (the others are its versions) */
   main: boolean
 }
-
-const LANG_FOLDER = /^(vf|vff|vfq|vostfr|vost|vo|multi|fr|en|truefrench)$/i
 
 /** « 4K » from the picture's size (width first: a 1920×800 film is 1080p) */
 export function qualityOf(width: number | null | undefined, height: number | null | undefined): string | null {
@@ -146,32 +145,34 @@ export function qualityInName(name: string): string | null {
   return q === '2160p' || q === '4k' || q === 'uhd' ? '4K' : q
 }
 
-/** « VOSTFR » / « MULTi » / « VF » / « VO » from a release name or its folders */
+/** « VOSTFR » / « VOSTA » / « MULTi » / « VF » / « VO » from a release name or its folders */
 export function languagesInName(rel: string): string | null {
   const words = rel.toLowerCase().split(/[^a-z0-9]+/)
   if (words.includes('multi')) return 'MULTi'
   if (words.some((w) => w === 'vostfr' || w === 'vost' || w === 'subfrench')) return 'VOSTFR'
+  if (words.includes('vosta')) return 'VOSTA'
   if (words.some((w) => ['vf', 'vff', 'vfq', 'vf2', 'french', 'truefrench', 'fr'].includes(w))) return 'VF'
   if (words.includes('vo')) return 'VO'
   return null
 }
 
-export const AUDIO_OF: Record<string, VersionAudio> = { MULTi: 'multi', VF: 'fr', VOSTFR: 'vo', VO: 'vo' }
+export const AUDIO_OF: Record<string, VersionAudio> = { MULTi: 'multi', VF: 'fr', VOSTFR: 'vo', VOSTA: 'vo', VO: 'vo' }
 
 /**
  * The languages of a file from its sound tracks: French and another one = MULTi, French only = VF,
- * another language with French subtitles = VOSTFR, without = VO. No language written in the
- * file: what the download said (its hint), else its name and folder.
+ * another language with French subtitles = VOSTFR, without = VO — VOSTA when it was downloaded so
+ * (its hint, its folder: English subtitles beside an English film make no VOSTA). No language
+ * written in the file: what the download said, else its name and folder.
  */
 export function languagesOf(p: ProbeResult | null, frenchSubs: boolean, hintLang: string | null, rel: string): string | null {
   const audio = (p?.streams ?? []).filter((s) => s.codec_type === 'audio')
   const langs = new Set(audio.map((s) => tagLang(s.tags?.language)).filter((l): l is string => !!l))
+  const hint = hintLang?.toUpperCase()
   if (langs.size) {
     if (langs.has('fr')) return langs.size > 1 ? 'MULTi' : 'VF'
-    return frenchSubs ? 'VOSTFR' : 'VO'
+    return frenchSubs ? 'VOSTFR' : hint === 'VOSTA' || languagesInName(rel) === 'VOSTA' ? 'VOSTA' : 'VO'
   }
-  const hint = hintLang?.toUpperCase()
-  if (hint === 'VF' || hint === 'VOSTFR') return audio.length > 1 ? 'MULTi' : hint
+  if (hint === 'VF' || hint === 'VOSTFR' || hint === 'VOSTA') return audio.length > 1 ? 'MULTi' : hint
   return languagesInName(rel)
 }
 

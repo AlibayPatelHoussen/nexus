@@ -3,6 +3,7 @@ import path from 'path'
 import { query } from '../config/database'
 import { AppError, NotFoundError } from '../utils/errors'
 import { libraryRoots, strictlyInside } from '../utils/fsErrors'
+import { LANG_FOLDER } from '../utils/libraryFolders'
 import { logger } from '../utils/logger'
 import { FilesService, assertNotProtected } from './files'
 import { forgetIndex } from './keyframes'
@@ -22,7 +23,6 @@ import { handOverEpisodes } from './episodeVersions'
  */
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.flv', '.ts', '.wmv'])
-const LANG_FOLDER = /^(vf|vff|vfq|vostfr|vost|vo|multi|fr|en|truefrench)$/i
 
 const inside = (p: string, dir: string) => p === dir || p.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep)
 

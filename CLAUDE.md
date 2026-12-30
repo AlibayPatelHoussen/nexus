@@ -136,7 +136,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   The same for a manga's chapters (`MANGA_SOURCES`; `libraryMangaFor`: the only manga of that name — title, original title or
   folder —, never a comic: comicstracker.py finds its own): `nexus_cli.manga_folder`; a chapter there in any form
   (`chapter_there`: .pdf, .cbz, .zip, folder of pages) is skipped. The scripts' `.nexus.json`: `title_hint` / `save_title_hint`.
-  Comics: `comicstracker.py` (comics-tracker.net, source `comics`, ids `comics:manga:<series>~t|~n|~s` or `comics:manga:<edition>`,
+  Comics: `comicstracker.py` (comics-tracker.net, source `comics`, ids `comics:manga:<series>~t|~v|~n|~s` or `comics:manga:<edition>`,
+  one title for the series the site opens anew each year when they go on with one numbering: `runs`,
   `.cbz` per album / issue, `.nexus.json` « comics » next to them); Scans' sites are anime-sama + scan-manga + comics-tracker, a comic's first (without scan-manga).
   `downloaders/` are copies of the owner's scripts with a non-interactive mode.
   `scanmanga.py` (www.scan-manga.com, ids `scanmanga:manga:<n>~<name>`, .cbz; source `scanmanga`, in the searches, not in the
@@ -161,12 +162,16 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   in `TorrentSheet`, opened on the next season (`pages/downloads/library.ts`); a manga's chapters too (`libraryChapters`: number, versions;
   albums only on comics-tracker; `chapterInLibrary`: the same edition when the site has several). The job gets `media`: `dest_path` = the folder holding
   the title (an anime from movix stays with the animes; `libraryKind` picks the library rescanned). Follows keep `followTarget`.
-  movix.py: API calls from a movix page (`MOVIX_SITE`, movix.ninja since December 2026; `PageApi`); VOSTFR without a VOSTFR player = Vodix's stream from the
-  watch page with the original audio (+ the French one for a film) + French subtitles beside it (`vo_with_subtitles`).
+  movix.py: API calls from a movix page (`MOVIX_SITE`, movix.ninja since December 2026; `PageApi`); VF, VOSTFR, else VOSTA (original sound,
+  English subtitles; `VOSTA/` folders, `LANG_FOLDER` in `utils/libraryFolders.ts`). `download_title`: the players that say the language →
+  the streams whose sound can be chosen (`take_streams`: Vodix through the watch page, purstream's « MULTI »; a film keeps the French
+  sound too) → VF: the players that say nothing / VO: the VO players of movix's page (`take_vo`, `VO_PLAYERS`: Vidy, Vidlink, Videasy; what no
+  French source has, many Indian titles). Subtitles beside the video (`_find_subtitles`: the playlist's, Vodix's, subs.wing.st's,
+  Vidlink's); none = nothing downloaded, the message says why. A dead player is left at once (`_player_gone`).
   One file per film: a language asked when the other is there joins its file (`add_language`: only the missing sound when
   the file is Vodix's video, else the film again from Vodix with both sounds, same path); subtitles `.fr.srt` then.
   The films site and movix move domains: `films.py` / `movix.py` keep the working address in `downloaders/data/<films|movix>_site.json`
-  and follow the site themselves (`site_url()`; films: redirect, « nouvelle adresse » page, addresses seen before; movix: redirect,
+  and follow the site themselves (`site_url()`; films: redirect, « nouvelle adresse » page, front page, addresses seen before; movix: redirect,
   else the address its official page gives — movix.online, « Nos URLs » —, never a domain that page lists as a clone or blocked,
   its API read in the site's own script (`api_of`); never private hosts); admins see / paste it in Réglages › Bibliothèque ›
   Site de films / movix (`services/sites.ts`, `GET|PUT /api/downloads/<films|movix>-site`, `pages/settings/SiteRows.tsx`).

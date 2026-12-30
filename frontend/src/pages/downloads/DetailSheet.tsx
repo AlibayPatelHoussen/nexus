@@ -324,6 +324,9 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
               )}
               {langsForSeason.length === 1 && <span className="text-subhead text-label2">{langName(langsForSeason[0])}</span>}
             </div>
+            {lang === 'VOSTA' && (
+              <p className="text-subhead text-label2">Son original avec des sous-titres anglais : proposé quand il n’y en a pas en français.</p>
+            )}
             {multi && (items.length
               ? <ItemPicker items={items} selected={selected} onChange={setSelected} noun={noun} />
               : <p className="text-subhead text-label2">Rien de disponible pour ce choix.</p>)}

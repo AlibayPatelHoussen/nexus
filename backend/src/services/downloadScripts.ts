@@ -37,8 +37,8 @@ const SCRIPT_FILE: Record<ScriptName, string> = {
 const ID_RULES: { source: Source; re: RegExp; kind: (m: RegExpMatchArray) => Kind }[] = [
   // manga:slug~scan_one_shot = other scans of the same page (one-shot, spin-off…)
   { source: 'anisama', re: /^anisama:(anime|manga):[a-z0-9][a-z0-9-]{0,150}(~scan[a-z0-9_-]{1,80})?$/, kind: (m) => m[1] as Kind },
-  // comics-tracker.net: a series' albums (~t), its numbered issues (~n), a scantrad series (~s), or one album alone
-  { source: 'comics', re: /^comics:manga:[a-z0-9][a-z0-9_.-]{0,150}(~[tns])?$/, kind: () => 'manga' },
+  // comics-tracker.net: a series' albums (~t, or ~v: « Vol. N »), its numbered issues (~n), a scantrad series (~s), or one album alone
+  { source: 'comics', re: /^comics:manga:[a-z0-9][a-z0-9_.-]{0,150}(~[tvns])?$/, kind: () => 'manga' },
   // www.scan-manga.com's page /11446/Warning-Beware-of-the-Dog.html: scanmanga:manga:11446~Warning-Beware-of-the-Dog
   { source: 'scanmanga', re: /^scanmanga:manga:\d{1,8}(-\d{1,8})?~[A-Za-z0-9][A-Za-z0-9_.-]{0,200}$/, kind: () => 'manga' },
   { source: 'movix', re: /^movix:(tv|movie):\d{1,10}$/, kind: (m) => (m[1] === 'tv' ? 'serie' : 'film') },

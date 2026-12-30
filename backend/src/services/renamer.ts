@@ -11,6 +11,7 @@ import { groupEpisodeVersions } from './episodeVersions'
 import { listJobs, probe } from './transcode'
 import { onDownloadFinished } from './downloads'
 import { shellQuote } from '../utils/fsErrors'
+import { LANG_FOLDER } from '../utils/libraryFolders'
 
 /**
  * The library under the names Jellyfin recognises (its « Movies » / « Shows » naming):
@@ -30,8 +31,7 @@ import { shellQuote } from '../utils/fsErrors'
 
 const VIDEO_EXTS = ['.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.flv']
 const SIDE_EXTS = ['.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx', '.sup']
-const LANG_FOLDER = /^(vf|vff|vfq|vostfr|vost|vo|multi|fr|en|truefrench)$/i
-const LANG_IN_NAME = /(?:^|[^a-z])(vff|vfq|vf|vostfr|vost|vo|multi)(?:$|[^a-z])/i
+const LANG_IN_NAME = /(?:^|[^a-z])(vff|vfq|vf|vostfr|vosta|vost|vo|multi)(?:$|[^a-z])/i
 /** A file changed less than this ago may still be written (a download) */
 const QUIET_MS = 2 * 60_000
 

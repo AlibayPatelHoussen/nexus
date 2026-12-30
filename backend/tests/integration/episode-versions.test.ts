@@ -67,6 +67,15 @@ describe('Versions of an episode (VF / VOSTFR)', () => {
     expect(page.versionLanguages).toEqual([{ label: 'VF', episodes: 3 }, { label: 'VOSTFR', episodes: 2 }])
   })
 
+  it('« VOSTA/ » (movix: English subtitles) is a language too', async () => {
+    for (const f of ['VF/Saison_1/E01.mp4', 'VOSTA/Saison_1/E01.mp4', 'VOSTA/Saison_1/E02.mp4']) write(file(f))
+    const id = await show()
+    await scanShowEpisodes(SHOW, id)
+    const page = (await request(app).get(`/api/media/${id}`).set(user)).body.data
+    expect(page.episodes[0].versions.map((v: { label: string; audio: string }) => [v.label, v.audio])).toEqual([['VF', 'fr'], ['VOSTA', 'vo']])
+    expect(page.versionLanguages).toEqual([{ label: 'VF', episodes: 1 }, { label: 'VOSTA', episodes: 2 }])
+  })
+
   it('anime-sama folders « Saison1 — VF » / « Saison1 — VOSTFR » too', async () => {
     for (const f of ['Saison1 — VOSTFR/Episode 1.mp4', 'Saison1 — VOSTFR/Episode 2.mp4', 'Saison1 — VF/Episode 1.mp4']) write(file(f))
     const id = await show()

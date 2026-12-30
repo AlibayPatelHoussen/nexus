@@ -38,6 +38,8 @@ if '--search' in args:
     if name == 'movix' and q == 'Frieren':
         out(type='result', id='movix:movie:1', source='movix', kind='film', title='Frieren')
         out(type='result', id='movix:tv:209867', source='movix', kind='serie', title='Frieren', poster_url='https://image.tmdb.org/t/p/w342/f.jpg')
+    if name == 'movix' and q == 'Panchayat':
+        out(type='result', id='movix:tv:101352', source='movix', kind='serie', title='Panchayat')
     if name == 'anisama' and q == 'Frieren':
         out(type='result', id='anisama:manga:frieren', source='anisama', kind='manga', title='Frieren')
         out(type='result', id='anisama:anime:frieren', source='anisama', kind='anime', title='Frieren')
@@ -50,6 +52,10 @@ elif '--details' in args:
             langs=[{'lang': 'VF', 'label': 'VF', 'chapters': [{'n': 1, 'pages': 138, 'label': 'Tome 1', 'downloaded': True}]}])
     elif arg('--details') == 'movix:tv:94605':
         out(type='details', id=arg('--details'), kind='serie', title='Arcane', poster_url='https://image.tmdb.org/t/p/w342/a.jpg', seasons=[])
+    elif arg('--details') == 'movix:tv:101352':     # an Indian series: no VF anywhere, French subtitles for one episode
+        out(type='details', id=arg('--details'), kind='serie', title='Panchayat', langs=['VOSTFR', 'VOSTA'], seasons=[
+            {'id': 1, 'label': 'Saison 1', 'langs': ['VOSTA'], 'episodes': [{'n': 1, 'label': 'E01', 'langs': ['VOSTA']}]},
+            {'id': 2, 'label': 'Saison 2', 'langs': ['VOSTFR', 'VOSTA'], 'episodes': [{'n': 1, 'label': 'E01', 'langs': ['VOSTFR']}]}])
     else:
         out(type='error', message='Introuvable')
         sys.exit(1)
@@ -89,7 +95,9 @@ beforeAll(async () => {
   const m = await query<{ id: string }>(
     `INSERT INTO media_items (type, title, year, tmdb_id, file_path) VALUES ('serie', 'Arcane', 2021, 94605, $1) RETURNING id`, [show])
   arcane = m.rows[0].id
-  const files = ['Arcane.S01E01.FRENCH.1080p.mkv', 'Arcane.S01E02.MULTi.1080p.mkv', 'Arcane.S01E03.mkv'].map((f) => path.join(show, 'Saison 1', f))
+  // …and an episode from movix with English subtitles
+  const files = ['Saison 1/Arcane.S01E01.FRENCH.1080p.mkv', 'Saison 1/Arcane.S01E02.MULTi.1080p.mkv', 'Saison 1/Arcane.S01E03.mkv', 'VOSTA/Saison_1/E04.mp4']
+    .map((f) => path.join(show, f))
   for (const [i, f] of files.entries()) {
     await query('INSERT INTO episodes (media_item_id, season, episode_number, file_path) VALUES ($1, 1, $2, $3)', [arcane, i + 1, f])
   }
@@ -141,6 +149,7 @@ describe('Library « Télécharger »: every site', () => {
       { season: 1, episode: 1, langs: ['VF'] },
       { season: 1, episode: 2, langs: ['VF', 'VOSTFR'] },
       { season: 1, episode: 3, langs: [] },
+      { season: 1, episode: 4, langs: ['VOSTA'] },
     ])
   })
 
@@ -149,6 +158,17 @@ describe('Library « Télécharger »: every site', () => {
     expect(res.status).toBe(200)
     expect(res.body.data.result).toEqual(expect.objectContaining({ id: 'movix:tv:94605', source: 'movix', kind: 'serie', title: 'Arcane' }))
     expect(calls().some((c) => c[0] === 'movix' && c.includes('--search'))).toBe(false)
+  })
+
+  it('its follow: in the language the site has, when there is no VF anywhere', async () => {
+    const m = await query<{ id: string }>(
+      `INSERT INTO media_items (type, title, file_path) VALUES ('serie', 'Panchayat', $1) RETURNING id`, [path.join(series, 'Panchayat')])
+    try {
+      const res = await request(app).get(`/api/downloads/follows/media/${m.rows[0].id}`).set(user)
+      expect(res.body.data).toEqual(expect.objectContaining({ sourceId: 'movix:tv:101352', lang: 'VOSTFR', season: '2' }))
+    } finally {
+      await query('DELETE FROM media_items WHERE id = $1', [m.rows[0].id])
+    }
   })
 
   it('a site without the title says so, and the sites a title cannot come from are refused', async () => {

@@ -152,7 +152,7 @@ export interface MediaVersion {
   duration:  number | null
   /** « MULTi · 1080p », « VOSTFR · 4K » */
   label:     string
-  languages: 'MULTi' | 'VF' | 'VOSTFR' | 'VO' | null
+  languages: 'MULTi' | 'VF' | 'VOSTFR' | 'VOSTA' | 'VO' | null
   quality:   string | null
   height:    number | null
   /** What can be heard: both languages, French, the original only */

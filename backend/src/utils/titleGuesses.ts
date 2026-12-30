@@ -16,7 +16,7 @@ const VIDEO_EXT = /\.(?:mp4|mkv|avi|mov|webm|m4v|flv)$/i
 
 /** Never a word of a title: from there on, the name describes the file (language, source, picture, sound) */
 const TECH = [
-  'true-?french', 'sub-?french', String.raw`multi\d?`, 'vf[fiq2]?', 'vost(?:fr|f|en)?', 'voa',
+  'true-?french', 'sub-?french', String.raw`multi\d?`, 'vf[fiq2]?', 'vost(?:fr|f|en|a)?', 'voa',
   'blu-?ray', 'b[dr]-?rip', 'web-?rip', String.raw`web[ .-]?dl`, 'hd-?light', '4k(?:-?light)?', 'hd-?tv(?:-?rip)?', 'hd-?(?:rip|cam|ts)',
   'dvd(?:-?(?:rip|scr|r|5|9))?', '(?:bd-?)?remux', 'repack', 'rerip',
   String.raw`\d{3,4}[pi]`, String.raw`\d{3,4}x\d{3,4}`, String.raw`[hx][ .]?26[45]`, 'hevc', 'avc', 'av1', 'xvid', 'divx', '(?:8|10)-?bits?',

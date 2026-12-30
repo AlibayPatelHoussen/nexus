@@ -481,7 +481,7 @@ const TOOLS: ToolDef[] = [
       saison: { type: 'string', description: 'Série / anime : numéro de saison, ex. « 2 »' },
       episodes: { type: 'string', description: 'Série / anime : « 3 », « 1-12 », « 1-5,8 » ou « tout »' },
       chapitres: { type: 'string', description: 'Manga / comic : « 1050 », « 1000-1010 » ou « tout »' },
-      langue: { type: 'string', description: 'VOSTFR, VF… (défaut : VOSTFR pour les animes, sinon la première disponible)' },
+      langue: { type: 'string', description: 'VF, VOSTFR, VOSTA (son original, sous-titres anglais)… (défaut : VOSTFR pour les animes, sinon la première disponible)' },
       type: { type: 'string', description: 'Seulement si l’utilisateur le précise, ou pour départager deux titres du même nom', enum: ['film', 'serie', 'anime', 'manga', 'youtube'] },
       annee: { type: 'string', description: 'Année du titre, seulement pour départager deux titres du même nom' },
       id: { type: 'string', description: 'Facultatif : identifiant exact renvoyé par un outil Nexus, jamais inventé' },

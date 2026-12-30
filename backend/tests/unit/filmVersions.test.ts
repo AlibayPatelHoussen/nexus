@@ -26,6 +26,16 @@ describe('film versions: what each file is', () => {
     expect(languagesOf(probe('jpn'), false, null, 'x.mkv')).toBe('VO')
   })
 
+  it('VOSTA (movix: original sound, English subtitles): said by the download or its folder, never guessed', () => {
+    expect(languagesOf(probe('hin'), false, 'VOSTA', 'Film (2022).mp4')).toBe('VOSTA')
+    expect(languagesOf(probe('hin'), false, null, 'VOSTA/Film_2022.mp4')).toBe('VOSTA')
+    expect(languagesOf(probe(undefined), false, 'VOSTA', 'x.mp4')).toBe('VOSTA')
+    expect(languagesInName('Film (2022) - VOSTA.mp4')).toBe('VOSTA')
+    // French subtitles or the French sound joined it since
+    expect(languagesOf(probe('hin'), true, 'VOSTA', 'Film (2022).mp4')).toBe('VOSTFR')
+    expect(languagesOf(probe('hin', 'fre'), false, 'VOSTA', 'Film (2022).mp4')).toBe('MULTi')
+  })
+
   it('no language in the file: the download’s hint, else the name and its folder', () => {
     expect(languagesOf(probe(undefined), false, 'VOSTFR', 'x.mkv')).toBe('VOSTFR')
     expect(languagesOf(probe(undefined, undefined), false, 'VF', 'x.mkv')).toBe('MULTi')
