@@ -40,14 +40,16 @@ await nine('rail-dark', 88, 88, glass(88, 44, 'rgba(62,62,67,.72)', 'rgba(255,25
 await nine('rail-light', 88, 88, glass(88, 44, 'rgba(255,255,255,.86)', 'rgba(0,0,0,.06)', '#fff'))
 await nine('panel-dark', 88, 88, glass(88, 44, '#2c2c30', 'rgba(255,255,255,.12)', 'rgba(255,255,255,.28)'))
 await nine('panel-light', 88, 88, glass(88, 44, '#ffffff', 'rgba(0,0,0,.06)', '#fff'))
-/** Shadows, soft, so drawn small and stretched: under a card (by its width), a button, a round one, a panel; `pad` pixels around the shape */
-for (const [name, w, h, r, pad, blur, alpha, scale] of [
-  ['250', 250, 375, 20, 90, 35, 0.55, 3], ['230', 230, 345, 20, 90, 35, 0.55, 3], ['410', 410, 231, 22, 90, 35, 0.55, 3], ['380', 380, 214, 22, 90, 35, 0.55, 3],
-  ['320', 320, 180, 22, 90, 35, 0.55, 3], ['256', 256, 144, 22, 90, 35, 0.55, 3], ['440', 440, 248, 28, 90, 35, 0.55, 3],
+/** Shadows, soft, so drawn small and stretched: under a card (by its width), a button, a round one, a panel; `pad` pixels around the shape.
+    `end`: over this far under the picture (which is 34 px higher than its shadow, Card.brs), before the end of its row, where a Roku cuts it (Shelves.brs) */
+for (const [name, w, h, r, pad, blur, alpha, scale, end] of [
+  ['250', 250, 375, 20, 90, 35, 0.55, 3, 38], ['230', 230, 345, 20, 90, 35, 0.55, 3], ['410', 410, 231, 22, 90, 35, 0.55, 3, 46], ['380', 380, 214, 22, 90, 35, 0.55, 3],
+  ['320', 320, 180, 22, 90, 35, 0.55, 3], ['256', 256, 144, 22, 90, 35, 0.55, 3, 30], ['440', 440, 248, 28, 90, 35, 0.55, 3],
   ['button', 240, 72, 36, 44, 17, 0.45, 2], ['round', 72, 72, 36, 44, 17, 0.45, 2], ['key', 86, 80, 24, 44, 17, 0.45, 2], ['panel', 392, 972, 44, 110, 45, 0.55, 4],
 ]) {
   const W = w + 2 * pad, H = h + 2 * pad
-  const body = `<defs><filter id="b" x="0" y="0" width="${W}" height="${H}" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="${blur}"/></filter></defs><rect x="${pad}" y="${pad}" width="${w}" height="${h}" rx="${r}" fill="#000" fill-opacity="${alpha}" filter="url(#b)"/>`
+  const from = pad - 34 + h, over = end && `<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="${from}" x2="0" y2="${from + end}">${[[0, 1], [0.35, 0.68], [0.7, 0.2], [1, 0]].map(([o, a]) => `<stop offset="${o}" stop-color="#fff" stop-opacity="${a}"/>`).join('')}</linearGradient><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#g)"/></mask>`
+  const body = `<defs><filter id="b" x="0" y="0" width="${W}" height="${H}" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="${blur}"/></filter>${over ?? ''}</defs><g${over ? ' mask="url(#m)"' : ''}><rect x="${pad}" y="${pad}" width="${w}" height="${h}" rx="${r}" fill="#000" fill-opacity="${alpha}" filter="url(#b)"/></g>`
   await sharp(svg(W, H, body)).resize(Math.round(W / scale), Math.round(H / scale)).png({ compressionLevel: 9 }).toFile(path.join(OUT, `lift-${name}.png`))
 }
 

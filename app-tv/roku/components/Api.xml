@@ -2,7 +2,8 @@
 <!-- The one thread that talks to Nexus and keeps the television's session (../API.md) -->
 <component name="Api" extends="Task">
   <interface>
-    <field id="request" type="node" alwaysNotify="true" />
+    <!-- { question: a Request } (source/ask.brs): never the node itself, whose answer would have it asked again -->
+    <field id="request" type="assocarray" alwaysNotify="true" />
     <!-- { address, refresh, look }: what is kept on the television; `save` changes some of it ("" forgets) -->
     <field id="saved" type="assocarray" />
     <field id="save" type="assocarray" alwaysNotify="true" />

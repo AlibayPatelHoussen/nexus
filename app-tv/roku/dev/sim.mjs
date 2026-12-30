@@ -20,13 +20,35 @@ const { ZipFile } = require('yazl')
 const APP = path.join(here, '..')
 const LIB = { 'brs.api.js': 'brs-engine/lib/brs.api.js', 'brs.worker.js': 'brs-engine/lib/brs.worker.js', 'brs-sg.js': 'brs-scenegraph/lib/brs-sg.js' }
 
-/** A Roku keeps the names of { name: … } in small letters, the engine keeps them as written: made the same here (what Nexus receives is what a television sends) */
+/** What a Roku does and the engine does not, written into the engine's files: [as it is, as on a Roku] */
+const AS_ON_ROKU = {
+  // The names of { name: … } are kept in small letters (so that Nexus receives here what a television sends)
+  'brs.worker.js': [['for(const t of e)this.set(t.name,t.value,!0,r)', 'for(const t of e)this.set(t.name,t.value,this.modeCaseSensitive,r)']],
+  // A field that holds a node is told again, its observers called, each time a field of that node changes (the engine: for a ContentNode only)
+  'brs-sg.js': [['contentChildrenChanged(e){}heldContentChanged(e){}', `contentChildrenChanged(e){}heldContentChanged(e){}
+    addParentField(f) { if (f.getName().toLowerCase() !== 'focusedchild') (this.holders ??= new Set()).add(f) }
+    removeParentField(f) { this.holders?.delete(f) }
+    static {
+      const write = this.prototype.setValue
+      this.prototype.setValue = function (...what) {
+        this.notified = false
+        write.apply(this, what)
+        if (!this.notified || this.telling || !this.holders?.size || this.shouldRendezvous()) return
+        this.telling = true
+        try { for (const f of [...this.holders]) { f.notifyObservers(); f.getContainer()?.fanOutFieldToObservingTasks(f.getName().toLowerCase()) } } finally { this.telling = false }
+      }
+    }
+    `],
+  // The row that has the focus is cut at its own height (the engine lets what leaves it be seen: a shadow)
+  ['try{this.renderRowContent(e,n,i.rowItemWidth,a,i.itemRect,i)}finally{', `const own=e===this.focusIndex&&!this.motion?.rowMoved&&i.draw2D;own&&own.pushClip({x:i.rect.x-1e5,y:d,width:2e5,height:h});try{this.renderRowContent(e,n,i.rowItemWidth,a,i.itemRect,i)}finally{own&&own.popClip();`]],
+}
 function asOnRoku(file, name) {
-  if (!name.endsWith('/brs.worker.js')) return file
-  const [engine, roku] = ['for(const t of e)this.set(t.name,t.value,!0,r)', 'for(const t of e)this.set(t.name,t.value,this.modeCaseSensitive,r)']
-  const parts = file.toString().split(engine)
-  if (parts.length !== 2) throw new Error('brs-engine has changed: asOnRoku (dev/sim.mjs) must follow')
-  return parts.join(roku)
+  let text = file.toString()
+  for (const [engine, roku] of AS_ON_ROKU[name] ?? []) {
+    if (text.split(engine).length !== 2) throw new Error(`${name} has changed: AS_ON_ROKU (dev/sim.mjs) must follow`)
+    text = text.replace(engine, () => roku)
+  }
+  return text
 }
 
 /** The app as it is installed (dev/ stays here) */
@@ -79,7 +101,7 @@ export async function simulator({ nexus, port = 0, chromiumPath, control }) {
       if (url.pathname === '/') return say('text/html', PAGE)
       if (url.pathname === '/app.zip') return say('application/zip', await pack(tv.inside && { 'nexus.json': JSON.stringify(tv.inside) }))
       if (url.pathname === '/assets/common.zip') return say('application/zip', fs.readFileSync(require.resolve('brs-scenegraph/package.json').replace('package.json', 'assets/common.zip')))
-      if (url.pathname.startsWith('/lib/')) return say('text/javascript', asOnRoku(fs.readFileSync(path.join(here, 'node_modules', LIB[url.pathname.slice(5)])), url.pathname))
+      if (url.pathname.startsWith('/lib/')) return say('text/javascript', asOnRoku(fs.readFileSync(path.join(here, 'node_modules', LIB[url.pathname.slice(5)])), url.pathname.slice(5)))
       if (control && url.pathname.startsWith('/ctl/')) return say('text/plain', await control(tv, url.pathname.slice(5), url.searchParams))
     } catch (e) { return say('text/plain', `${e.stack}\n${await tv.log().catch(() => '')}`, 500) }
     // Nexus itself: relayed, a browser only talks to its own origin

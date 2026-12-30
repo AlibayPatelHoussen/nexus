@@ -2790,6 +2790,8 @@ test('Roku app (app-tv/roku) on a simulator: its code accepted, the pages, « Ma
     await tv.shot(`${SHOTS}/roku.png`).catch(() => {})
     throw new Error(`the app never asked ${what} (${SHOTS}/roku.png)\n${tv.asked.slice(-8).join('\n')}\n${await tv.log()}`)
   }
+  /** A question asked again at once: its own answer did it (on a real Roku, app-tv/roku/README.md) */
+  const twice = () => tv.asked.filter((q) => / \/api\/(?!images|files|auth\/tv\/poll)/.test(q)).filter((q, i, all) => q === all[i - 1])
   try {
     // (nothing in progress: « Reprendre » would come before the films, its cards play at once)
     sql(`DELETE FROM refresh_tokens WHERE id IN (SELECT session_id FROM tv_devices); DELETE FROM watch_history WHERE user_id = (SELECT id FROM users WHERE username = 'alice')`)
@@ -2806,6 +2808,7 @@ test('Roku app (app-tv/roku) on a simulator: its code accepted, the pages, « Ma
     await tv.keys('left,down,ok'); await asks('GET /api/tv/page/films', 1200)
     await tv.keys('ok'); await asks(/^GET \/api\/tv\/title\//, 1200)
     const id = tv.asked.findLast((q) => q.startsWith('GET /api/tv/title/')).split('/').pop()
+    eq(twice(), [], 'each question asked once')
     const listed = () => sql(`SELECT count(*) FROM favorites f JOIN users u ON u.id = f.user_id WHERE u.username = 'alice' AND f.media_item_id = '${id}'`)
     const before = listed()
     await tv.keys('right,ok'); await asks('POST /api/tv/favorite')
@@ -2825,6 +2828,7 @@ test('Roku app (app-tv/roku) on a simulator: its code accepted, the pages, « Ma
     await tv.keys('left,down*9,ok'); await sleep(900) // (the last of the menu)
     await tv.keys('down,ok'); await asks('POST /api/auth/tv/code', 300)
     eq(sql('SELECT count(*) FROM tv_devices'), '0', 'the session is gone')
+    eq(twice(), [], 'each question asked once, opened again')
     eq(await tv.state(), 'started', 'the app is still open')
     const log = await tv.log()
     assert(!/runtime error|syntax error|type mismatch/i.test(log), log)

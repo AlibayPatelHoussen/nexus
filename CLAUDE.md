@@ -200,7 +200,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   Roku app (`app-tv/roku/`, its README: what a Roku does its own way): given by `services/tv/app.ts` as a .zip with `nexus.json` (`addresses`, home first;
   `build` = hash of its files, another one = `update` at `start`), put on the Rokus of the network by `services/tv/install.ts` (their developer page: digest,
   password sealed in `app_settings('tv_roku')`; the phone's `useInstallApp.ts` / `InstallApp.tsx`), renewed from the television (`/api/tv/app/update`). Checked with
-  `npm run check` in `app-tv/roku/dev` (own packages: `npm ci` there) and tried on its simulator (`sim.mjs`, also « Roku app » in `e2e/run.mjs`); a name with a
+  `npm run check` in `app-tv/roku/dev` (own packages: `npm ci` there) and tried on its simulator (`sim.mjs`, made to do what was seen on a real Roku: `AS_ON_ROKU`; also « Roku app » in `e2e/run.mjs`); a name with a
   capital that the app sends goes in `NAMES` (`middleware/tvNames.ts`): the television sends it in small letters.
   Android app (`app-tv/android/`, its README; Compose without its focus: pages and pieces are plain objects that get the keys, Media3 in `player/Exo.kt`): built by the CI
   (job `android`, only when its files changed: `nexus-tv-<first 12 of their Git tree>.apk`, unsigned, in the release `tv-android` once on `main`), taken by each server for its own

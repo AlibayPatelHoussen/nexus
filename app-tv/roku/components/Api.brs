@@ -30,7 +30,7 @@ sub listen()
     if m.jobs.count() > 0 then pause = 250
     msg = wait(pause, m.port)
     if type(msg) = "roSGNodeEvent" then
-      if msg.getField() = "save" then keep(msg.getData()) else receive(msg.getData())
+      if msg.getField() = "save" then keep(msg.getData()) else receive(msg.getData().question)
     else if type(msg) = "roUrlEvent" then
       received(msg)
     end if
@@ -88,6 +88,8 @@ end function
 
 sub receive(request as object)
   asked = request.getFields()
+  if asked.taken then return
+  request.taken = true
   job = { request: request, asked: asked }
   if asked.first then
     m.changes = m.changes + 1
