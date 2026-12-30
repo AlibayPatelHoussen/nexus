@@ -1613,9 +1613,9 @@ VIDEO_FILE = re.compile(r"\.(?:mp4|mkv|m4v)$", re.I)
 
 def _right_length(url, seconds, runtime, film):
     """Whether a player's video can be the title, by its length against TMDB's (minutes, 0 unknown): far shorter, it is an
-    advert; and a film lasts what it lasts, but for its long versions (« Leo », 2023: a player that goes by the name gave
-    the other one, 107 minutes for 164)."""
-    least, most = (0.75, 1.4) if film else (0.5, 1e6)
+    advert; and a film lasts what it lasts, but for its long versions (« Das Boot »: 1.4 times; « Apocalypse Now »: 1.33).
+    « Leo », 2023: a player that goes by the name gave the other one, 107 minutes for 164."""
+    least, most = (0.75, 1.5) if film else (0.5, 1e6)
     if (seconds or 0) >= max(runtime * 60 * least, 120) and (not runtime or seconds <= runtime * 60 * most):
         return True
     print(f"flux {url[:60]}: " + (f"{seconds:.0f} s, pas le titre ({runtime} min)" if seconds else "ne répond pas"))

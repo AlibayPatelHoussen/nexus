@@ -588,7 +588,8 @@ class TheSoundAsked(unittest.TestCase):
         self.assertEqual(self.player(minutes=40, runtime=90)[1], [])
         self.assertEqual(self.player(minutes=107, runtime=164)[1], [])                 # another film of that name (« Leo »)
         self.assertEqual(self.player(minutes=164, runtime=107)[1], [])
-        self.assertEqual(len(self.player(minutes=224, runtime=200)[1]), 1)             # its long version (Pushpa 2)
+        for minutes, runtime in ((224, 200), (196, 147), (208, 148)):                  # long versions: Pushpa 2, Apocalypse Now, Das Boot
+            self.assertEqual(len(self.player(minutes=minutes, runtime=runtime)[1]), 1)
         self.assertEqual(self.player(lang="VF")[1], [])                                # never taken for a French one
 
     def test_a_vo_player_s_file_or_master(self):
