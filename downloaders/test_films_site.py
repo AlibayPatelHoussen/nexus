@@ -121,6 +121,36 @@ class SiteAddressTest(unittest.TestCase):
         self.assertEqual(self.ns["site_url"](), new.base + "/770fbb7/home/zotrof")
         self.assertEqual(self.saved()["url"], new.base + "/770fbb7/home/zotrof")
 
+    # What zotrof.com showed on 30 December 2026 (HTTP 404), and the front page of tiktav.com
+    FAREWELL = ('<html><div class="pb-top"><b>zotrof</b> devient <b>tiktav</b> — cette page sera supprimée dans 24&nbsp;h : '
+                'enregistrez la nouvelle adresse <a href="https://wa.me/?text=zotrof">WhatsApp</a></div>'
+                '<main><p><s>ZOTROF</s> devient</p><h1><a class="nom" href="%s/">tiktav</a></h1></main></html>')
+    FRONT = b"<html><a href='1ca6472' data-ref='7ee7' aria-label='Entrer sur tiktav'><svg></svg></a><a href='contact'>Contact</a></html>"
+
+    def test_the_new_domain_s_front_page_is_gone_through(self):
+        new = self.site({"/": (200, self.FRONT, {}), "/1ca6472/": (302, b"", {"Location": "/1ca6472/home/tiktav"}),
+                         "/1ca6472/home/tiktav": (200, SITE % b"#", {})})
+        old = self.site({"/770fbb7/home/zotrof": (404, (self.FAREWELL % new.base).encode(), {})})
+        self.save({"url": old.base + "/770fbb7/home/zotrof"})
+        self.ns["DEFAULT_SITE_URL"] = old.base + "/770fbb7/home/zotrof"
+        self.assertEqual(self.ns["site_url"](), new.base + "/1ca6472/home/tiktav")
+        data = self.saved()
+        self.assertEqual((data["url"], data["ok"], data["lost"]), (new.base + "/1ca6472/home/tiktav", True, old.base + "/770fbb7/home/zotrof"))
+
+    def test_the_new_domain_not_ready_yet_is_kept_for_later(self):
+        """The farewell page goes within a day: what it said must not be lost with it."""
+        new = self.site({"/": (503, b"soon", {})})
+        old = self.site({"/770fbb7/home/zotrof": (404, (self.FAREWELL % new.base).encode(), {})})
+        self.save({"url": old.base + "/770fbb7/home/zotrof", "seen": ["http://127.0.0.1:%d/x" % free_port()]})
+        self.ns["DEFAULT_SITE_URL"] = old.base + "/770fbb7/home/zotrof"
+        self.ns["site_url"]()
+        self.assertFalse(self.saved()["ok"])
+        self.assertIn(new.base + "/", self.saved()["seen"])
+        old.routes.clear()
+        new.routes.update({"/": (200, self.FRONT, {}), "/1ca6472/": (200, SITE % b"#", {})})
+        self.ns["_SITE"].clear()
+        self.assertEqual(self.ns["site_url"](), new.base + "/1ca6472/")
+
     def test_the_old_domain_gone_an_address_seen_before_is_tried(self):
         new = self.site({"/770fbb7/home/zotrof": (200, SITE % b"#", {})})
         gone = "http://127.0.0.1:%d/fc3e940/home/tiprov" % free_port()

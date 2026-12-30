@@ -72,6 +72,8 @@ export interface DownloadProgress {
   item?: string; index?: number; total?: number
   percent?: number | null; downloaded_mb?: number; total_mb?: number | null; speed?: string; eta?: string
   chapter?: number; chapters_total?: number; page?: number; pages_total?: number
+  /** What the script waits for while nothing comes (torrents: « Recherche de sources… ») */
+  note?: string
   items_done?: number; items_skipped?: number; files?: string[]; errors?: string[]
   result?: { ok?: number; failed?: number; skipped?: number }
 }

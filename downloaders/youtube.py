@@ -117,29 +117,43 @@ def _result(info):
     }
 
 
-def json_search(query, limit):
-    query = query.strip()
-    single = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/)|youtu\.be/)([A-Za-z0-9_-]{11})", query)
-    if single:
-        args = ["--dump-json", "--no-playlist", "--skip-download", "--no-warnings", _video_url(single.group(1))]
-    else:
-        args = ["--dump-json", "--flat-playlist", "--no-warnings", f"ytsearch{limit or 15}:{query}"]
+def _listed(*args):
+    """(what yt-dlp lists of YouTube's videos, its last « ERROR: … » line)."""
     try:
-        r = subprocess.run([*nexus_cli.ytdlp_cmd(), *args], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([*nexus_cli.ytdlp_cmd(), "--dump-json", "--no-warnings", *args], capture_output=True, text=True, timeout=60)
     except FileNotFoundError:
         nexus_cli.fail("yt-dlp n'est pas installé")
     except subprocess.TimeoutExpired:
         nexus_cli.fail("YouTube ne répond pas")
+    videos = []
     for line in r.stdout.splitlines():
         try:
             info = json.loads(line)
         except ValueError:
             continue
         if info.get("id") and VIDEO_ID.match(info["id"]) and info.get("ie_key", "Youtube") in ("Youtube", None):
-            nexus_cli.emit("result", **_result(info))
-    if r.returncode != 0 and not r.stdout.strip():
+            videos.append(info)
+    if r.returncode != 0:
         print(r.stderr)
-        nexus_cli.fail("Recherche YouTube impossible")
+    return videos, next((l for l in reversed(r.stderr.splitlines()) if l.startswith("ERROR")), None) if r.returncode != 0 else None
+
+
+def json_search(query, limit):
+    query = query.strip()
+    single = re.search(r"(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})", query)
+    if single:
+        vid = single.group(1)
+        videos, error = _listed("--no-playlist", "--skip-download", _video_url(vid))
+        if not videos:
+            # YouTube often refuses a video's page to a server (« prove you are not a bot »), not its search: a video's
+            # id finds that very video
+            videos = [i for i in _listed("--flat-playlist", f"ytsearch5:{vid}")[0] if i["id"] == vid]
+    else:
+        videos, error = _listed("--flat-playlist", f"ytsearch{limit or 15}:{query}")
+    for info in videos:
+        nexus_cli.emit("result", **_result(info))
+    if error and not videos:
+        nexus_cli.fail(f"Recherche YouTube impossible : {nexus_cli.ytdlp_reason(error)}")
 
 
 # yt-dlp's intermediate files: separate streams (« Titre [id].f401.mp4 »), merge file (« .temp.mp4 »)

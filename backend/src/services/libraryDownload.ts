@@ -117,7 +117,7 @@ export async function libraryEpisodes(media: { id: string; file_path: string }):
     by.set(key, ep)
     const lang = describeEpisodeVersion(r, media.file_path).languages
     if (lang === 'MULTi') { ep.langs.add('VF'); ep.langs.add('VOSTFR') }
-    else if (lang === 'VF') ep.langs.add('VF')
+    else if (lang === 'VF' || lang === 'VOSTA') ep.langs.add(lang)
     else if (lang === 'VOSTFR' || lang === 'VO') ep.langs.add('VOSTFR')
     else ep.unknown = true     // nothing in its name: it may be either, it counts for both
   }
@@ -142,7 +142,7 @@ const KEEP_MS = 10 * 60_000
 /** The name its folder gives (« Breaking Bad (2008) [tmdbid-1396] », « Breaking_Bad », « Breaking.Bad.S01.MULTi… »). */
 export function folderTitle(file: string): string {
   return path.basename(file).replace(/\[[^\]]*\]|\([^)]*\)/g, ' ').replace(/[._]+/g, ' ')
-    .split(/\b(?:S\d{1,2}(?:E\d+)?|Saison|Season|(?:19|20)\d{2}|\d{3,4}p|MULTi|VOSTFR|FRENCH|TRUEFRENCH|VFF?|INTEGRALE)\b/i)[0]
+    .split(/\b(?:S\d{1,2}(?:E\d+)?|Saison|Season|(?:19|20)\d{2}|\d{3,4}p|MULTi|VOSTFR|VOSTA|FRENCH|TRUEFRENCH|VFF?|INTEGRALE)\b/i)[0]
     .replace(/\s+/g, ' ').trim()
 }
 

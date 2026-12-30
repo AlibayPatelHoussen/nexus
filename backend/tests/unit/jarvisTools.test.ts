@@ -193,9 +193,10 @@ describe('downloads', () => {
     (listDownloads as jest.Mock).mockResolvedValue([
       { id: 'a', title: 'One Piece', status: 'running', progress: { index: 2, total: 12, percent: 41.6 }, error: null, options: { season: 'saison1' } },
       { id: 'b', title: 'Dune', status: 'failed', progress: {}, error: 'Site injoignable', options: {} },
+      { id: 'c', title: 'Avatar', status: 'running', progress: { index: 1, total: 1, percent: null, note: 'Recherche de sources…' }, error: null, options: {} },
     ])
     expect(await runTool('nexus_telechargements', {}, 'owner')).toBe(
-      '- One Piece (saison1) · en cours · 2/12 · 42 % · id a\n- Dune · échoué · Site injoignable · id b')
+      '- One Piece (saison1) · en cours · 2/12 · 42 % · id a\n- Dune · échoué · Site injoignable · id b\n- Avatar · en cours · 1/1 · Recherche de sources… · id c')
     expect(await runTool('nexus_gerer_telechargement', { id: 'b', action: 'pause' }, 'owner')).toBe('« Dune » : mis en pause.')
   })
 })

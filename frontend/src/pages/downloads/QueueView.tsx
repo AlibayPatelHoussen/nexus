@@ -43,7 +43,10 @@ function ProgressLine({ d }: { d: Download }) {
   let percent: number | null = null
   let text = ''
   if (d.status === 'running') {
-    if (manga && p.pages_total) {
+    if (p.note) {                          // nothing comes yet: what is waited for (torrents)
+      percent = p.percent ?? null
+      text = p.note
+    } else if (manga && p.pages_total) {
       const chapters = p.chapters_total || p.total || 1
       const idx = (p.chapter || p.index || 1) - 1
       percent = ((idx + (p.page || 0) / p.pages_total) / chapters) * 100
@@ -52,7 +55,9 @@ function ProgressLine({ d }: { d: Download }) {
       const items = p.total && p.total > 1 ? ((p.index || 1) - 1 + p.percent / 100) / p.total * 100 : p.percent
       percent = items
       const mb = p.downloaded_mb != null ? `${Math.round(p.downloaded_mb)}${p.total_mb ? `/${Math.round(p.total_mb)}` : ''} Mo` : ''
-      text = [p.total && p.total > 1 ? `${p.item} (${p.index}/${p.total})` : p.item, mb, p.speed, p.eta && `${p.eta} restantes`].filter(Boolean).join(' · ')
+      const figures = [mb, p.speed, p.eta && `${p.eta} restantes`]
+      // One file: the row already names it, and a torrent's long name left no room for the figures on a phone
+      text = (p.total && p.total > 1 ? [`${p.item} (${p.index}/${p.total})`, ...figures] : [...figures, p.item]).filter(Boolean).join(' · ')
     } else {
       text = p.item ? `${p.item} · préparation…` : 'Préparation…'
     }
@@ -161,7 +166,8 @@ function Row({ d, onAction }: { d: Download; onAction: (d: Download, a: Action) 
           <KindBadge kind={d.kind} source={d.source_script} className="shrink-0" />
         </div>
         <p className="text-subhead text-label2 truncate">{[describe(d) || (video ? 'Vidéo' : 'Film'), SOURCE_INFO[d.source_script]?.site].filter(Boolean).join(' · ')}</p>
-        {d.status === 'running' ? <ProgressLine d={d} /> : <p className="text-caption text-label2 truncate mt-0.5">{statusText(d)}</p>}
+        {d.status === 'running' ? <ProgressLine d={d} />
+          : <p className={cn('text-caption text-label2 mt-0.5', d.error ? 'line-clamp-3' : 'truncate')}>{statusText(d)}</p>}
       </div>
       {!phone && (
         <div className="flex items-center gap-1 shrink-0">

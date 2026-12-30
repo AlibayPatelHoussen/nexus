@@ -1,114 +1,221 @@
-"""movix.py helpers (no network): run with python3 -m unittest discover downloaders"""
+"""movix.py (no network): run with python3 -m unittest discover downloaders"""
+import asyncio
+import io
 import json
 import os
 import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
 import time
+import types
 import unittest
+from unittest import mock
+from urllib.parse import urlparse
 
-SRC = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "movix.py"), encoding="utf-8").read()
-ns = {"re": re, "time": time}
-for name in ("_aired", "_lang_links", "_ep_langs"):
-    i = SRC.index(f"def {name}")
-    exec(SRC[i:SRC.index("\ndef ", i + 5)], ns)
-ns["LANG_KEYS"] = eval(re.search(r"LANG_KEYS = (\{.*?\})\n", SRC).group(1))
-aired, lang_links, ep_langs = ns["_aired"], ns["_lang_links"], ns["_ep_langs"]
-
-
-class Aired(unittest.TestCase):
-    def test_announced_episodes_are_not_out(self):
-        self.assertTrue(aired({"title": "E01 - Décision qui fâche", "air_date": "2025-10-16"}))
-        self.assertFalse(aired({"title": "E01 - Épisode 1", "air_date": "2099-01-01"}))
-        self.assertFalse(aired({"title": "E03 - Épisode 3", "air_date": ""}))   # TMDB placeholder, no date
-        self.assertTrue(aired({"title": "E03 - Le retour", "air_date": ""}))
-
-
-
-class Languages(unittest.TestCase):
-    def test_fstream_episode(self):
-        ep = {"number": 1, "title": "x", "languages": {
-            "VF": [], "VOSTFR": [{"url": "https://fsvid.lol/e/a", "player": "Premium"}, {"url": "https://uqload.vc/b"}],
-            "VOENG": [{"url": "https://x/c"}], "Default": [{"url": "https://x/d"}]}}
-        self.assertEqual(lang_links(ep), {"VF": [], "VOSTFR": ["https://fsvid.lol/e/a", "https://uqload.vc/b"]})
-        self.assertEqual(ep_langs(lang_links(ep)), ["VOSTFR"])
-
-    def test_wiflix_film_and_unknown(self):
-        self.assertEqual(lang_links({"players": {"vf": ["https://a/1", "https://a/1"], "vostfr": []}}),
-                         {"VF": ["https://a/1"], "VOSTFR": []})
-        self.assertIsNone(ep_langs({"VF": [], "VOSTFR": []}))     # no source knows: both offered
-        self.assertIsNone(ep_langs(None))
-
-
-def grab(name, **env):
-    """One top-level function of movix.py (async too), run with the names it needs (no playwright / network)."""
-    lines = SRC.splitlines()
-    start = next(i for i, l in enumerate(lines) if re.match(rf"(async )?def {name}\(", l))
-    end = next((i for i in range(start + 1, len(lines)) if lines[i] and not lines[i][0].isspace()), len(lines))
-    scope = {"re": re, "os": os, **env}
-    for helper in ("_lang_of", "_for_lang"):
-        if helper != name:
-            h = next(i for i, l in enumerate(lines) if l.startswith(f"def {helper}("))
-            e = next(i for i in range(h + 1, len(lines)) if lines[i] and not lines[i][0].isspace())
-            exec("\n".join(lines[h:e]), scope)
-    exec("\n".join(lines[start:end]), scope)
-    return scope[name]
-
-
-class AskedLanguageOnly(unittest.TestCase):
-    """« VOSTFR » chosen, the VOSTFR players failed: movix fell back on the VF (owner, December 2026)."""
-    PURSTREAM = {"sources": [{"name": "Purstream VF 1080p", "url": "https://p/vf.m3u8"},
-                             {"name": "Purstream VOSTFR", "url": "https://p/vostfr.m3u8"}]}
-
-    def test_source_names(self):
-        lang_of = grab("_lang_of")
-        self.assertEqual([lang_of(n) for n in ("Purstream VF", "VFF 1080p", "TRUEFRENCH", "VOSTFR", "SUBFRENCH", "VO",
-                                                "link_0_uqload.net", "link_2_vf-stream.com", "MULTi", "")],
-                         ["VF", "VF", "VF", "VOSTFR", "VOSTFR", "VOSTFR", None, None, None, None])
-        for_lang = grab("_for_lang")
-        src = [{"name": "link_0_uqload.net"}, {"name": "Purstream VF"}, {"name": "Purstream VOSTFR"}]
-        self.assertEqual([x["name"] for x in for_lang(src, "VOSTFR")], ["Purstream VOSTFR"])
-        self.assertEqual([x["name"] for x in for_lang(src, "VF")], ["Purstream VF", "link_0_uqload.net"])
-
-    def test_episode_purstream(self):
-        answer = {}
-        url = grab("get_purstream_url", get_json=lambda *a, **k: answer, MOVIX_API="https://api")
-        answer.update(self.PURSTREAM)
-        self.assertEqual(url(1, 1, 1, lang="vostfr"), "https://p/vostfr.m3u8")
-        self.assertEqual(url(1, 1, 1, lang="vf"), "https://p/vf.m3u8")
-        answer["sources"] = self.PURSTREAM["sources"][:1]           # VF only
-        self.assertIsNone(url(1, 1, 1, lang="vostfr"))               # before: the VF one
-        answer["sources"] = [{"name": "Source 1", "url": "https://p/x.m3u8"}]   # says nothing: the French dub
-        self.assertEqual(url(1, 1, 1, lang="vf"), "https://p/x.m3u8")
-        self.assertIsNone(url(1, 1, 1, lang="vostfr"))
-
-    def test_film(self):
-        import asyncio
-        tried = []
-
-        async def embed(u, out):
-            tried.append(u)
-            return False
-        sources = [{"name": "link_0_uqload.net", "url": "https://uqload/e"}, {"name": "Purstream VF", "url": "https://p/vf.m3u8"}]
-        movie = grab("download_movie", get_movie_sources=lambda _: sources, step=lambda *_: None,
-                     run_ffmpeg=lambda *a: tried.append(a[0]), download_from_embed=embed, MOVIX_SITE="https://movix.ninja")
-        asyncio.run(movie(7, "Film", "VOSTFR", "/nonexistent/out.mp4"))
-        self.assertEqual(tried, [])                  # before: uqload, the VF stream, then movix's player (VF)
-        asyncio.run(movie(7, "Film", "VF", "/nonexistent/out.mp4"))
-        self.assertEqual(tried, ["https://p/vf.m3u8", "https://uqload/e", "https://movix.ninja/watch/movie/7"])
-
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nexus_cli  # noqa: E402
 
 try:
     from playwright.async_api import async_playwright
 except ImportError:          # not installed with the CI's Python
     async_playwright = None
 
+PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "movix.py")
+with open(PATH, encoding="utf-8") as _f:
+    CODE = compile(_f.read(), PATH, "exec")
+# Never the network (and the CI's Python has no requests): a test gives its own answers
+NO_REQUESTS = types.SimpleNamespace(Session=lambda: types.SimpleNamespace(headers={}), RequestException=OSError)
 
-def grab_class(name, **env):
-    lines = SRC.splitlines()
-    start = next(i for i, l in enumerate(lines) if l.startswith(f"class {name}"))
-    end = next(i for i in range(start + 1, len(lines)) if lines[i] and not lines[i][0].isspace())
-    scope = dict(env)
-    exec("\n".join(lines[start:end]), scope)
-    return scope[name]
+
+def movix(**env):
+    """movix.py's names, from a fresh copy of the script, with `env` in place of what it would call."""
+    stubs = {"requests": NO_REQUESTS}
+    if async_playwright is None:
+        stubs |= {"playwright": types.ModuleType("playwright"), "playwright.async_api": types.SimpleNamespace(async_playwright=None)}
+    scope = {"__name__": "movix", "__file__": PATH}
+    with mock.patch.dict(sys.modules, stubs), mock.patch("os.makedirs"):
+        exec(CODE, scope)
+    scope.update({"print": lambda *a, **k: None, **env})
+    return scope
+
+
+class Answers:
+    """movix's API: what it answers by address (None: 404), and what it was asked."""
+
+    def __init__(self, **by_path):
+        self.by_path, self.asked = by_path, []
+
+    def __call__(self, path, params=None):
+        self.asked.append((path, params))
+        return self.by_path.get(path.strip("/").split("/")[0])
+
+
+class Aired(unittest.TestCase):
+    def test_announced_episodes_are_not_out(self):
+        aired = movix()["_aired"]
+        self.assertTrue(aired({"title": "E01 - Décision qui fâche", "air_date": "2025-10-16"}))
+        self.assertFalse(aired({"title": "E01 - Épisode 1", "air_date": "2099-01-01"}))
+        self.assertFalse(aired({"title": "E03 - Épisode 3", "air_date": ""}))   # TMDB placeholder, no date
+        self.assertTrue(aired({"title": "E03 - Le retour", "air_date": ""}))
+
+
+class Languages(unittest.TestCase):
+    mx = movix()
+
+    def test_fstream_episode(self):
+        links = self.mx["_lang_links"]({"number": 1, "title": "x", "languages": {
+            "VF": [], "VOSTFR": [{"url": "https://fsvid.lol/e/a", "player": "Premium"}, {"url": "https://uqload.vc/b"}],
+            "VOENG": [{"url": "https://x/c"}], "Default": [{"url": "https://x/d"}]}})
+        self.assertEqual(links, {"VF": [], "VOSTFR": ["https://fsvid.lol/e/a", "https://uqload.vc/b"], "?": ["https://x/d"]})
+        self.assertEqual(self.mx["_ep_langs"](links), ["VOSTFR"])
+
+    def test_wiflix_film_and_unknown(self):
+        self.assertEqual(self.mx["_lang_links"]({"players": {"vf": ["https://a/1", "https://a/1"], "vostfr": []}}),
+                         {"VF": ["https://a/1"], "VOSTFR": [], "?": []})
+        self.assertIsNone(self.mx["_ep_langs"]({"VF": [], "VOSTFR": [], "?": []}))     # no source knows: both offered
+        self.assertIsNone(self.mx["_ep_langs"](None))
+
+    def test_subtitles_make_a_language_of_the_vo(self):
+        langs = self.mx["_ep_langs"]
+        self.assertEqual(langs({"VF": ["https://a"], "VOSTFR": [], "?": []}, {"fr", "en"}), ["VF", "VOSTFR", "VOSTA"])
+        self.assertEqual(langs(None, {"en"}), ["VOSTA"])                                # Panchayat
+        self.assertEqual(langs({"VF": [], "VOSTFR": ["https://a"], "?": []}, {"en"}), ["VOSTFR"])   # a VOSTFR player: no VOSTA
+        # A season sampled: players that say nothing, streams with several sounds, Vodix's labels
+        nothing = {"VF": [], "VOSTFR": [], "MULTI": [], "?": []}
+        self.assertEqual(langs({**nothing, "?": ["https://a"]}), ["VF"])
+        self.assertEqual(langs({**nothing, "MULTI": ["https://a"]}, {"fr"}), ["VF", "VOSTFR"])
+        self.assertEqual(langs(nothing, (), {"MULTI"}), ["VF", "VOSTFR"])
+        self.assertIsNone(langs(nothing))
+
+    def test_source_names(self):
+        self.assertEqual([self.mx["_lang_of"](n) for n in (
+            "Purstream VF", "VFF 1080p", "TRUEFRENCH", "VOSTFR", "SUBFRENCH", "VO", "pulse | 1080p | VOSTFR",
+            "link_0_uqload.net", "link_2_vf-stream.com", "pulse | 1080p | MULTI", "")],
+            ["VF", "VF", "VF", "VOSTFR", "VOSTFR", "VOSTFR", "VOSTFR", None, None, None, None])
+
+
+class Players(unittest.TestCase):
+    """Every source asked, each player under its language (movix's answers, December 2026, shortened)."""
+    PULSE = "https://zebi.senpai-stream.club/movie/864692/master.m3u8"
+
+    def players(self, *ref, **answers):
+        api = Answers(**answers)
+        mx = movix(_api=api)
+        return mx["title_players"](*ref), api.asked
+
+    def test_a_film_links_knows(self):
+        # « data » is one object for a film: read as a list, it stopped every film /links had
+        links = {"success": True, "type": "movie", "data": {"id": "155", "links": [
+            "https://bysebuho.com/e/1", {"url": "https://neocine.embedseek.com/#2", "added_at": "2026-06-25T03:05:57.504Z"}]}}
+        found, asked = self.players(155, links=links)
+        self.assertEqual(found, {"VF": [], "VOSTFR": [], "MULTI": [], "?": ["https://bysebuho.com/e/1", "https://neocine.embedseek.com/#2"]})
+        self.assertIn(("/links/movie/155", None), asked)
+        self.assertIn(("/purstream/movie/155/stream", None), asked)
+
+    def test_purstream_without_links(self):
+        # Before: purstream was only asked when /links had something (Pathaan, RRR: it has not)
+        found, _ = self.players(864692, purstream={"purstream_id": 8951, "sources": [
+            {"url": self.PULSE, "name": "pulse | 1080p | MULTI", "format": "m3u8"}]})
+        self.assertEqual(found["MULTI"], [self.PULSE])
+        found, _ = self.players(579974, purstream={"sources": [{"url": self.PULSE, "name": "pulse | 1080p | VOSTFR"}]})
+        self.assertEqual((found["VOSTFR"], found["?"]), ([self.PULSE], []))
+
+    def test_each_player_once_under_the_language_a_source_says(self):
+        found, _ = self.players(
+            864692, wiflix={"success": True, "players": {"vf": [{"name": "uqload.vc", "url": "https://uqload.vc/1"}], "vostfr": []}},
+            fstream={"success": True, "players": {"VFQ": [], "VFF": [], "VOSTFR": [{"url": "https://vidzy.org/2"}],
+                                                  "Default": [{"url": "https://uqload.vc/1"}, {"url": "https://filemoon.sx/3"}]}},
+            tmdb={"player_links": [{"decoded_url": "https://vidoza.net/4", "language": "French"}, {"clone_url": "https://filemoon.sx/3"}]})
+        self.assertEqual(found, {"VF": ["https://uqload.vc/1"], "VOSTFR": ["https://vidzy.org/2"], "MULTI": [],
+                                 "?": ["https://filemoon.sx/3", "https://vidoza.net/4"]})
+
+    def test_an_episode(self):
+        season = {"success": True, "episodes": {"1": {"languages": {"VF": [{"url": "https://uqload.vc/1"}], "VOSTFR": [{"url": "https://uqload.vc/2"}]}},
+                                                "2": {"languages": {"VOSTFR": [{"url": "https://uqload.vc/3"}]}}}}
+        links = {"success": True, "data": [{"season_number": 1, "episode_number": 1, "links": ["https://voe.sx/4"]}]}
+        coflix = {"current_episode": {"player_links": [{"decoded_url": "https://vidoza.net/5", "language": "French"}]}}
+        found, asked = self.players(76479, 1, 1, fstream=season, links=links, tmdb=coflix)
+        self.assertEqual(found, {"VF": ["https://uqload.vc/1"], "VOSTFR": ["https://uqload.vc/2"], "MULTI": [],
+                                 "?": ["https://voe.sx/4", "https://vidoza.net/5"]})
+        self.assertIn(("/links/tv/76479", {"season": 1, "episode": 1}), asked)
+        # In VOSTFR only: a player that says nothing is no VF (it was taken for one, and for the other)
+        found, _ = self.players(76479, 1, 2, fstream=season, links=links, tmdb=coflix)
+        self.assertEqual(found, {"VF": [], "VOSTFR": ["https://uqload.vc/3"], "MULTI": [], "?": []})
+
+
+class OneTitle(unittest.TestCase):
+    """The order of the sources, and never another language than the one asked (owner, December 2026: a VF for a VOSTFR)."""
+    PLAYERS = {"VF": ["vf"], "VOSTFR": ["vostfr"], "MULTI": ["https://p/multi.m3u8"], "?": ["untold"]}
+
+    def title(self, lang, players=None, labels=(), good=(), why="VO sur movix, mais sans sous-titres français", ref=(7, None, None), both=True,
+              original="en", out=True):
+        tried = []
+        with tempfile.TemporaryDirectory() as d:
+            part = os.path.join(d, ".part-film.mp4")
+
+            def write(name):
+                with open(part, "w") as f:
+                    f.write(name)
+
+            async def embeds(urls, out):
+                tried.extend(urls)
+                return any(u in good and (write(u) or True) for u in urls)
+
+            async def page(url):
+                tried.append(url)
+                return [("https://vodix.top/m/index.m3u8", "MULTI")]
+
+            async def streams(found, part, final, asked, original, query, item, both):
+                tried.append((asked, [label for _, label in found], query, both))
+                return write("stream") if "stream" in good else why if found else None
+
+            async def vo(part, final, asked, ref, original, item, runtime):
+                tried.append(("lecteurs VO", asked, ref, original, runtime))
+                return write("vo") if "vo" in good else "Aucun lecteur VO : réessaie plus tard"
+            mx = movix(title_players=lambda *r: {**{"VF": [], "VOSTFR": [], "MULTI": [], "?": []}, **(self.PLAYERS if players is None else players)},
+                       vodix_labels=lambda *r: set(labels), _try_embeds=embeds, vodix_streams=page, take_streams=streams, take_vo=vo)
+            why = asyncio.run(mx["download_title"](part, os.path.join(d, "film.mp4"), lang, ref, original, "Film", both=both, runtime=90, out=out))
+        return tried, why
+
+    def test_vf(self):
+        tried, why = self.title("VF", labels=["MULTI"])
+        self.assertEqual(tried, ["vf", "https://movix.ninja/watch/movie/7", ("VF", ["MULTI", "MULTI"], (7, None, None), True), "untold"])
+        self.assertIsNone(why)                                       # tried: « Aucune source en VF n'a fonctionné »
+        self.assertEqual(self.title("VF", good=["vf"])[0], ["vf"])
+        self.assertEqual(self.title("VF", good=["stream"]), (["vf", ("VF", ["MULTI"], (7, None, None), True)], None))
+
+    def test_vostfr_never_a_vf_nor_an_untold_player(self):
+        tried, why = self.title("VOSTFR", labels=["VO"], ref=(7, 2, 3), both=False)
+        self.assertEqual(tried, ["vostfr", "https://movix.ninja/watch/tv/7/s/2/e/3", ("VOSTFR", ["MULTI", "MULTI"], (7, 2, 3), False)])
+        self.assertEqual(why, "VO sur movix, mais sans sous-titres français")
+        # The page of movix is not opened for what Vodix does not have
+        self.assertEqual(self.title("VOSTFR", labels=["VF"])[0], ["vostfr", ("VOSTFR", ["MULTI"], (7, None, None), True)])
+        self.assertEqual(self.title("VOSTA", labels=["VF"])[0], [("VOSTA", ["MULTI"], (7, None, None), True)])
+
+    def test_the_vo_players_for_what_no_french_source_has(self):
+        nothing = "Pas encore disponible sur movix"
+        ref = (101352, 1, 1)                                          # Panchayat
+        asked = ("VOSTFR", [], ref, False)
+        tried, why = self.title("VOSTFR", players={}, ref=ref, both=False, original="hi")
+        self.assertEqual((tried, why), ([asked, ("lecteurs VO", "VOSTFR", ref, "hi", 90)], "Aucun lecteur VO : réessaie plus tard"))
+        self.assertIsNone(self.title("VOSTFR", players={}, ref=ref, both=False, original="hi", good=["vo"])[1])
+        # Its French sound is there: said
+        for players in ({"VF": ["vf"]}, {"?": ["untold"]}):
+            self.assertEqual(self.title("VOSTFR", players=players, original="hi")[1], "Aucun lecteur VO : réessaie plus tard, ou prends-le en VF")
+            self.assertIsNone(self.title("VOSTFR", players=players, original="hi", good=["vo"])[1])
+        # Not when the VO was there but for its subtitles, nor for a French title, nor for an episode to come
+        self.assertEqual(self.title("VOSTFR", labels=["VO"])[1], "VO sur movix, mais sans sous-titres français")
+        self.assertEqual(self.title("VOSTFR", players={}, ref=ref, both=False, original="fr"), ([asked], nothing))
+        self.assertEqual(self.title("VOSTFR", players={}, ref=ref, both=False, out=False), ([asked], nothing))
+        self.assertEqual(self.title("VF", players={}, ref=ref, both=False)[1], nothing)
+
+    def test_why_there_is_no_vf(self):
+        self.assertEqual(self.title("VF", players={}), ([("VF", [], (7, None, None), True)], "Pas encore disponible sur movix"))
+        self.assertEqual(self.title("VF", players={"VOSTFR": ["vostfr"]})[1], "Pas de VF sur movix pour ce titre")
+        self.assertEqual(self.title("VF", players={}, labels=["VO"])[1], "Pas de VF sur movix pour ce titre")
 
 
 @unittest.skipIf(async_playwright is None, "playwright missing")
@@ -125,10 +232,7 @@ class ApiThroughThePage(unittest.TestCase):
         return f"http://127.0.0.1:{srv.server_port}"
 
     def test_the_site_page_makes_the_calls(self):
-        import asyncio
-        import atexit
         import http.server
-        import threading
         import urllib.error
         import urllib.request
         from concurrent.futures import ThreadPoolExecutor
@@ -164,9 +268,7 @@ class ApiThroughThePage(unittest.TestCase):
         api_base = self.serve(Api) + "/api"
         with self.assertRaises(urllib.error.HTTPError):                  # before: the script itself
             urllib.request.urlopen(api_base + "/fstream/movie/603", timeout=10)
-        PageApi = grab_class("PageApi", asyncio=asyncio, threading=threading, atexit=atexit,
-                             async_playwright=async_playwright, UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", print=lambda *a: None)
-        api = PageApi(site)
+        api = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test")["PageApi"](site)
         self.addCleanup(api.close)
         status, text = api.get(api_base + "/fstream/movie/603")
         if status is None and api.page is None:
@@ -178,88 +280,6 @@ class ApiThroughThePage(unittest.TestCase):
         self.assertEqual(api.get(api_base + "/missing/tv/1")[0], 404)
 
 
-
-class FrenchSubtitles(unittest.TestCase):
-    """VOSTFR without a VOSTFR player: the VO with subs.wing.st's French subtitles (what movix's site shows)."""
-
-    @staticmethod
-    def srt(n, last_end, enc="utf-8"):
-        step = last_end / n
-        t = lambda x: f"{int(x) // 3600:02d}:{int(x) // 60 % 60:02d}:{int(x) % 60:02d},000"
-        cues = [f"{i + 1}\r\n{t(i * step)} --> {t((i + 1) * step)}\r\nRéplique {i + 1}\r\n" for i in range(n)]
-        return "\r\n".join(cues).encode(enc)
-
-    def helpers(self, files, asked):
-        class Res:
-            def __init__(self, body, status=200):
-                self.content, self.status_code = body, status
-
-            def json(self):
-                return json.loads(self.content)
-
-        def fetch(url, **kw):
-            asked.append((url, kw.get("params")))
-            if url == "https://subs.wing.st/subtitles":
-                return Res(json.dumps({"total": len(files), "subtitles": [f for f, _ in files]}).encode())
-            body = next((b for f, b in files if f["url"] == url), None)
-            return Res(body or b"not found", 200 if body else 404)
-        env = {"SUBS_API": "https://subs.wing.st/subtitles", "SUBS_HOST": "https://subs.wing.st/", "UA": "ua", "requests": None}
-        for name in ("_srt_text", "_srt_end"):
-            env[name] = grab(name, **env, SRT_TIMES=re.compile(r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})"))
-        return grab("french_subtitles", **env), fetch
-
-    def test_the_french_file_of_the_same_cut(self):
-        entry = lambda n, lang="fr", host="https://subs.wing.st/sub/": {"url": f"{host}{n}", "language": lang, "type": "srt"}
-        files = [
-            (entry("en", "en"), self.srt(40, 7600)),
-            (entry("short"), self.srt(40, 4000)),             # another cut (or another film)
-            (entry("long"), self.srt(40, 8300)),              # ends after the video: a longer cut
-            (entry("other-host", host="https://evil.example/"), self.srt(40, 7500)),
-            (entry("broken"), b"<html>oops</html>"),
-            (entry("good"), self.srt(40, 7500, "cp1252")),    # Windows-1252, the right one
-        ]
-        asked = []
-        french_subtitles, fetch = self.helpers(files, asked)
-        text = french_subtitles(603, duration=8160, fetch=fetch)
-        self.assertIn("Réplique 40", text)
-        self.assertIn("02:05:00,000", text)                     # the one ending at 7500 s
-        self.assertEqual(asked[0][1], {"type": "movie", "tmdb": 603})
-        self.assertNotIn("https://evil.example/other-host", [u for u, _ in asked])
-        self.assertNotIn("https://subs.wing.st/sub/en", [u for u, _ in asked])
-
-    def test_episode_and_nothing(self):
-        asked = []
-        french_subtitles, fetch = self.helpers([], asked)
-        self.assertIsNone(french_subtitles(1396, 1, 2, fetch=fetch))
-        self.assertEqual(asked[0][1], {"type": "tv", "tmdb": 1396, "season": 1, "episode": 2})
-
-    def test_file_name(self):
-        f = grab("subtitles_file")
-        self.assertEqual(f("/media/films/VOSTFR/matrix_1999.mp4"), "/media/films/VOSTFR/matrix_1999.fr.default.srt")
-
-
-
-def vo_scope(**env):
-    """movix.py's « VOSTFR from the VO » section, with what it uses (no playwright / network)."""
-    import asyncio
-    import html
-    from urllib.parse import urljoin, urlparse
-    import nexus_cli
-    start = SRC.index("# ── VOSTFR from the VO")
-    end = SRC.index("_CURRENT_ITEM = ")
-    import shutil
-    import subprocess
-    scope = {"re": re, "os": os, "html": html, "time": time, "asyncio": asyncio, "json": json, "urljoin": urljoin,
-             "urlparse": urlparse, "nexus_cli": nexus_cli, "requests": None, "UA": "ua", "MOVIX_SITE": "https://movix.ninja",
-             "async_playwright": async_playwright, "step": lambda *a: None, "french_subtitles": lambda *a, **k: None,
-             "shutil": shutil, "subprocess": subprocess, "subtitles_file": grab("subtitles_file"), "_ALLOW_PRIVATE": False}
-    for name in ("_srt_text", "_srt_end"):
-        scope[name] = grab(name, SRT_TIMES=re.compile(r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})"))
-    exec(SRC[start:end], scope)
-    scope.update(env)
-    return scope
-
-
 # The Dark Knight on Vodix (owner's server, December 2026), shortened
 MASTER = """#EXTM3U
 #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="VFF [DTS-HD MA 5.1]",LANGUAGE="fre",DEFAULT=YES,AUTOSELECT=YES,URI="stream-1.m3u8"
@@ -267,7 +287,8 @@ MASTER = """#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=30362644,AVERAGE-BANDWIDTH=6536271,CODECS="hvc1.2.4.L150.90,mp4a.40.2",RESOLUTION=3840x2160,VIDEO-RANGE=PQ,AUDIO="group_audio"
 stream-0.m3u8
 """
-BASE = "https://vodix.top/media/9ph/e1f/tok/index.m3u8?v=0"
+HOME = "https://vodix.top/media/9ph/e1f/tok/"
+BASE = HOME + "index.m3u8?v=0"
 
 
 def vtt(n, lang="Réplique"):
@@ -286,118 +307,333 @@ class Res:
         return json.loads(self.content)
 
 
-class VostfrFromTheVo(unittest.TestCase):
-    """The Dark Knight, December 2026: no VOSTFR player anywhere; movix plays it in VO with French
-    subtitles. Vodix's « MULTi » stream has the English audio next to the French one, and French text."""
+class Subtitles(unittest.TestCase):
+    """The VO's subtitles from subs.wing.st, the ones movix's site lays over its players."""
+
+    @staticmethod
+    def srt(n, last_end, enc="utf-8"):
+        step = last_end / n
+        t = lambda x: f"{int(x) // 3600:02d}:{int(x) // 60 % 60:02d}:{int(x) % 60:02d},000"
+        cues = [f"{i + 1}\r\n{t(i * step)} --> {t((i + 1) * step)}\r\nRéplique {i + 1}\r\n" for i in range(n)]
+        return "\r\n".join(cues).encode(enc)
+
+    @staticmethod
+    def entry(name, lang="fr", host="https://subs.wing.st/sub/"):
+        return {"url": f"{host}{name}", "language": lang, "type": "srt"}
+
+    @staticmethod
+    def site(files):
+        asked = []
+
+        def fetch(url, **kw):
+            asked.append((url, kw.get("params")))
+            if url == "https://subs.wing.st/subtitles":
+                return Res(json.dumps({"total": len(files), "subtitles": [f for f, _ in files]}))
+            body = next((b for f, b in files if f["url"] == url), None)
+            return Res(body or b"not found", 200 if body else 404)
+        return fetch, asked
+
+    def test_the_file_of_the_same_cut(self):
+        fetch, asked = self.site([
+            (self.entry("en", "en"), self.srt(40, 7600)),
+            (self.entry("short"), self.srt(40, 4000)),             # another cut (or another film)
+            (self.entry("long"), self.srt(40, 8300)),              # ends after the video: a longer cut
+            (self.entry("other-host", host="https://evil.example/"), self.srt(40, 7500)),
+            (self.entry("broken"), b"<html>oops</html>"),
+            (self.entry("good"), self.srt(40, 7500, "cp1252")),    # Windows-1252, the right one
+        ])
+        mx = movix()
+        text = mx["site_subtitles"]("fr", 603, duration=8160, fetch=fetch)
+        self.assertIn("Réplique 40", text)
+        self.assertIn("02:05:00,000", text)                     # the one ending at 7500 s
+        self.assertEqual(asked[0][1], {"type": "movie", "tmdb": 603})
+        self.assertNotIn("https://evil.example/other-host", [u for u, _ in asked])
+        self.assertNotIn("https://subs.wing.st/sub/en", [u for u, _ in asked])
+        self.assertIn("02:06:40,000", mx["site_subtitles"]("en", 603, duration=8160, fetch=fetch))     # 7600 s: the English one
+
+    def test_never_those_of_another_film(self):
+        # « Leo » (164 min), December 2026: subs.wing.st's first ones are the other « Leo »'s (107 min)
+        leo, others = 161.4 * 60, [(self.entry(f"other{i}"), self.srt(40, 102 * 60)) for i in range(10)]
+        mx = movix()
+        found = lambda files, duration=leo: mx["site_subtitles"]("fr", 949229, duration=duration, fetch=self.site(files)[0])
+        self.assertIn("02:39:00,000", found([*others, (self.entry("leo"), self.srt(40, 159 * 60))]))
+        self.assertIsNone(found(others))
+        self.assertIsNone(found([(self.entry("disc-1"), self.srt(40, 80 * 60))]))
+        self.assertIsNone(found([(self.entry("longer-cut"), self.srt(40, 190 * 60))]))
+        self.assertIsNotNone(found(others, None))                                  # a video whose length is unknown
+        # A long end without a word (WandaVision: 0.72 of the episode)
+        self.assertIsNotNone(found([(self.entry("s1e1"), self.srt(40, 21.4 * 60))], 29.7 * 60))
+
+    def test_an_episode_and_what_there_is(self):
+        mx = movix()
+        fetch, asked = self.site([(self.entry("a", "en"), b""), (self.entry("b", "de"), b""), (self.entry("c", "fr", "https://evil.example/"), b"")])
+        self.assertEqual(mx["subtitle_langs"](101352, 1, 1, fetch), {"en"})
+        self.assertEqual(asked[0][1], {"type": "tv", "tmdb": 101352, "season": 1, "episode": 1})
+        self.assertIsNone(mx["site_subtitles"]("fr", 101352, 1, 1, fetch=fetch))
+        self.assertEqual(mx["subtitle_langs"](1, fetch=lambda *a, **k: Res("<html>", 502)), set())
+
+    def test_file_names(self):
+        f = movix()["subtitles_file"]
+        self.assertEqual(f("/media/films/VOSTFR/matrix_1999.mp4"), "/media/films/VOSTFR/matrix_1999.fr.default.srt")
+        self.assertEqual(f("/media/films/VOSTA/matrix_1999.mp4", "en"), "/media/films/VOSTA/matrix_1999.en.default.srt")
+
+    def test_only_one_shown_by_itself(self):
+        with tempfile.TemporaryDirectory() as d:
+            film = os.path.join(d, "Film.mp4")
+            write = movix()["write_subtitles"]
+            write(film, "fr", "fr")
+            write(film, "en", "en")
+            self.assertEqual(sorted(os.listdir(d)), ["Film.en.default.srt", "Film.fr.srt"])
+            write(film, "fr", "fr", shown=False)
+            self.assertEqual(sorted(os.listdir(d)), ["Film.en.default.srt", "Film.fr.srt"])
+
+
+class TheSoundAsked(unittest.TestCase):
+    """Vodix's streams have several sounds side by side and subtitles as text: the sound asked, its subtitles in a file."""
 
     def test_the_original_audio_track(self):
-        sc = vo_scope()
-        video, audio, code = sc["vo_tracks"](MASTER, BASE, "en")
-        self.assertEqual(video, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8")
-        self.assertEqual(audio, "https://vodix.top/media/9ph/e1f/tok/stream-2.m3u8")
-        self.assertEqual(code, "eng")
-        self.assertEqual(sc["vo_tracks"](MASTER, BASE)[1:], (audio, "eng"))          # language unknown: « VO … »
-        self.assertIsNone(sc["vo_tracks"](MASTER, BASE, "ja"))                        # an English dub is no VO
-        self.assertIsNone(sc["vo_tracks"](MASTER, BASE, "fr"))                        # French film
-        self.assertIsNone(sc["vo_tracks"](MASTER.replace('LANGUAGE="eng"', 'LANGUAGE="fr"'), BASE, "en"))
+        tracks = movix()["master_tracks"]
+        t = tracks(MASTER, BASE, "en")
+        self.assertEqual(t["video"], "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8")
+        self.assertEqual(t["vo"], ("https://vodix.top/media/9ph/e1f/tok/stream-2.m3u8", "eng"))
+        self.assertEqual(t["fr"], ("https://vodix.top/media/9ph/e1f/tok/stream-1.m3u8", "fre"))
+        self.assertIsNone(t["alone"])
+        self.assertEqual((t["width"], t["height"], t["codec"], t["bandwidth"]), (3840, 2160, "hevc", 30362644))
+        self.assertEqual(tracks(MASTER, BASE)["vo"], t["vo"])                      # language unknown: « VO … »
+        self.assertIsNone(tracks(MASTER, BASE, "ja")["vo"])                         # an English dub is no VO
+        self.assertIsNone(tracks(MASTER, BASE, "fr")["vo"])                         # French film
+        self.assertIsNone(tracks(MASTER.replace('LANGUAGE="eng"', 'LANGUAGE="fr"'), BASE, "en")["vo"])
         jp = MASTER.replace('NAME="VO Anglaise [DTS-HD MA 5.1]",LANGUAGE="eng"', 'NAME="Japonais",LANGUAGE="ja"')
-        self.assertEqual(sc["vo_tracks"](jp, BASE, "ja")[2], "jpn")
-        self.assertIsNone(sc["vo_tracks"]("#EXTM3U\n#EXTINF:6,\na.ts\n", BASE, "en"))   # no variants
+        self.assertEqual(tracks(jp, BASE, "ja")["vo"][1], "jpn")
+        self.assertIsNone(tracks("<html>refused</html>", BASE, "en"))
+        alone = tracks("#EXTM3U\n#EXTINF:6,\na.ts\n", BASE, "en")                   # segments: one video, its sound inside
+        self.assertEqual((alone["video"], alone["alone"], alone["fr"], alone["vo"]), (BASE, (None, "und"), None, None))
+        quebec = MASTER.replace('#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="VFF',
+                                '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="VFQ",LANGUAGE="fre",URI="q.m3u8"\n'
+                                '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="VFF')
+        self.assertTrue(tracks(quebec, BASE, "en")["fr"][0].endswith("stream-1.m3u8"))   # France's dub first
+
+    def test_an_indian_film_in_hindi(self):
+        # Kalki, Baahubali: Telugu films whose stream has the Hindi sound (refused before: « pas de VO »)
+        tracks = movix()["master_tracks"]
+        hindi = MASTER.replace('NAME="VO Anglaise [DTS-HD MA 5.1]",LANGUAGE="eng"', 'NAME="Hindi [AAC 5.1]",LANGUAGE="hin"')
+        self.assertEqual(tracks(hindi, BASE, "te")["vo"][1], "hin")
+        self.assertEqual(tracks(hindi, BASE, "hi")["vo"][1], "hin")
+        self.assertIsNone(tracks(hindi, BASE, "en")["vo"])                          # …and a dub everywhere else
+        both = hindi.replace("#EXT-X-STREAM-INF", '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="Telugu",LANGUAGE="tel",URI="t.m3u8"\n#EXT-X-STREAM-INF')
+        self.assertEqual(tracks(both, BASE, "te")["vo"], ("https://vodix.top/media/9ph/e1f/tok/t.m3u8", "tel"))
+        self.assertIsNone(tracks(MASTER, BASE, "te")["vo"])                         # an English dub is no VO of theirs
+
+    def test_an_only_sound_is_what_the_label_says(self):
+        mx = movix()
+        one = lambda lang: mx["master_tracks"]("\n".join(l for l in MASTER.replace('"eng"', f'"{lang}"').splitlines() if "VFF" not in l), BASE, "hi")
+        self.assertEqual(mx["_asked_sound"](one("eng"), "VF", "VF")[1], "fre")       # K3G: its VF is tagged « eng »
+        self.assertIsNone(mx["_asked_sound"](one("eng"), "VF", "VOSTFR"))
+        self.assertEqual(mx["_asked_sound"](one("und"), "VOSTFR", "VOSTFR")[1], "und")
+        self.assertIsNone(mx["_asked_sound"](one("hin"), "VOSTFR", "VF"))
+        self.assertIsNone(mx["_asked_sound"](one("hin"), "MULTI", "VF"))             # nothing says it is French
+        inside = mx["master_tracks"]('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\nv.m3u8\n', BASE, "hi")
+        self.assertEqual(mx["_asked_sound"](inside, "VO", "VOSTA"), (None, "und"))
 
     def test_webvtt_to_subrip(self):
-        sc = vo_scope()
-        srt = sc["vtt_to_srt"]("﻿" + vtt(12))
+        to_srt = movix()["vtt_to_srt"]
+        srt = to_srt("\ufeff" + vtt(12))
         self.assertTrue(srt.startswith("1\n00:00:00,500 --> 00:00:00,900\nRéplique 1 & <i>moi</i>\n"))
         self.assertIn("12\n00:00:11,500 --> 00:00:11,900\nRéplique 12", srt)
         self.assertNotIn("NOTE", srt)
         self.assertNotIn("line:", srt)
-        self.assertIsNone(sc["vtt_to_srt"](vtt(3)))                 # a few lines: not a film's subtitles
-        self.assertIn("01:02:03,004 --> 01:02:05,000", sc["vtt_to_srt"]("WEBVTT\n\n" + "\n\n".join(
+        self.assertIsNone(to_srt(vtt(3)))                 # a few lines: not a film's subtitles
+        self.assertIn("01:02:03,004 --> 01:02:05,000", to_srt("WEBVTT\n\n" + "\n\n".join(
             "01:02:03.004 --> 01:02:05.000\nx" for _ in range(10))))
 
-    def test_vodix_french_text_subtitles(self):
-        sc = vo_scope()
+    def test_vodix_text_subtitles(self):
+        mx = movix()
         files = {
-            "https://vodix.top/media/9ph/e1f/tok/subtitles.json": json.dumps([
+            HOME + "subtitles.json": json.dumps([
                 {"label": "VFF Forced", "language": "fre", "format": "bitmap", "url": "sub-0.json", "forced": True, "default": True},
                 {"label": "VFF Full", "language": "fre", "format": "bitmap", "url": "sub-1.json", "forced": False},
                 {"label": "VFF Forced (texte)", "language": "fre", "format": "text", "url": "sub-4.vtt", "forced": True},
                 {"label": "Ailleurs", "language": "fre", "format": "text", "url": "http://127.0.0.1/x.vtt"},
                 {"label": "VFF Full (texte)", "language": "fre", "format": "text", "url": "sub-2.vtt", "forced": False},
                 {"label": "VO Anglaise", "language": "eng", "format": "text", "url": "sub-3.vtt", "forced": False}]),
-            "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt": vtt(40),
-        }
+            HOME + "sub-2.vtt": vtt(40), HOME + "sub-3.vtt": vtt(40, "Line")}
         asked = []
 
         def fetch(url, **kw):
             asked.append(url)
             return Res(files[url]) if url in files else Res("no", 404)
-        srt = sc["vodix_french_subtitles"](BASE, fetch)
-        self.assertIn("40\n00:00:39,500 --> 00:00:39,900\nRéplique 40", srt)
-        self.assertEqual(asked, ["https://vodix.top/media/9ph/e1f/tok/subtitles.json", "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt"])
-        self.assertIsNone(sc["vodix_french_subtitles"]("https://vodix.top/media/other/index.m3u8", fetch))
+        self.assertIn("40\n00:00:39,500 --> 00:00:39,900\nRéplique 40", mx["vodix_subtitles"]("fr", BASE, fetch))
+        self.assertEqual(asked, [HOME + "subtitles.json", HOME + "sub-2.vtt"])
+        self.assertIn("Line 40", mx["vodix_subtitles"]("en", BASE, fetch))
+        self.assertIsNone(mx["vodix_subtitles"]("fr", "https://vodix.top/media/other/index.m3u8", fetch))
 
-    def flow(self, streams, files, subs_site=None):
-        import asyncio
-        import tempfile
-        d = tempfile.mkdtemp()
-        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
-        calls = []
+    FRENCH = json.dumps([{"label": "VFF Full (texte)", "language": "fre", "format": "text", "url": "sub-2.vtt"},
+                         {"label": "Anglais", "language": "eng", "format": "text", "url": "sub-3.vtt"}])
+
+    def take(self, lang, files, original="en", streams=((None, "MULTI"),), site=None, both=False, works=lambda url: True, vidlink=None,
+             runtime=None, probed=None):
+        """take_streams on `files`: (why not, what ffmpeg was asked, the subtitles next to the video, what subs.wing.st was asked)."""
+        calls, wing = [], []
 
         class Cli:
-            _hls_attrs = staticmethod(__import__("nexus_cli")._hls_attrs)
+            _hls_attrs = staticmethod(nexus_cli._hls_attrs)
+            public_url = staticmethod(lambda *a: True)
+            probe_duration = staticmethod(lambda url, headers: probed)
 
             @staticmethod
             def ffmpeg_download(url, part, item, headers, more_inputs=(), output_args=()):
                 calls.append((url, list(more_inputs), list(output_args), headers, item))
-                with open(part, "wb") as f:
-                    f.write(b"film")
-                return True
+                if works(url):
+                    with open(part, "wb") as f:
+                        f.write(b"film")
+                return works(url)
 
-        async def streams_of(url):
-            calls.append(("page", url))
-            return streams
-        wing = []
-        sc = vo_scope(vodix_streams=streams_of, nexus_cli=Cli,
-                      french_subtitles=lambda *a, **k: wing.append((a, k)) or subs_site)
-        part, subs = os.path.join(d, ".part-tdk.mp4"), os.path.join(d, "tdk.fr.default.srt")
-        fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
-        why = asyncio.run(sc["vo_with_subtitles"]("https://movix.ninja/watch/movie/155", part, subs, "en",
-                                                  (155, None, None), "The Dark Knight (2008)", fetch))
-        return why, calls, part, subs, wing
+        def plain(url, headers, out):
+            calls.append((url, "plain", headers.get("referer")))
+            with open(out, "wb") as f:
+                f.write(b"film")
+        async def player_subtitles(code, ref, duration):
+            wing.append(("vidlink", code, ref, duration))
+            return vidlink
+        mx = movix(nexus_cli=Cli, run_ffmpeg=plain, step=lambda *a: None, site_subtitles=lambda *a, **k: wing.append((a, k)) or site,
+                   player_subtitles=player_subtitles)
 
-    def test_download_the_vo_and_its_subtitles(self):
-        files = {BASE: MASTER, "https://vodix.top/media/9ph/e1f/tok/subtitles.json":
-                 json.dumps([{"label": "VFF Full (texte)", "language": "fre", "format": "text", "url": "sub-2.vtt"}]),
-                 "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt": vtt(30)}
-        why, calls, part, subs, wing = self.flow([BASE], files)
+        def fetch(url, headers=None):
+            self.seen.append((url, headers["Referer"]))
+            return Res(files[url], url=url) if url in files else Res("no", 404, url)
+        self.seen = []
+        with tempfile.TemporaryDirectory() as d:
+            part, final = os.path.join(d, ".part-tdk.mp4"), os.path.join(d, "tdk.mp4")
+            why = asyncio.run(mx["take_streams"]([(u or BASE, *more) for u, *more in streams], part, final, lang, original,
+                                                 (155, None, None), "The Dark Knight (2008)", fetch, both=both, runtime=runtime))
+            written = {}
+            for n in sorted(os.listdir(d)):
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    written[n] = f.read()
+        self.assertEqual(why is None and bool(calls), ".part-tdk.mp4" in written)
+        written.pop(".part-tdk.mp4", None)
+        return why, calls, written, wing
+
+    def test_vostfr_the_vo_and_its_subtitles(self):
+        why, calls, written, wing = self.take("VOSTFR", {BASE: MASTER, HOME + "subtitles.json": self.FRENCH, HOME + "sub-2.vtt": vtt(30)})
         self.assertIsNone(why)
-        self.assertEqual(calls[0], ("page", "https://movix.ninja/watch/movie/155"))
-        url, more, args, headers, item = calls[1]
-        self.assertEqual(url, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8")
-        self.assertEqual(more, ["https://vodix.top/media/9ph/e1f/tok/stream-2.m3u8"])     # English, not the VFF
-        self.assertEqual(args, ["-map", "0:v:0", "-map", "1:a:0", "-metadata:s:a:0", "language=eng"])
+        (url, more, args, headers, item), = calls
+        self.assertEqual((url, more), (HOME + "stream-0.m3u8", [HOME + "stream-2.m3u8"]))       # English, not the VFF
+        self.assertEqual(args, ["-map", "0:v:0", "-map", "1:a:0", "-metadata:s:a:0", "language=eng", "-disposition:a:0", "default"])
         self.assertIn("Referer: https://movix.ninja/\r\n", headers)
         self.assertEqual(item, "The Dark Knight (2008)")
-        with open(subs, encoding="utf-8") as f:
-            self.assertIn("Réplique 30", f.read())
+        self.assertEqual(list(written), ["tdk.fr.default.srt"])
+        self.assertIn("Réplique 30", written["tdk.fr.default.srt"])
         self.assertEqual(wing, [])
 
+    def test_vosta_the_english_ones(self):
+        files = {BASE: MASTER, HOME + "subtitles.json": self.FRENCH, HOME + "sub-3.vtt": vtt(30, "Line")}
+        why, calls, written, _ = self.take("VOSTA", files)
+        self.assertEqual((why, calls[0][1]), (None, [HOME + "stream-2.m3u8"]))
+        self.assertIn("Line 30", written["tdk.en.default.srt"])
+
+    def test_vf_the_french_sound(self):
+        why, calls, written, _ = self.take("VF", {BASE: MASTER})
+        self.assertEqual((why, calls[0][1], written), (None, [HOME + "stream-1.m3u8"], {}))
+        self.assertIn("language=fre", calls[0][2])
+        # The VO of a film without a French sound is never taken for it
+        vo_only = MASTER.replace('NAME="VFF [DTS-HD MA 5.1]",LANGUAGE="fre"', 'NAME="Commentaires",LANGUAGE="eng"')
+        self.assertEqual(self.take("VF", {BASE: vo_only}), (None, [], {}, []))
+
     def test_subs_wing_st_when_vodix_has_no_text(self):
-        files = {BASE: MASTER, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8": "#EXTM3U\n#EXTINF:6.0,\na\n#EXTINF:4.5,\nb\n"}
-        why, calls, part, subs, wing = self.flow([BASE], files, subs_site="1\n00:00:01,000 --> 00:00:02,000\nSalut\n")
+        files = {BASE: MASTER, HOME + "stream-0.m3u8": "#EXTM3U\n#EXTINF:6.0,\na\n#EXTINF:4.5,\nb\n"}
+        why, calls, written, wing = self.take("VOSTFR", files, site="1\n00:00:01,000 --> 00:00:02,000\nSalut\n")
         self.assertIsNone(why)
-        self.assertEqual(wing, [((155, None, None), {"duration": 10.5})])
-        with open(subs, encoding="utf-8") as f:
-            self.assertIn("Salut", f.read())
+        self.assertEqual(wing, [(("fr", 155, None, None), {"duration": 10.5})])
+        self.assertIn("Salut", written["tdk.fr.default.srt"])
+
+    def test_purstream_s_own_subtitles(self):
+        # Inception, December 2026: ffmpeg takes the sounds, never these: lost before (another file's were searched for)
+        sub = '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="{}",FORCED={},LANGUAGE="{}",URI="{}"\n'
+        master = MASTER.replace("#EXT-X-STREAM-INF", "".join(sub.format(*x) for x in (
+            ("English", "NO", "eng", "subs_eng.vtt"), ("Français (Forced)", "YES", "fre", "subs_fre_forced.vtt"), ("Français", "NO", "fre", "subs_fre.vtt"))) + "#EXT-X-STREAM-INF")
+        files = {BASE: master, HOME + "subs_fre.vtt": vtt(30), HOME + "subs_eng.vtt": vtt(30, "Line"), HOME + "subs_fre_forced.vtt": vtt(12, "Panneau")}
+        why, calls, written, wing = self.take("VOSTFR", files)
+        self.assertEqual((why, list(written), wing), (None, ["tdk.fr.default.srt"], []))
+        self.assertIn("Réplique 30", written["tdk.fr.default.srt"])
+        self.assertIn("Line 30", self.take("VOSTA", files)[2]["tdk.en.default.srt"])
+        listed = master.replace('URI="subs_fre.vtt"', 'URI="fr/index.m3u8"')              # a playlist of one file
+        files = {BASE: listed, HOME + "fr/index.m3u8": "#EXTM3U\n#EXTINF:3000,\nfr.vtt\n", HOME + "fr/fr.vtt": vtt(30)}
+        self.assertIn("Réplique 30", self.take("VOSTFR", files)[2]["tdk.fr.default.srt"])
+
+    def test_vidlink_s_when_nobody_else_has_them(self):
+        files = {BASE: MASTER, HOME + "stream-0.m3u8": "#EXTM3U\n#EXTINF:6.0,\na\n"}
+        why, _, written, wing = self.take("VOSTFR", files, vidlink="1\n00:00:01,000 --> 00:00:02,000\nBonjour\n")
+        self.assertEqual((why, wing[1:]), (None, [("vidlink", "fr", (155, None, None), 6.0)]))
+        self.assertIn("Bonjour", written["tdk.fr.default.srt"])
+
+    VIDY = "https://moon.example/vd/abc/index-s1080p-v1-a1.m3u8?s=1"
+    PLAYER = {"User-Agent": "Nexus-test", "Referer": "https://www.vidy.st/", "Origin": "https://www.vidy.st"}
+
+    def player(self, lang="VOSTFR", url=VIDY, minutes=30, runtime=34, text=None, **kw):
+        """A VO player's stream, its subtitles from subs.wing.st."""
+        files = {url: text or "#EXTM3U\n" + "#EXTINF:60,\nseg.ts\n" * minutes + "#EXT-X-ENDLIST\n"}
+        return self.take(lang, files, original="hi", streams=[(url, "VO (lecteur)", self.PLAYER)], site="1\n00:00:01,000 --> 00:00:02,000\nSalut\n",
+                         runtime=runtime, **kw)
+
+    def test_what_a_vo_player_plays(self):
+        why, calls, written, wing = self.player()
+        self.assertEqual((why, calls, list(written)), (None, [(self.VIDY, "plain", "https://www.vidy.st/")], ["tdk.fr.default.srt"]))
+        self.assertEqual(set(self.seen), {(self.VIDY, "https://www.vidy.st/")})        # its page's headers; not asked as Vodix's
+        self.assertEqual(wing[0][1], {"duration": 1800.0})
+        # An advert, a trailer: too short for the title
+        self.assertEqual(self.player(minutes=1)[:3], (None, [], {}))
+        self.assertEqual(self.player(minutes=1, runtime=0)[1], [])
+        self.assertEqual(len(self.player(minutes=3, runtime=0)[1]), 1)                 # length unknown to TMDB
+        self.assertEqual(self.player(minutes=40, runtime=90)[1], [])
+        self.assertEqual(self.player(minutes=107, runtime=164)[1], [])                 # another film of that name (« Leo »)
+        self.assertEqual(self.player(minutes=164, runtime=107)[1], [])
+        for minutes, runtime in ((224, 200), (196, 147), (208, 148)):                  # long versions: Pushpa 2, Apocalypse Now, Das Boot
+            self.assertEqual(len(self.player(minutes=minutes, runtime=runtime)[1]), 1)
+        self.assertEqual(self.player(lang="VF")[1], [])                                # never taken for a French one
+
+    def test_a_vo_player_s_file_or_master(self):
+        mp4 = "https://files.example/p.mp4?sign=1"
+        self.assertEqual(self.player(url=mp4, probed=2000)[1], [(mp4, "plain", "https://www.vidy.st/")])
+        self.assertEqual(self.player(url=mp4, probed=None)[1], [])                      # refused, or gone
+        sound = '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="{0}",LANGUAGE="{1}",URI="{1}.m3u8"\n'
+        master = lambda *langs: "#EXTM3U\n" + "".join(sound.format(n, l) for n, l in langs) + '#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"\n' + self.VIDY + "\n"
+        url = "https://moon.example/vd/master.m3u8"
+        _, calls, _, _ = self.player(url=url, text=master(("English", "eng"), ("Hindi", "hin")), runtime=None)
+        self.assertEqual(calls[0][1], ["https://moon.example/vd/hin.m3u8"])
+        self.assertIn("Referer: https://www.vidy.st/\r\n", calls[0][3])
+        self.assertEqual(self.player(url=url, text=master(("English", "eng")), runtime=None)[1], [])      # a dub is no VO
+
+    def test_a_film_keeps_both_sounds(self):
+        files = {BASE: MASTER, HOME + "subtitles.json": self.FRENCH, HOME + "sub-2.vtt": vtt(30)}
+        _, calls, written, _ = self.take("VOSTFR", files, both=True)
+        self.assertEqual(calls[0][1], [HOME + "stream-2.m3u8", HOME + "stream-1.m3u8"])
+        self.assertEqual(calls[0][2], ["-map", "0:v:0",
+                                       "-map", "1:a:0", "-metadata:s:a:0", "language=eng", "-disposition:a:0", "default",
+                                       "-map", "2:a:0", "-metadata:s:a:1", "language=fre", "-disposition:a:1", "0"])
+        self.assertEqual(list(written), ["tdk.fr.srt"])                          # shown with the original sound only
+        _, calls, written, _ = self.take("VF", files, both=True)
+        self.assertEqual(calls[0][1], [HOME + "stream-1.m3u8", HOME + "stream-2.m3u8"])      # French first
+        self.assertEqual(list(written), ["tdk.fr.srt"])
+
+    def test_a_sound_inside_the_video(self):
+        files = {BASE: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\nv.m3u8\n", HOME + "subtitles.json": self.FRENCH, HOME + "sub-2.vtt": vtt(30)}
+        why, calls, written, _ = self.take("VOSTFR", files, original="hi", streams=[(None, "VOSTFR")])
+        self.assertEqual((why, calls), (None, [(HOME + "v.m3u8", "plain", "https://movix.ninja/")]))
+        self.assertEqual(list(written), ["tdk.fr.default.srt"])
+
+    def test_the_next_stream_when_one_fails(self):
+        other = "https://p.example/x/master.m3u8"
+        files = {BASE: MASTER, other: MASTER, HOME + "subtitles.json": self.FRENCH, HOME + "sub-2.vtt": vtt(30)}
+        streams = [(None, "MULTI"), (other, "MULTI")]
+        why, calls, written, _ = self.take("VF", files, streams=streams, works=lambda url: "p.example" in url)
+        self.assertEqual((why, [c[0] for c in calls]), (None, [HOME + "stream-0.m3u8", "https://p.example/x/stream-0.m3u8"]))
 
     def test_why_nothing(self):
-        why, calls, part, subs, _ = self.flow([], {})
-        self.assertEqual(why, "Pas de VOSTFR sur movix, ni de VO avec des sous-titres français")
-        why, calls, part, subs, _ = self.flow([BASE], {BASE: MASTER})          # VO, no French subtitles anywhere
-        self.assertEqual(why, "VO sur movix, mais sans sous-titres français")
-        self.assertEqual(len(calls), 1)                                         # nothing downloaded
-        self.assertFalse(os.path.exists(subs))
+        self.assertEqual(self.take("VOSTFR", {}), (None, [], {}, []))
+        why, calls, written, _ = self.take("VOSTFR", {BASE: MASTER})             # VO, no French subtitles anywhere
+        self.assertEqual((why, calls, written), ("VO sur movix, mais sans sous-titres français", [], {}))
+        self.assertEqual(self.take("VOSTA", {BASE: MASTER})[0], "VO sur movix, mais sans sous-titres anglais")
 
 
 @unittest.skipIf(async_playwright is None, "playwright missing")
@@ -437,9 +673,8 @@ class VodixThroughThePage(unittest.TestCase):
         return f"http://127.0.0.1:{srv.server_port}"
 
     def run_page(self, sources):
-        import asyncio
         site = self.serve(sources)
-        sc = vo_scope(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: u.startswith(site))
+        sc = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: u.startswith(site))
         t = time.monotonic()
         try:
             found = asyncio.run(sc["vodix_streams"](site + "/watch/movie/155", wait_s=20))
@@ -451,7 +686,7 @@ class VodixThroughThePage(unittest.TestCase):
 
     def test_the_stream_the_page_asked_for(self):
         site, found, _ = self.run_page([{"code": "9ph3232nlwxl", "quality": "2160p", "language": "MULTi"}])
-        self.assertEqual(found, [site + "/media/9ph3232nlwxl/e1f/tok/index.m3u8?v=0"])
+        self.assertEqual(found, [(site + "/media/9ph3232nlwxl/e1f/tok/index.m3u8?v=0", "MULTI")])
 
     def test_nothing_on_vodix_is_known_at_once(self):
         _, found, took = self.run_page([])
@@ -459,13 +694,493 @@ class VodixThroughThePage(unittest.TestCase):
         self.assertLess(took, 12)
 
 
+class VoPlayers(unittest.TestCase):
+    """The VO players of movix's page (Vidy, Vidlink, Videasy), for the titles no French source has."""
+    REF = (101352, 1, 1)
+
+    def vo(self, lang="VOSTFR", there=("fr", "en"), vidlink=None, plays=("Vidlink",), why=None, times=1):
+        """take_vo: (its answers, the players opened)."""
+        opened = []
+        with tempfile.TemporaryDirectory() as d:
+            part = os.path.join(d, ".part-e.mp4")
+
+            async def streams(url, is_it):
+                opened.append(url)
+                self.is_it = is_it
+                return [(url, "VO (lecteur)", {})]
+
+            async def take(found, part, final, asked, original, ref, item, runtime):
+                if any(name.lower() in url for url, *_ in found for name in plays):
+                    with open(part, "w") as f:
+                        f.write("film")
+                return why
+
+            async def captions(ref):
+                return vidlink or {}
+            mx = movix(vo_streams=streams, take_streams=take, subtitle_langs=lambda *r: set(there), _vidlink_for=captions, step=lambda *a: None)
+            answers = []
+            for _ in range(times):
+                with mock.patch.object(nexus_cli, "emit") as said:
+                    answers.append(asyncio.run(mx["take_vo"](part, os.path.join(d, "e.mp4"), lang, self.REF, "hi", "S01E01", 34)))
+                if os.path.exists(part):
+                    os.remove(part)
+        self.said = [c.kwargs.get("note") for c in said.call_args_list]
+        return answers, opened
+
+    def test_the_next_player_when_one_has_nothing(self):
+        answers, opened = self.vo()
+        self.assertEqual((answers, opened), ([None], ["https://www.vidy.st/fr/tv/101352/1/1?color=DC2626", "https://vidlink.pro/tv/101352/1/1"]))
+        self.assertEqual(self.said, ["Recherche d’un lecteur VO…"])
+        answers, opened = self.vo(plays=("vidy",))
+        self.assertEqual((answers, len(opened)), ([None], 1))
+        # None of them: why, and a player that gave nothing three times is not opened again
+        answers, opened = self.vo(plays=(), times=4)
+        self.assertEqual(answers[0], "Aucun lecteur VO de movix n'a pu donner ce titre (Vidy, Vidlink, Videasy) : réessaie plus tard")
+        self.assertEqual(len(opened), 9)
+
+    def test_the_length_of_the_title(self):
+        """What the page plays is judged there: another film of that name, the page's next server is asked."""
+        self.REF = (949229, None, None)
+        self.vo()                                                                   # (runtime 34, told by `vo`)
+        lasts = {"https://m/leo.m3u8": 34 * 60, "https://m/other.m3u8": 22 * 60, "https://m/advert.mp4": 30, "https://m/gone.m3u8": None}
+
+        def judged():
+            told = self.is_it.func.__globals__
+            told["_stream_seconds"] = lambda stream: lasts[stream.url]
+            return [self.is_it(told["Stream"](url)) for url in lasts]
+        self.assertEqual(judged(), [True, False, False, False])
+        # TMDB gives an episode its series' usual length
+        self.REF = (101352, 1, 1)
+        self.vo()
+        self.assertEqual(judged(), [True, True, False, False])
+
+    def test_how_long_a_stream_lasts(self):
+        home, page = "https://m.example/vd/", {"Referer": "https://www.vidy.st/"}
+        files = {home + "master.m3u8": "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n", home + "v.m3u8": "#EXTM3U\n" + "#EXTINF:60,\ns.ts\n" * 164}
+        asked = []
+
+        def fetch(url, headers=None, timeout=30):
+            asked.append((url, headers, timeout))
+            if "gone" in url:
+                raise OSError("timed out")
+            return types.SimpleNamespace(status_code=200 if url in files else 403, text=files.get(url, ""), url=url)
+        mx = movix(_vodix_fetch=fetch)
+        lasts = lambda name: mx["_stream_seconds"](mx["Stream"](home + name, "", page))
+        self.assertEqual([lasts(x) for x in ("master.m3u8", "v.m3u8", "refused.m3u8", "gone.m3u8")], [164 * 60, 164 * 60, None, None])
+        self.assertTrue(all((headers, timeout) == (page, 10) for _, headers, timeout in asked))       # its page's headers
+        with mock.patch.object(nexus_cli, "probe_duration", return_value=30.0) as probe:
+            self.assertEqual(lasts("advert.mp4?s=1"), 30.0)
+        probe.assert_called_once_with(home + "advert.mp4?s=1", "Referer: https://www.vidy.st/\r\n")
+
+    def test_no_player_opened_without_subtitles(self):
+        self.assertEqual(self.vo(there=("en",)), (["Pas de sous-titres français pour ce titre : prends-le en VOSTA (sous-titres anglais)"], []))
+        self.assertEqual(self.vo(there=()), (["Pas de sous-titres français pour ce titre"], []))
+        self.assertEqual(self.vo("VOSTA", there=("fr",)), (["Pas de sous-titres anglais pour ce titre"], []))
+        self.assertEqual(self.vo(there=("en",), vidlink={"fr": ["https://c/1.srt"]})[0], [None])      # Vidlink's own
+        # A stream whose subtitles do not answer: said, the other players would have the same
+        answers, opened = self.vo(plays=(), why="VO sur movix, mais sans sous-titres français")
+        self.assertEqual((answers, len(opened)), (["VO sur movix, mais sans sous-titres français"], 1))
+
+    def test_vidlink_s_subtitles(self):
+        srt = lambda n, end: "\n\n".join(f"{i}\n00:{end - n + i:02d}:01,000 --> 00:{end - n + i:02d}:02,000\nLigne {i}" for i in range(1, n + 1))
+        files = {"https://c/short.srt": srt(12, 20), "https://c/good.srt": srt(12, 33), "https://c/gone.srt": "<html>404</html>"}
+        answer = {"stream": {"captions": [{"url": "https://c/ar.srt", "language": "اَلْعَرَبِيَّةُ", "type": "srt"},
+                                          *({"url": u, "language": "Français", "type": "srt"} for u in files),
+                                          {"url": "https://c/en.srt", "language": "English", "type": "srt"},
+                                          {"url": "http://127.0.0.1/x.srt", "language": "French", "type": "srt"}, {"url": None, "language": "French"}]}}
+        mx = movix(_stream_ok=lambda u: u.startswith("https://"))
+        self.assertEqual(mx["_captions"](answer), {"fr": list(files), "en": ["https://c/en.srt"]})
+        self.assertEqual([mx["_captions"](x) for x in (None, {}, {"stream": None}, {"stream": {"captions": None}})], [{}] * 4)
+
+        async def captions(ref):
+            return mx["_captions"](answer)
+        mx["_vidlink_for"] = captions
+        found = lambda code, duration: asyncio.run(mx["player_subtitles"](code, self.REF, duration, lambda u: Res(files.get(u, "no"), 200 if u in files else 404)))
+        self.assertIn("00:33:02,000", found("fr", 34 * 60))                         # the one made for a video of 34 minutes
+        self.assertIn("00:20:02,000", found("fr", 20 * 60))
+        self.assertIsNone(found("en", 34 * 60))                                     # it does not answer
+
+
+class TmdbCopy(unittest.TestCase):
+    """What a VO player's page asks its copy of TMDB, asked to TMDB."""
+
+    def test_only_what_tells_of_a_title(self):
+        match = movix()["TMDB_COPY"].match
+        self.assertEqual(match("https://db.example/3/movie/587412?append_to_response=credits&language=fr-FR").groups(),
+                         ("movie/587412", "append_to_response=credits&language=fr-FR"))
+        self.assertEqual(match("https://db.example/3/tv/101352/season/2/episode/1").groups(), ("tv/101352/season/2/episode/1", None))
+        self.assertTrue(match("https://db.example/3/tv/101352/season/2"))
+        for other in ("https://api.themoviedb.org/3/movie/1", "https://db.example/3/account/1", "https://db.example/3/movie/1/../../x",
+                      "https://db.example/x/3/movie/1", "http://db.example/3/movie/1", "https://db.example/3/movie/abc"):
+            self.assertIsNone(match(other), other)
+
+    def test_the_key_stays_here(self):
+        calls, said = [], []
+        mx = movix(TMDB_KEY="the-key", print=lambda *a, **k: said.append(" ".join(map(str, a))))
+
+        def get(url, params=None, timeout=None):
+            calls.append((url, params))
+            if len(calls) > 2:
+                raise OSError(f"{url}?api_key=the-key")
+            return types.SimpleNamespace(status_code=200 if len(calls) == 1 else 504, json=lambda: {"id": 7})
+        mx["SESSION"] = types.SimpleNamespace(get=get)
+        answers = [mx["_tmdb_answer"]("movie/7", q) for q in ("language=fr-FR&append_to_response=images&api_key=theirs&x=1", None, "")]
+        self.assertEqual(answers, [{"id": 7}, None, None])
+        self.assertEqual(calls[0], ("https://api.themoviedb.org/3/movie/7", {"language": "fr-FR", "append_to_response": "images", "api_key": "the-key"}))
+        self.assertEqual(said, ["TMDB movie/7 : OSError"])
+
+
+@unittest.skipIf(async_playwright is None, "playwright missing")
+class VoPlayersPages(unittest.TestCase):
+    """The players' pages in a real Chromium: what they ask for is seen, with its headers; what they have not got too."""
+
+    def setUp(self):
+        import http.server
+        import threading
+        test = self
+        self.asked, self.silent = [], threading.Event()
+        self.addCleanup(self.silent.set)
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                test.asked.append(self.path)
+                if self.path.startswith("/reno/"):       # a server that says nothing
+                    test.silent.wait(60)
+                    return
+                page = {"/movie/1": "fetch('/api/b/movie/tok?multiLang=0').then(r => r.json()).then(d => fetch(d.stream.playlist))",
+                        "/movie/2": "fetch('/api/b/movie/none')",
+                        "/movie/3": "window.open('/advert'); setTimeout(() => fetch('/vd/x/index.m3u8?s=1'), 2500); fetch('/pub.mp4')"
+                                    "; fetch('/vd/x/init-s1080p-v1-a1.mp4')",
+                        "/movie/4": "fetch('https://copy.example/3/movie/4?append_to_response=credits,external_ids&language=fr-FR')"
+                                    ".then(r => r.json()).then(d => fetch('/vd/' + d.original_title + '/index.m3u8'))",
+                        "/movie/5": "(async () => { for (const s of ['miami', 'boise', 'reno']) await fetch(`/${s}/sources?t=5`); })()"
+                                    "; document.onclick = e => { window.tapped ||= e.isTrusted; }",
+                        "/movie/6": "fetch('/miami/sources?t=6')",
+                        "/movie/7": "fetch('/miami/sources?t=7').then(() => fetch('/res/other.m3u8'))",
+                        # Its own search ends just after the pick, and undoes it
+                        "/movie/8": "window.undone = 1; (async () => { for (const s of ['miami', 'boise']) await fetch(`/${s}/sources?t=8`); })()",
+                        "/tv/9/1/1": "fetch('/api/b/tv/tok/1/1?multiLang=0')"}.get(self.path.split("?")[0])
+                # Vidy's menu: a dub's server, one more with the original sound, then the one that had the title
+                menu = ("""<button onclick="fetch('/res/dub.m3u8')"><span></span>Paris</button>"""
+                        """<button onclick="fetch('/oakland/sources?t=5')"><img title="Oakland" src="/flags/us.svg">Oakland</button>"""
+                        """<button onclick="fetch('/phoenix/sources?t=5').then(() => window.tapped || window.undone-- > 0 || fetch('/res/a1.m3u8?s=1'))">"""
+                        """<img title="Phoenix" src="/flags/us.svg">Phoenix</button>""") if re.match("/movie/[5-8]", self.path) else ""
+                if page:
+                    status, kind, body = 200, "text/html", f"<html><body>{menu}<script>{page}</script></body></html>"
+                elif self.path.startswith("/api/b/movie/tok"):
+                    status, kind, body = 200, "application/json", json.dumps({"stream": {"playlist": "/hls/1/local.m3u8?h=1", "captions": [
+                        {"url": "https://c/fr.srt", "language": "Français", "type": "srt"}]}})
+                elif self.path.startswith("/api/b/tv/tok/"):
+                    s, e = self.path.split("?")[0].split("/")[-2:]
+                    found = {"stream": {"captions": [{"url": f"https://c/{s}x{e}.srt", "language": "French"}]}} if e != "2" else {}
+                    status, kind, body = 200, "application/json", json.dumps(found)
+                elif self.path.startswith("/api/b/movie/none"):
+                    status, kind, body = 200, "application/json", ""
+                else:
+                    status, kind, body = 200, "text/plain", "#EXTM3U"
+                self.send_response(status)
+                self.send_header("Content-Type", kind)
+                self.end_headers()
+                self.wfile.write(body.encode())
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.site = f"http://127.0.0.1:{srv.server_port}"
+        patch = mock.patch.object(nexus_cli, "ALLOW_PRIVATE", True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.mx = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: True, VIDLINK=self.site)
+
+    def run_page(self, coro):
+        t = time.monotonic()
+        try:
+            return asyncio.run(coro), time.monotonic() - t
+        except Exception as e:
+            if "Executable doesn't exist" in str(e) or "playwright install" in str(e):
+                self.skipTest("no Chromium for Playwright here")
+            raise
+
+    def test_the_stream_a_page_asks_for(self):
+        found, _ = self.run_page(self.mx["vo_streams"](self.site + "/movie/1", wait_s=15))
+        self.assertEqual([(s.url, s.label) for s in found], [(self.site + "/hls/1/local.m3u8?h=1", "VO (lecteur)")])
+        self.assertEqual((found[0].headers["Referer"], found[0].headers["Origin"]), (self.site + "/", self.site))
+        found, _ = self.run_page(self.mx["vo_streams"](self.site + "/movie/3", wait_s=15))
+        self.assertEqual([s.url for s in found], [self.site + "/vd/x/index.m3u8?s=1", self.site + "/pub.mp4"])       # the playlist first
+
+    def test_a_titles_facts_from_tmdb_itself(self):
+        """The page's own copy of TMDB answers 504 for minutes at a time (it is not even reached here)."""
+        asked = []
+        mx = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: True,
+                   _tmdb_answer=lambda path, query: asked.append((path, query)) or {"original_title": "kgf"})
+        found, took = self.run_page(mx["vo_streams"](self.site + "/movie/4", wait_s=15))
+        self.assertEqual([s.url for s in found], [self.site + "/vd/kgf/index.m3u8"])
+        self.assertEqual(asked, [("movie/4", "append_to_response=credits,external_ids&language=fr-FR")])
+        self.assertLess(took, 12)
+        # TMDB does not answer: its copy is asked, as the page would
+        mx["_player_page"].__globals__["_tmdb_answer"] = lambda path, query: None
+        self.assertEqual(self.run_page(mx["vo_streams"](self.site + "/movie/4", wait_s=2))[0], [])
+
+    def test_a_server_that_says_nothing_holds_no_other_back(self):
+        """Vidy waits for ever for one of its servers: the others are picked in its menu (Stree 2, December 2026), which a tap
+        on the page undoes (Mirzapur)."""
+        mx = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: True, SERVER_S=1, TAP_S=1)
+        found, took = self.run_page(mx["vo_streams"](self.site + "/movie/5", wait_s=30))
+        self.assertEqual([s.url for s in found], [self.site + "/res/a1.m3u8?s=1"])
+        self.assertLess(took, 15)
+        self.assertEqual([p for p in self.asked if "/sources" in p], [f"/{s}/sources?t=5" for s in ("miami", "boise", "reno", "phoenix")])
+        # Its first server alone was asked: it may still answer, nothing is picked in its place
+        self.asked.clear()
+        self.assertEqual(self.run_page(mx["vo_streams"](self.site + "/movie/6", wait_s=3))[0], [])
+        self.assertEqual([p for p in self.asked if "/sources" in p], ["/miami/sources?t=6"])
+
+    def test_another_film_of_that_name(self):
+        """« Leo » (164 min), December 2026: Vidy's first server played the other one (107 min), the next one the right one."""
+        mx = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: True, SERVER_S=1)
+        judged = []
+
+        def is_it(stream):
+            judged.append((urlparse(stream.url).path, stream.headers["Referer"]))
+            return "other" not in stream.url
+        found, took = self.run_page(mx["vo_streams"](self.site + "/movie/7", wait_s=30, is_it=is_it))
+        self.assertEqual([s.url for s in found], [self.site + "/res/a1.m3u8?s=1"])
+        self.assertEqual(judged, [("/res/other.m3u8", self.site + "/"), ("/res/a1.m3u8", self.site + "/")])
+        self.assertLess(took, 15)
+        # Every server has the other one: nothing, and the page is left once its menu is done
+        found, took = self.run_page(mx["vo_streams"](self.site + "/movie/7", wait_s=30, is_it=lambda s: False))
+        self.assertEqual(found, [])
+        self.assertLess(took, 20)
+
+    def test_a_server_picked_twice(self):
+        mx = movix(UA="Mozilla/5.0 (X11; Linux x86_64) Nexus-test", _stream_ok=lambda u: True, SERVER_S=1)
+        found, _ = self.run_page(mx["vo_streams"](self.site + "/movie/8", wait_s=30))
+        self.assertEqual([s.url for s in found], [self.site + "/res/a1.m3u8?s=1"])
+        self.assertEqual([p.split("/")[1] for p in self.asked if "/sources" in p], ["miami", "boise", "phoenix", "phoenix"])
+
+    def test_nothing_is_known_at_once(self):
+        found, took = self.run_page(self.mx["vo_streams"](self.site + "/movie/2", wait_s=30))
+        self.assertEqual(found, [])
+        self.assertLess(took, 12)
+
+    def test_the_subtitles_of_a_series_from_one_page(self):
+        refs = [(9, 1, 1), (9, 1, 2), (9, 2, 3)]
+        found, _ = self.run_page(self.mx["vidlink_captions"](refs))
+        self.assertEqual(found, {(9, 1, 1): {"fr": ["https://c/1x1.srt"]}, (9, 2, 3): {"fr": ["https://c/2x3.srt"]}})
+        self.assertEqual(sum(p.startswith("/tv/") for p in self.asked), 1)
+        self.assertEqual(self.mx["more_subtitles"]([(9, 1, 1)]), {(9, 1, 1): {"fr"}})
+        self.assertEqual(self.mx["more_subtitles"]([]), {})
+
+
+@unittest.skipIf(async_playwright is None, "playwright missing")
+class DeadPlayers(unittest.TestCase):
+    """A film's players are often gone (seven of nine, December 2026): each cost a minute."""
+
+    def setUp(self):
+        import http.server
+        import threading
+        asked = self.asked = []
+
+        class Site(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                late = (200, "<p>Loading</p><script>setTimeout(() => fetch('/v/master.m3u8'), 3800)</script>")
+                look = "<h1>Checking your browser</h1><script>document.onclick = () => fetch('/clicked');%s</script>"
+                if self.path == "/checked" and "in=1" in (self.headers["Cookie"] or ""):
+                    self.path = "/late"
+                status, body = {"/deleted": (200, "<h1>File is no longer available as it expired or has been deleted.</h1>"),
+                                "/vidzy": (200, "<p>Cette vidéo est momentanément indisponible.</p>"), "/voe": (404, "404 - Not found"),
+                                "/late": late, "/refused": (403, look % ""), "/clicked": (200, "clicked"),
+                                "/checked": (503, look % "setTimeout(() => { document.cookie = 'in=1'; location.reload(); }, 1500)"),
+                                }.get(self.path, (200, "#EXTM3U"))
+                asked.append(self.path)
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(body.encode())
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        self.site = f"http://127.0.0.1:{srv.server_port}"
+        patch = mock.patch.object(nexus_cli, "ALLOW_PRIVATE", True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def opened(self, *paths):
+        """What each player gave, all opened at the same time, and how long the slowest took."""
+        took = []
+
+        def run(url, headers, out):
+            took.append(url)
+            with open(out, "wb") as f:
+                f.write(b"film")
+        mx = movix(_public=lambda u: True, run_ffmpeg=run)
+
+        async def all_of(d):
+            return await asyncio.gather(*(mx["download_from_embed"](p if "//" in p else self.site + p, os.path.join(d, f"{i}.mp4")) for i, p in enumerate(paths)))
+        t = time.monotonic()
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                found = asyncio.run(all_of(d))
+        except Exception as e:
+            if "Executable doesn't exist" in str(e) or "playwright install" in str(e):
+                self.skipTest("no Chromium for Playwright here")
+            raise
+        return found, took, time.monotonic() - t
+
+    def test_given_up_at_once(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            closed = f"http://127.0.0.1:{s.getsockname()[1]}/e/1"
+        found, took, seconds = self.opened("/deleted", "/vidzy", "/voe", closed, "/late", "/refused", "/checked")
+        self.assertEqual((list(map(bool, found)), took), ([False, False, False, False, True, False, True], [self.site + "/v/master.m3u8"] * 2))
+        self.assertLess(seconds, 25)                             # (63 s for each one before)
+        self.assertNotIn("/clicked", self.asked)                 # a site's check is never clicked
+
+    def test_what_a_player_says_of_a_gone_video(self):
+        gone = nexus_cli.PLAYER_GONE
+        for text in ("File Not Found", "File is no longer available as it expired or has been deleted.", "This video has been removed",
+                     "Cette vidéo est momentanément indisponible", "Vidéo introuvable", "Le fichier a été supprimé", "Cette page n'existe plus",
+                     "Vidéo en cours de transfert..."):
+            self.assertTrue(gone.search(text), text)
+        for text in ("Loading player…", "Cliquez pour lancer la vidéo", "Votre navigateur ne lit pas les vidéos", "Publicité"):
+            self.assertIsNone(gone.search(text), text)
+
+
+class NexusMode(unittest.TestCase):
+    """What Nexus reads of the script: a title's page (which languages), then its download."""
+
+    def lines(self, work):
+        out, old = io.StringIO(), nexus_cli._OUT
+        nexus_cli._OUT = out
+        try:
+            res = work()
+        finally:
+            nexus_cli._OUT = old
+        return [json.loads(l) for l in out.getvalue().splitlines()], res
+
+    def names(self, **env):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        media = {"title": "Panchayat", "year": 2020, "poster_url": None, "description": None, "original_language": "hi"}
+        return movix(_media=lambda *a: dict(media), FILMS_DIR=self.d, SERIES_DIR=self.d,
+                     **{"title_players": lambda *r: {"VF": [], "VOSTFR": [], "MULTI": [], "?": []},
+                        "vodix_labels": lambda *r: set(), "subtitle_langs": lambda *r: set(), "more_subtitles": lambda refs: {},
+                        "_api": Answers(), **env})
+
+    def film(self, **env):
+        mx = self.names(**env)
+        lines, _ = self.lines(lambda: mx["json_details"]("movix:movie:7"))
+        return [(l["lang"], l["available"], l["downloaded"]) for l in lines[0]["langs"]]
+
+    def test_the_languages_of_a_film(self):
+        # Nobody answers: what was offered before
+        self.assertEqual(self.film(), [("VF", True, False), ("VOSTFR", True, False)])
+        # RRR: Vodix's VO and French subtitles; a VF of players that do not say so
+        self.assertEqual(self.film(title_players=lambda *r: {"VF": [], "VOSTFR": [], "MULTI": [], "?": ["https://a/1"]},
+                                   vodix_labels=lambda *r: {"VO"}, subtitle_langs=lambda *r: {"fr", "en"}),
+                         [("VF", True, False), ("VOSTFR", True, False)])
+        # English subtitles only: the VOSTA stands for the VOSTFR there is not
+        self.assertEqual(self.film(subtitle_langs=lambda *r: {"en"}), [("VF", False, False), ("VOSTFR", False, False), ("VOSTA", True, False)])
+        # …but Vidlink's player has a French one; not asked when a VOSTFR is known
+        asked = []
+        more = lambda refs: asked.append(refs) or {refs[0]: {"fr", "en"}}
+        self.assertEqual(self.film(subtitle_langs=lambda *r: {"en"}, more_subtitles=more), [("VF", False, False), ("VOSTFR", True, False)])
+        self.film(vodix_labels=lambda *r: {"VO"}, more_subtitles=more)
+        self.film(subtitle_langs=lambda *r: {"fr"}, more_subtitles=more)
+        self.assertEqual(asked, [[(7, None, None)]])
+
+    SEASONS = [{"num": 1, "name": "Saison 1", "count": 2}, {"num": 2, "name": "Saison 2", "count": 2}]
+
+    def series(self, **env):
+        aired = lambda _, s: [{"num": n, "title": f"E{n:02d} - Le puits {n}", "air_date": "2020-04-03" if (s, n) != (2, 2) else "2099-01-01"} for n in (1, 2)]
+        mx = self.names(get_seasons=lambda _: self.SEASONS, get_episodes=aired, **env)
+        lines, _ = self.lines(lambda: mx["json_details"]("movix:tv:101352"))
+        d = lines[0]
+        return d["langs"], [[(e["n"], e["langs"], e["available"]) for e in s["episodes"]] for s in d["seasons"]]
+
+    def test_a_series_with_english_subtitles_only(self):
+        asked = []
+        langs, seasons = self.series(subtitle_langs=lambda *r: asked.append(r) or ({"fr", "en"} if r[1:] == (2, 1) else {"en"}))
+        self.assertEqual(langs, ["VOSTFR", "VOSTA"])
+        self.assertEqual(seasons, [[(1, ["VOSTA"], True), (2, ["VOSTA"], True)], [(1, ["VOSTFR"], True), (2, None, False)]])
+        self.assertEqual(sorted(asked), [(101352, 1, 1), (101352, 1, 2), (101352, 2, 1)])      # not the one to come
+
+    def test_french_subtitles_only_vidlink_has(self):
+        # Panchayat, December 2026: a few episodes asked, what they have is taken for their season's
+        asked = []
+
+        def more(refs):
+            asked.extend(refs)
+            return {(101352, s, e): {"fr", "en"} if s in (1, 3) and (s, e) != (1, 2) else {"en"} for _, s, e in refs}
+        subs = {(s, e): {"en"} for s in (1, 2, 3) for e in range(1, 9)} | {(2, 1): {"fr", "en"}}
+        langs = self.names(more_subtitles=more)["_more_french"](101352, subs)
+        self.assertEqual(asked, [(101352, *x) for x in ((1, 1), (2, 2), (3, 1), (1, 2), (2, 3), (3, 2), (1, 3), (2, 4), (3, 3))])
+        self.assertEqual(sorted(x for x, l in langs.items() if "fr" in l),
+                         [(1, 1), (1, 3), (1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (2, 1)] + [(3, e) for e in range(1, 9)])
+        self.assertEqual(self.names()["_more_french"](101352, subs), subs)                   # it does not answer
+        nobody = []
+        self.names(more_subtitles=lambda refs: nobody.extend(refs) or {})["_more_french"](1, {(1, 1): {"fr"}})
+        self.assertEqual(nobody, [])
+
+    def test_a_season_no_list_knows_is_sampled(self):
+        asked = []
+
+        def players(*r):
+            asked.append(r)
+            return {"VF": [], "VOSTFR": [], "MULTI": [], "?": ["https://voe.sx/1"] if r[1] == 1 else []}
+        lists = Answers(fstream={"success": True, "episodes": {"1": {"languages": {"VOSTFR": [{"url": "https://uqload.vc/1"}]}}}})
+        langs, seasons = self.series(title_players=players)
+        # (season 2: nothing found of its first episode, both offered as before)
+        self.assertEqual((langs, seasons[0], sorted(asked)), (["VF", "VOSTFR"], [(1, ["VF"], True), (2, ["VF"], True)], [(101352, 1, 1), (101352, 2, 1)]))
+        langs, seasons = self.series(title_players=players, _api=lists)      # both seasons have a list: nothing sampled
+        self.assertEqual((langs, seasons[0], len(asked)), (["VOSTFR"], [(1, ["VOSTFR"], True), (2, None, True)], 2))
+
+    def download(self, id_, lang, title, **args):
+        asked = []
+
+        async def one(part, final, asked_lang, ref, original, item, both=False, runtime=None, out=True):
+            asked.append((asked_lang, ref, original, item, both, runtime, out))
+            if title is not None:
+                return title
+            with open(part, "wb") as f:
+                f.write(b"film")
+        mx = self.names(download_title=one, get_episodes=lambda _, s: [
+            {"num": 1, "title": "E01 - Gram Panchayat Phulera", "air_date": "2020-04-03", "runtime": 34},
+            {"num": 2, "title": "E02 - Épisode 2", "air_date": "2099-01-01"}])
+        args = types.SimpleNamespace(**{"download": id_, "lang": lang, "dest": self.d, "season": None, "episodes": None, "folder": None, **args})
+        lines, code = self.lines(lambda: asyncio.run(mx["json_download"](args)))
+        files = sorted(os.path.relpath(os.path.join(r, f), self.d) for r, _, fs in os.walk(self.d) for f in fs if not f.startswith("."))
+        return asked, [l for l in lines if l["type"] != "progress"], files, code
+
+    def test_a_film_and_an_episode(self):
+        asked, lines, files, code = self.download("movix:movie:7", "VOSTA", None)
+        self.assertEqual(asked, [("VOSTA", (7, None, None), "hi", "Panchayat (2020)", True, None, True)])
+        self.assertEqual((files, code, lines[-1]["ok"]), (["VOSTA/Panchayat_2020.mp4"], 0, 1))
+        asked, lines, files, code = self.download("movix:tv:101352", "vosta", None, season="1", episodes="1")
+        self.assertEqual(asked, [("VOSTA", (101352, 1, 1), "hi", "S01E01", False, 34, True)])
+        self.assertEqual((files, code), (["Panchayat/VOSTA/Saison_1/E01_-_Gram_Panchayat_Phulera.mp4"], 0))
+
+    def test_why_not_is_said(self):
+        nothing = "Pas encore disponible sur movix"
+        _, lines, files, code = self.download("movix:tv:101352", "VF", nothing, season="1", episodes="1,2")
+        self.assertEqual([l["message"] for l in lines if l["type"] == "error"], [nothing, f"{nothing} (sortie le 2099-01-01)"])
+        self.assertEqual((files, code), ([], 2))
+        with self.assertRaises(SystemExit):
+            self.download("movix:movie:7", "VO", None)
+
+
 class OneFilePerFilm(unittest.TestCase):
     """A film asked in VF when its VOSTFR is there (or the other way round): one file with both sounds."""
 
     def setUp(self):
-        import tempfile
         self.d = tempfile.mkdtemp()
-        self.addCleanup(lambda: __import__("shutil").rmtree(self.d, ignore_errors=True))
+        self.addCleanup(lambda: shutil.rmtree(self.d, ignore_errors=True))
 
     def touch(self, rel, body=b"x"):
         p = os.path.join(self.d, rel)
@@ -474,18 +1189,8 @@ class OneFilePerFilm(unittest.TestCase):
             f.write(body)
         return p
 
-    def test_the_tracks_of_a_master(self):
-        t = vo_scope()["master_tracks"](MASTER, BASE, "en")
-        self.assertEqual(t["fr"], ("https://vodix.top/media/9ph/e1f/tok/stream-1.m3u8", "fre"))
-        self.assertEqual(t["vo"], ("https://vodix.top/media/9ph/e1f/tok/stream-2.m3u8", "eng"))
-        self.assertEqual((t["width"], t["height"], t["codec"], t["bandwidth"]), (3840, 2160, "hevc", 30362644))
-        quebec = MASTER.replace('#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="VFF',
-                                '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="VFQ",LANGUAGE="fre",URI="q.m3u8"\n'
-                                '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="group_audio",NAME="VFF')
-        self.assertTrue(vo_scope()["master_tracks"](quebec, BASE, "en")["fr"][0].endswith("stream-1.m3u8"))   # France's dub first
-
     def test_the_film_files_there(self):
-        sc = vo_scope()
+        sc = movix()
         legacy = self.touch("VF/the_dark_knight_2008.mp4")
         renamed = self.touch("The Dark Knight (2008) [tmdbid-155]/The Dark Knight (2008).mp4")
         hinted = self.touch("VOSTFR/batman_2.mp4")
@@ -498,37 +1203,43 @@ class OneFilePerFilm(unittest.TestCase):
         self.assertEqual(sorted(found), sorted([legacy, renamed, hinted]))
 
     def test_what_a_file_holds(self):
-        sc = vo_scope()
-        versions = sc["film_versions"]
+        sc = movix()
+        holds = lambda path, info: "".join(k[0] if k == "vo" else k + " " for k, v in sc["film_versions"](path, info).items() if v)
         vo = self.touch("Film (2008) [tmdbid-1]/Film (2008).mp4")
-        self.assertEqual(versions(vo, {"audio": ["eng"]}), {"VF": False, "VOSTFR": False, "vo": True})   # VO, no subtitles
+        self.assertEqual(sc["film_versions"](vo, {"audio": ["eng"]}), {"VF": False, "VOSTFR": False, "VOSTA": False, "vo": True})   # no subtitles
         self.touch("Film (2008) [tmdbid-1]/Film (2008).fr.default.srt")
         self.touch("Film (2008) [tmdbid-1]/Film (2008).fr.forced.srt")
-        self.assertEqual(versions(vo, {"audio": ["eng"]}), {"VF": False, "VOSTFR": True, "vo": True})
-        self.assertEqual(versions(vo, {"audio": ["fre", "eng"]}), {"VF": True, "VOSTFR": True, "vo": True})
-        self.assertEqual(sc["french_sidecars"](vo), [os.path.join(self.d, "Film (2008) [tmdbid-1]", "Film (2008).fr.default.srt")])
+        self.assertEqual(holds(vo, {"audio": ["eng"]}), "VOSTFR v")
+        self.assertEqual(holds(vo, {"audio": ["fre", "eng"]}), "VF VOSTFR v")
+        self.assertEqual(sc["sidecars"](vo, "fr"), [os.path.join(self.d, "Film (2008) [tmdbid-1]", "Film (2008).fr.default.srt")])
+        self.assertEqual(sc["sidecars"](vo, "en"), [])
+        # Subtitles inside the file, English ones next to it
+        self.assertEqual(holds(self.touch("a/Film (2008).mkv"), {"audio": ["hin"], "subs": ["fre"]}), "VOSTFR v")
+        vosta = self.touch("b/Film (2008).mp4")
+        self.touch("b/Film (2008).en.default.srt")
+        self.assertEqual(holds(vosta, {"audio": ["hin"]}), "VOSTA v")
         # No language in the file: its name, the language the download asked, else French
-        self.assertEqual(versions(self.touch("VOSTFR/film_2008.mp4"), {"audio": [None]}), {"VF": False, "VOSTFR": True, "vo": True})
-        self.assertEqual(versions(self.touch("VF/film_2008.mp4"), {"audio": [None]}), {"VF": True, "VOSTFR": False, "vo": False})
-        self.assertEqual(versions(self.touch("x/Film (2008).mp4"), {"audio": []})["VF"], True)
-        hinted = self.touch("y/Film (2008).mp4")
-        with open(os.path.join(self.d, "y", ".Film (2008).mp4.nexus.json"), "w") as f:
-            json.dump({"tmdb_id": 1, "lang": "VOSTFR"}, f)
-        self.assertEqual(versions(hinted, {"audio": [None]}), {"VF": False, "VOSTFR": True, "vo": True})
-        self.assertEqual(versions(self.touch("z/Film.2008.MULTi.mkv"), {"audio": [None, None]})["VF"], True)
+        self.assertEqual(holds(self.touch("VOSTFR/film_2008.mp4"), {"audio": [None]}), "VOSTFR v")
+        self.assertEqual(holds(self.touch("VF/film_2008.mp4"), {"audio": [None]}), "VF ")
+        self.assertEqual(holds(self.touch("x/Film (2008).mp4"), {"audio": []}), "VF ")
+        for lang, expected in (("VOSTFR", "VOSTFR v"), ("VOSTA", "v"), ("VF", "VF ")):
+            hinted = self.touch(f"y{lang}/Film (2008).mp4")
+            with open(os.path.join(self.d, f"y{lang}", ".Film (2008).mp4.nexus.json"), "w") as f:
+                json.dump({"tmdb_id": 1, "lang": lang}, f)
+            self.assertEqual(holds(hinted, {"audio": [None]}), expected)     # (a VOSTA's subtitles are always a file)
+        self.assertEqual(holds(self.touch("z/Film.2008.MULTi.mkv"), {"audio": [None, None]}), "VF v")
         self.assertEqual(sc["plain_subtitles"]("/f/Film (2008).fr.default.srt"), "/f/Film (2008).fr.srt")
         self.assertEqual(sc["_iso3"]("fra"), "fre")
         self.assertEqual(sc["_iso3"]("en"), "eng")
         self.assertIsNone(sc["_iso3"]("und"))
 
     def flow(self, existing, info, lang, streams=(BASE,), files=None, subs_site=None):
-        import asyncio
         calls = []
         formats = self.formats = []
 
         class Cli:
-            _hls_attrs = staticmethod(__import__("nexus_cli")._hls_attrs)
-            part_path = staticmethod(__import__("nexus_cli").part_path)
+            _hls_attrs = staticmethod(nexus_cli._hls_attrs)
+            part_path = staticmethod(nexus_cli.part_path)
 
             @staticmethod
             def ffmpeg_download(url, part, item, headers, more_inputs=(), output_args=(), fmt="mp4"):
@@ -539,15 +1250,15 @@ class OneFilePerFilm(unittest.TestCase):
                 return True
 
         async def streams_of(url):
-            return list(streams)
+            return [(u, "MULTI") for u in streams]
         wing = []
         files = files if files is not None else {
             BASE: MASTER, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8": "#EXTM3U\n" + "#EXTINF:6.0,\ns\n" * 1522,
             "https://vodix.top/media/9ph/e1f/tok/subtitles.json":
                 json.dumps([{"label": "VFF Full (texte)", "language": "fre", "format": "text", "url": "sub-2.vtt"}]),
             "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt": vtt(30)}
-        sc = vo_scope(vodix_streams=streams_of, nexus_cli=Cli, probe_film=lambda p: info,
-                      french_subtitles=lambda *a, **k: wing.append((a, k)) or subs_site)
+        sc = movix(vodix_streams=streams_of, nexus_cli=Cli, probe_film=lambda p: info, step=lambda *a: None,
+                   site_subtitles=lambda *a, **k: wing.append((a, k)) or subs_site)
         fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
         out = asyncio.run(sc["add_language"]("https://movix.ninja/watch/movie/155", existing, lang, "en",
                                              (155, None, None), "The Dark Knight (2008)", fetch))
@@ -604,7 +1315,7 @@ class OneFilePerFilm(unittest.TestCase):
                                                     "audio": ["fre", "eng"]}, "VOSTFR", subs_site="1\n00:00:01,000 --> 00:00:02,000\nSalut\n")
         self.assertEqual((path, why), (film, None))
         self.assertEqual(calls, [])                                     # nothing downloaded
-        self.assertEqual(wing, [((155, None, None), {"duration": 7000.0})])
+        self.assertEqual(wing, [(("fr", 155, None, None), {"duration": 7000.0})])
         self.assertTrue(os.path.exists(os.path.join(self.d, "Film.2008.MULTi.fr.srt")))
 
     def test_nothing_on_vodix(self):
@@ -614,49 +1325,26 @@ class OneFilePerFilm(unittest.TestCase):
         (path, why), calls, _ = self.flow(film, {"audio": [None]}, "VOSTFR", files={BASE: vo_only})
         self.assertEqual((path, why, calls), (None, None, []))           # not both sounds: the film apart, as before
 
-    def test_a_new_vostfr_keeps_the_french_sound_too(self):
-        import asyncio
-        calls = []
-
-        class Cli:
-            _hls_attrs = staticmethod(__import__("nexus_cli")._hls_attrs)
-
-            @staticmethod
-            def ffmpeg_download(url, part, item, headers, more_inputs=(), output_args=()):
-                calls.append((url, list(more_inputs), list(output_args)))
-                with open(part, "wb") as f:
-                    f.write(b"film")
-                return True
-
-        async def streams_of(url):
-            return [BASE]
-        files = {BASE: MASTER, "https://vodix.top/media/9ph/e1f/tok/subtitles.json":
-                 json.dumps([{"label": "VFF Full (texte)", "language": "fre", "format": "text", "url": "sub-2.vtt"}]),
-                 "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt": vtt(30)}
-        sc = vo_scope(vodix_streams=streams_of, nexus_cli=Cli)
-        part, subs = os.path.join(self.d, ".part-tdk.mp4"), os.path.join(self.d, "tdk.fr.default.srt")
-        fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
-        self.assertIsNone(asyncio.run(sc["vo_with_subtitles"]("https://movix.ninja/watch/movie/155", part, subs, "en",
-                                                              (155, None, None), "tdk", fetch, keep_french=True)))
-        self.assertEqual(calls[0][1], ["https://vodix.top/media/9ph/e1f/tok/stream-2.m3u8", "https://vodix.top/media/9ph/e1f/tok/stream-1.m3u8"])
-        self.assertEqual(calls[0][2], ["-map", "0:v:0",
-                                       "-map", "1:a:0", "-metadata:s:a:0", "language=eng", "-disposition:a:0", "default",
-                                       "-map", "2:a:0", "-metadata:s:a:1", "language=fre", "-disposition:a:1", "0"])
-        self.assertFalse(os.path.exists(subs))
-        self.assertTrue(os.path.exists(os.path.join(self.d, "tdk.fr.srt")))
+    def test_the_vosta_of_a_film_there(self):
+        # In VOSTFR already: English subtitles beside the French ones, shown instead of them
+        film = self.touch("VOSTFR/film_2008.mp4", b"vo")
+        self.touch("VOSTFR/film_2008.fr.default.srt")
+        info = {"duration": 7000.0, "codec": "h264", "width": 1920, "height": 800, "audio": ["hin"]}
+        (path, why), calls, wing = self.flow(film, info, "VOSTA", subs_site="1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+        self.assertEqual((path, why, calls), (film, None, []))
+        self.assertEqual(wing, [(("en", 155, None, None), {"duration": 7000.0})])
+        self.assertEqual(sorted(os.listdir(os.path.dirname(film))), ["film_2008.en.default.srt", "film_2008.fr.srt", "film_2008.mp4"])
+        (path, why), _, _ = self.flow(film, info, "VOSTA")
+        self.assertEqual((path, why), (None, "La VO est là, mais pas de sous-titres anglais pour elle"))
 
 
-@unittest.skipIf(not __import__("shutil").which("ffmpeg"), "ffmpeg missing")
+@unittest.skipIf(not shutil.which("ffmpeg"), "ffmpeg missing")
 class OneFilePerFilmWithFfmpeg(unittest.TestCase):
     """The French sound put in a real VO file (ffmpeg): same video, both sounds, French first."""
 
     def test_the_sound_joins_the_file(self):
-        import asyncio
-        import subprocess
-        import tempfile
-        import nexus_cli
         d = tempfile.mkdtemp()
-        self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
+        self.addCleanup(lambda: shutil.rmtree(d, ignore_errors=True))
         film = os.path.join(d, "Film (2008).mp4")
         fre = os.path.join(d, "source-fre.m4a")
         run = lambda *a: subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *a], check=True)
@@ -676,14 +1364,14 @@ class OneFilePerFilmWithFfmpeg(unittest.TestCase):
                 if url.startswith("https://"):
                     url, headers = fre, None
                 return nexus_cli.ffmpeg_download(url, part, item, headers, more_inputs=more_inputs, output_args=output_args, fmt=fmt)
-        info = vo_scope()["probe_film"](film)
+        info = movix()["probe_film"](film)
         self.assertEqual((info["codec"], info["width"], info["audio"]), ("h264", 320, ["eng"]))
         master = MASTER.replace("RESOLUTION=3840x2160", "RESOLUTION=320x180").replace("hvc1.2.4.L150.90", "avc1.64000d")
         files = {BASE: master, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8": "#EXTM3U\n#EXTINF:4.0,\ns\n"}
 
         async def streams_of(url):
-            return [BASE]
-        sc = vo_scope(vodix_streams=streams_of, nexus_cli=Cli)
+            return [(BASE, "MULTI")]
+        sc = movix(vodix_streams=streams_of, nexus_cli=Cli, step=lambda *a: None)
         fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
         path, why = asyncio.run(sc["add_language"]("https://movix.ninja/watch/movie/1", film, "VF", "en", (), "Film", fetch))
         self.assertEqual((path, why), (film, None))
@@ -691,13 +1379,13 @@ class OneFilePerFilmWithFfmpeg(unittest.TestCase):
                                          "-of", "json", film], capture_output=True, text=True).stdout)["streams"]
         self.assertEqual([(s["codec_type"], s.get("tags", {}).get("language"), s["disposition"]["default"]) for s in out],
                          [("video", "und", 1), ("audio", "fre", 1), ("audio", "eng", 0)])
-        self.assertEqual(sc["film_versions"](film), {"VF": True, "VOSTFR": True, "vo": True})
+        self.assertEqual(sc["film_versions"](film), {"VF": True, "VOSTFR": True, "VOSTA": False, "vo": True})
         self.assertEqual(sorted(os.listdir(d)), ["Film (2008).fr.srt", "Film (2008).mp4", "source-fre.m4a"])
 
 
 class StreamAddresses(unittest.TestCase):
     def test_never_the_server_network(self):
-        ok = vo_scope()["_stream_ok"]
+        ok = movix()["_stream_ok"]
         self.assertTrue(ok("https://vodix.top/media/x/index.m3u8"))
         for bad in ("http://vodix.top/x.m3u8", "https://127.0.0.1/x.m3u8", "https://192.168.1.2/x.m3u8",
                     "https://localhost/x.m3u8", "https://nas.local/x.m3u8", "https://intranet/x.m3u8"):

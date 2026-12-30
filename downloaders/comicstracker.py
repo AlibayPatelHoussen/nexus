@@ -11,8 +11,10 @@ comicstracker.py — comics in French from comics-tracker.net, into the Scans li
 The site (December 2026, Next.js) reads its comics online without an account: each French edition
 (an album « Bone Tome 1 », a kiosk issue « Spider-Man n°1 », a « Scantrad exclusif » issue) has a
 folder of pages (`link`). Its public JSON:
-  /api/search?q=&scope=vf            the editions matching a search (no scantrad issue)
-  /api/editions/by-series?seriesId=  the editions of a series (bone_1995 → bone_1995_t1 … _t11)
+  /api/search?q=&scope=vf            the editions matching a search (no scantrad issue), a hundred a page
+  /api/editions/by-series?seriesId=  the editions of a series (bone_1995 → bone_1995_t1 … _t11); a series is a name
+                                     and a year: albums of one numbering that came out over several years are as
+                                     many series there (sin_city_1994_t1, sin_city_1995_t2…), one title here (`runs`)
   /api/editions/<id>/data            one edition (its `link`)
   /api/r2-proxy/list?prefix64=       the pages of a folder (base64url of `link`), and in the header
                                      x-pages-query the signature that opens them for a day
@@ -21,7 +23,8 @@ Pages come from the site's image host (images.comics-tracker.net/<page>?<signatu
 through the site itself (/api/r2-proxy/image?key64=…&<signature>).
 
 A title for Nexus is a group of editions:
-  comics:manga:<series>~t   the albums of a series (<series>_t1, _t2…)  « Bone (1995) »
+  comics:manga:<series>~t   the albums of a series (<series>_t1, _t2…)  « Bone (1995) », any of its years for the title
+  comics:manga:<series>~v   the same named « Vol. N » (<series>_v1…)    « The Boys (2012) »
   comics:manga:<series>~n   its numbered issues (<series>_n1, _n2…)     « Spider-Man (2017) »
   comics:manga:<series>~s   a scantrad series of the /scantrad page     « Absolute Batman (Scantrad) »
   comics:manga:<edition>    one album alone (one-shot, collection)      « Batman: Ego »
@@ -62,9 +65,9 @@ SESSION.headers.update({
 })
 TIMEOUT = (10, 40)
 IMAGE_EXT = re.compile(r"\.(jpe?g|png|webp)$", re.I)
-ID_RE = re.compile(r"comics:manga:([a-z0-9][a-z0-9_.-]{0,150})(?:~([tns]))?")
+ID_RE = re.compile(r"comics:manga:([a-z0-9][a-z0-9_.-]{0,150})(?:~([tvns]))?")
 EDITION_ID = re.compile(r"[a-z0-9][a-z0-9_.-]{0,150}")
-KIND_LABEL = {"t": "Tome", "n": "Numéro", "s": "Numéro"}
+KIND_LABEL = {"t": "Tome", "v": "Tome", "n": "Numéro", "s": "Numéro"}
 
 
 # ── The site ──────────────────────────────────────────────────────────────────
@@ -78,10 +81,11 @@ def get(path, params=None, tries=3):
             r = SESSION.get(url, params=params, timeout=TIMEOUT)
             if r.status_code == 404:
                 return None
-            if r.status_code < 500 and r.status_code != 429:
-                r.raise_for_status()
+            if r.status_code < 400:
                 return r
-            last = RuntimeError(f"{SITE_NAME} : erreur {r.status_code}")
+            last = RuntimeError(f"erreur {r.status_code}")
+            if r.status_code < 500 and r.status_code != 429:
+                break           # refused: asking again changes nothing
         except requests.RequestException as e:
             last = e
         if attempt + 1 < tries:
@@ -109,6 +113,32 @@ def next_data(html):
         return json.loads(m.group(1)).get("props", {}).get("pageProps", {}) or {}
     except ValueError:
         return {}
+
+
+SEARCH_PAGE = 100       # the most the site gives at once
+SEARCH_PAGES = 10
+
+
+def site_search(query):
+    """Every French edition the site finds for `query`, in its order (« Batman »: 427, « Strange »: 597)."""
+    def page(n):
+        return api("/api/search", {"q": query, "scope": "vf", "page": n, "limit": SEARCH_PAGE}) or {}
+
+    def other(n):
+        try:
+            return page(n).get("items") or []
+        except Exception as e:      # the first page still answers
+            print(f"search page {n}: {e}")
+            return []
+    first = page(0)
+    items = list(first.get("items") or [])
+    if first.get("has_more"):
+        total = first.get("total")
+        pages = min(SEARCH_PAGES, -(-total // SEARCH_PAGE)) if isinstance(total, int) else 3
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for more in pool.map(other, range(1, pages)):
+                items += more
+    return [i for i in items if isinstance(i, dict) and EDITION_ID.fullmatch(str(i.get("id") or ""))]
 
 
 _SCANTRAD = None
@@ -168,8 +198,77 @@ def number_of(edition_id, base, kind):
 
 def split_edition(edition_id):
     """bone_1995_t3 → ('bone_1995', 't', 3); batman_ego → (None, None, None)."""
-    m = re.fullmatch(r"(.+)_([tn])(\d{1,5})", edition_id or "")
+    m = re.fullmatch(r"(.+)_([tvn])(\d{1,5})", edition_id or "")
     return (m.group(1), m.group(2), int(m.group(3))) if m else (None, None, None)
+
+
+def without_year(base):
+    """sin_city_1995 → sin_city"""
+    return re.sub(r"_(?:19|20)\d{2}$", "", base or "")
+
+
+def series_editions(base, kind):
+    """{number: edition} of one of the site's series (a name and a year)."""
+    out = {}
+    for e in api("/api/editions/by-series", {"seriesId": base}) or []:
+        n = number_of(e.get("id"), base, kind)
+        if n is not None:
+            out.setdefault(n, e)
+    return out
+
+
+def runs(series):
+    """{base: {number: edition}} of series of the same name → [[base, …], …], the oldest first: the years whose numbers
+    go on without a gap are one title (Sin City: 1 in 1994, 2 in 1995, 3 in 1996…); numbers that start again, or jump,
+    are another one (Batman 2012 and 2017)."""
+    out = []
+    for base in sorted((b for b in series if series[b]), key=lambda b: (year_of(b) or 0, b)):
+        if out and min(series[base]) == max(n for b in out[-1] for n in series[b]) + 1:
+            out[-1].append(base)
+        else:
+            out.append([base])
+    return out
+
+
+def every_year(bases, kind, seen=None):
+    """{base: {number: edition}} of these series, asked together; what the search showed (`seen`) for one that fails."""
+    def one(base):
+        try:
+            return series_editions(base, kind) or (seen or {}).get(base) or {}
+        except Exception as e:
+            print(f"series {base}: {e}")
+            return (seen or {}).get(base) or {}
+    bases = sorted(bases)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        return dict(zip(bases, pool.map(one, bases)))
+
+
+def named_alike(base, kind, name):
+    """{base: {number: edition}} the site finds under this name, with the years of `base`'s own (the search only)."""
+    out = {}
+    for e in site_search(name):
+        b, k, n = split_edition(e["id"])
+        if k == kind and without_year(b) == without_year(base):
+            out.setdefault(b, {}).setdefault(n, e)
+    return out
+
+
+def usual_name(editions):
+    """What the albums of a series are called: the name most of them have, else what their names begin with
+    (« Lady Mechanika Intégrale Cycle I : … », « … Cycle II : … » → « Lady Mechanika Intégrale »)."""
+    names = [clean_title(e.get("french_title")) for e in editions if e.get("french_title")]
+    if not names:
+        return None
+    best = max(names, key=names.count)
+    if names.count(best) > 1 or len(names) == 1:
+        return best
+    common = os.path.commonprefix([n.split() for n in names])
+    return re.sub(r"(?:[\s:,–-]+|\b(?:cycle|livre|partie|année|volume|vol\.?|tome))+$", "", " ".join(common), flags=re.I) or best
+
+
+def with_year(title, year):
+    """« Bone » → « Bone (1995) »; « Deadpool (1997) », « Superman Chronicles 1987 » say theirs."""
+    return f"{title} ({year})" if year and not re.search(r"\b(?:19|20)\d{2}\)?$", title) else title
 
 
 def parse_id(id_):
@@ -191,8 +290,9 @@ def safe_name(text):
 # ── A title's albums / issues ────────────────────────────────────────────────
 
 def title_info(base, kind):
-    """{title, year, poster, description, chapters: [{n, id, label, title, pages, link?}]} of a title id."""
-    chapters, title, poster, year = [], None, None, None
+    """{title, year, poster, ids, chapters: [{n, id, label, title, pages, link?}]} of a title id. ids: the ids that
+    mean this title (one per year of its numbering), the first year's first."""
+    chapters, title, poster, year, bases = [], None, None, None, [base]
     if kind == "s":
         s = next((s for s in scantrad_series() if s.get("id") == base), None)
         if not s:
@@ -207,33 +307,29 @@ def title_info(base, kind):
                              "pages": None, "online_at": i.get("online_at")})
         title = f"{clean_title(s.get('title'))} (Scantrad)"
         poster = cover_url(s.get("image"))
-    elif kind in ("t", "n"):
-        editions = api("/api/editions/by-series", {"seriesId": base}) or []
-        if not editions:
+    elif kind:
+        series = {base: series_editions(base, kind)}
+        if not series[base]:
             # A series the site does not list (yet): its editions from the search
-            q = re.sub(r"_(?:19|20)\d{2}$", "", base).replace("_", " ").replace("-", " ")
-            for page in range(3):
-                d = api("/api/search", {"q": q, "scope": "vf", "page": page, "limit": 60}) or {}
-                editions += [e for e in d.get("items") or [] if number_of(e.get("id"), base, kind) is not None]
-                if not d.get("has_more"):
-                    break
-        seen = set()
-        for e in editions:
-            n = number_of(e.get("id"), base, kind)
-            if n is None or n in seen:
-                continue
-            seen.add(n)
-            chapters.append({"n": n, "id": e["id"], "title": e.get("french_title"), "pages": e.get("page_count"),
-                             "link": e.get("link"), "image": e.get("image"), "labels": e.get("labels"),
-                             "issue_ids": e.get("issue_ids"), "isbn": e.get("isbn")})
-        if not chapters:
+            series = {base: named_alike(base, kind, re.sub(r"[_-]", " ", without_year(base))).get(base) or {}}
+        if not series[base]:
             raise LookupError("Aucun album de cette série sur le site")
+        name = usual_name(series[base].values()) or base
+        try:
+            alike = named_alike(base, kind, name)
+            series.update(every_year(set(alike) - {base}, kind, alike))
+            bases = next((r for r in runs(series) if base in r), [base])
+        except Exception as e:      # the year asked still opens
+            print(f"years of {base}: {e}")
+        for b in bases:
+            for n, e in series[b].items():
+                chapters.append({"n": n, "id": e["id"], "title": e.get("french_title"), "pages": e.get("page_count"),
+                                 "link": e.get("link"), "image": e.get("image"), "labels": e.get("labels"),
+                                 "issue_ids": e.get("issue_ids"), "isbn": e.get("isbn")})
         chapters.sort(key=lambda c: c["n"])
-        names = [clean_title(c["title"]) for c in chapters if c.get("title")]
-        title = max(set(names), key=names.count) if names else base
-        year = year_of(base)
-        if year and not re.search(r"\((?:19|20)\d{2}\)$", title):
-            title = f"{title} ({year})"
+        title = usual_name([{"french_title": c["title"]} for c in chapters]) or base
+        year = year_of(bases[0])
+        title = with_year(title, year)
         poster = cover_url(chapters[0].get("image"))
     else:
         e = api(f"/api/editions/{quote(base)}/data")
@@ -247,24 +343,30 @@ def title_info(base, kind):
     chapters.sort(key=lambda c: c["n"])
     for c in chapters:
         c["label"] = chapter_label(kind, c["n"])
-    return {"title": title, "year": year, "poster": poster, "chapters": chapters}
+    ids = [f"comics:manga:{b}" + (f"~{kind}" if kind else "") for b in bases]
+    return {"title": title, "year": year, "poster": poster, "chapters": chapters, "ids": ids}
 
 
-def target_folder(dest, id_, title):
-    """The folder of this title in `dest`: the one whose .nexus.json names it (renamed by hand), else « Titre »."""
-    dest = Path(dest)
+def title_folders(dest, id_, info):
+    """The folders of this title in `dest`: those whose .nexus.json names it (renamed by hand; one per year from before
+    its years were one title), the id asked first; else « Titre »."""
+    dest, ids, found = Path(dest), [id_, *(info.get("ids") or [])], {}
     try:
         for d in sorted(dest.iterdir()):
             f = d / ".nexus.json"
             if d.is_dir() and f.is_file():
                 try:
-                    if (json.loads(f.read_text(encoding="utf-8")).get("comics") or {}).get("id") == id_:
-                        return d
-                except (OSError, ValueError, AttributeError):
+                    found.setdefault((json.loads(f.read_text(encoding="utf-8")).get("comics") or {}).get("id"), d)
+                except (OSError, ValueError, AttributeError, TypeError):
                     continue
     except OSError:
         pass
-    return dest / safe_name(title)
+    return [found[i] for i in dict.fromkeys(ids) if i in found] or [dest / safe_name(info["title"])]
+
+
+def folder_of(folders, chapter):
+    """Where this album is among the title's folders, else where it goes."""
+    return next((f for f in folders if chapter_file(f, chapter).exists()), folders[0])
 
 
 def chapter_file(folder, chapter):
@@ -339,11 +441,22 @@ def save_hint(folder, id_, info, description=None):
 # ── Search ────────────────────────────────────────────────────────────────────
 
 def group_key(edition_id, issue_series):
-    """The title an edition belongs to: its scantrad series, its series' albums / issues, or itself."""
+    """The titles an edition belongs to: its scantrad series, its series' albums / issues whatever the year, or itself."""
     if edition_id in issue_series:
-        return f"{issue_series[edition_id]}~s"
+        return issue_series[edition_id], "s"
     base, kind, _ = split_edition(edition_id)
-    return f"{base}~{kind}" if base else edition_id
+    return (without_year(base), kind) if base else (edition_id, "")
+
+
+def flat(text):
+    """Without spaces: « Spider-Man » and « spiderman » are the same name."""
+    return norm(text).replace(" ", "")
+
+
+def bare_name(title):
+    """What a title is called, for « exactly the one typed »: no year, no « (Scantrad) », no article (« The Boys » = « boys »)."""
+    name = norm(re.sub(r"\s*\((?:scantrad|(?:19|20)\d{2})\)", "", str(title or ""), flags=re.I))
+    return flat(re.sub(r"^(?:the|le|la|les|l|un|une|a|an) (?=.)", "", name))
 
 
 def creators_text(creators):
@@ -352,73 +465,74 @@ def creators_text(creators):
 
 
 def search_results(query, limit=0):
-    """Search results for Nexus, one per title, in the site's order; the scantrad series named like the search too."""
-    d = api("/api/search", {"q": query, "scope": "vf", "page": 0, "limit": 60}) or {}
-    items = [i for i in d.get("items") or [] if EDITION_ID.fullmatch(str(i.get("id") or ""))]
+    """Search results for Nexus: the title named exactly like the search first, then the site's order; one per title (the
+    years of one numbering together), and the scantrad series named like the search."""
+    limit = limit or 12
+    items = site_search(query)
     try:
-        scantrad = scantrad_series()
+        scantrad = {s["id"]: s for s in scantrad_series()}
     except Exception as e:      # the search still answers
         print(f"scantrad: {e}")
-        scantrad = []
-    issue_series = {i["id"]: s["id"] for s in scantrad for i in s.get("issues") or [] if isinstance(i, dict) and i.get("id")}
+        scantrad = {}
+    issue_series = {i["id"]: s["id"] for s in scantrad.values() for i in s.get("issues") or [] if isinstance(i, dict) and i.get("id")}
     groups = {}
     for it in items:
-        key = group_key(it["id"], issue_series)
-        g = groups.setdefault(key, {"items": [], "key": key})
-        g["items"].append(it)
+        groups.setdefault(group_key(it["id"], issue_series), []).append(it)
     # Scantrad series named like the search, even when the search lists none of their issues
     words = norm(query).split()
-    for s in scantrad:
-        if words and all(w in norm(s.get("title")).split() or w in norm(s.get("title")) for w in words):
-            groups.setdefault(f"{s['id']}~s", {"items": [], "key": f"{s['id']}~s"})
-    # How many albums / issues each series has (the search lists the matching ones only)
-    def count(key):
-        base, _, kind = key.partition("~")
-        try:
-            return key, sum(1 for e in api("/api/editions/by-series", {"seriesId": base}) or []
-                            if number_of(e.get("id"), base, kind) is not None)
-        except Exception as e:
-            print(f"count {key}: {e}")
-            return key, 0
-    series_keys = [k for k in groups if k.partition("~")[2] in ("t", "n")][: (limit or 12)]
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        counts = dict(pool.map(count, series_keys))
+    for s in scantrad.values():
+        if words and all(w in flat(s.get("title")) for w in words):
+            groups.setdefault((s["id"], "s"), [])
+
+    def name_of(key):
+        return scantrad[key[0]].get("title") if key[1] == "s" else (usual_name(groups[key]) if key[1] else groups[key][0].get("french_title")) or key[0]
+    online = {k: [i for i in s.get("issues") or [] if isinstance(i, dict) and i.get("online")] for k, s in scantrad.items()}
+    want = bare_name(query)
+    shown = sorted((k for k in groups if k[1] != "s" or online[k[0]]), key=lambda k: bare_name(name_of(k)) != want)[:limit]
+
+    def albums(key):
+        """The editions of each year of the series shown (the search has those that match it only)."""
+        name, kind = key
+        seen = {}
+        for it in groups[key]:
+            base, _, n = split_edition(it["id"])
+            seen.setdefault(base, {})[n] = it
+        if not all(w in flat(name_of(key)) for w in words):      # found by an album's own title: its other years too
+            try:
+                seen = {**named_alike(name, kind, name_of(key)), **seen}
+            except Exception as e:
+                print(f"years of {name}: {e}")
+        return seen
+    series_keys = [k for k in shown if k[1] not in ("s", "")]
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        series = dict(zip(series_keys, pool.map(lambda k: every_year((seen := albums(k)), k[1], seen), series_keys)))
     out = []
-    for key, g in groups.items():
-        base, _, kind = key.partition("~")
+    for key in shown:
+        base, kind = key
         if kind == "s":
-            s = next((s for s in scantrad if s.get("id") == base), None)
-            online = [i for i in (s or {}).get("issues") or [] if i.get("online")]
-            if not s or not online:
-                continue
-            nums = [i.get("number") for i in online if isinstance(i.get("number"), (int, float))]
-            out.append({"id": f"comics:manga:{key}", "title": f"{clean_title(s.get('title'))} (Scantrad)",
+            s, nums = scantrad[base], [i.get("number") for i in online[base] if isinstance(i.get("number"), (int, float))]
+            count = len(online[base])
+            out.append({"id": f"comics:manga:{base}~s", "title": f"{clean_title(s.get('title'))} (Scantrad)",
                         "poster_url": cover_url(s.get("image")), "year": year_of(base),
-                        "description": f"Scantrad · {len(online)} numéro{'s' if len(online) > 1 else ''} en ligne"
+                        "description": f"Scantrad · {count} numéro{'s' if count > 1 else ''} en ligne"
                                        + (f" (n°{min(nums):g} à {max(nums):g})" if len(nums) > 1 else ""),
                         "status": s.get("status")})
-            continue
-        its = g["items"]
-        if kind:
-            its.sort(key=lambda i: split_edition(i["id"])[2] or 0)
-            names = [clean_title(i.get("french_title")) for i in its]
-            title = max(set(names), key=names.count)
-            year = year_of(base)
-            if year and not re.search(r"\((?:19|20)\d{2}\)$", title):
-                title = f"{title} ({year})"
-            n = counts.get(key) or len(its)
-            word = "tome" if kind == "t" else "numéro"
-            desc = " · ".join(x for x in (f"{n} {word}{'s' if n > 1 else ''}", creators_text(its[0].get("creators"))) if x)
+        elif kind:
+            for run in runs(series[key]):
+                editions = [e for b in run for _, e in sorted(series[key][b].items())]
+                year, n, word = year_of(run[0]), len(editions), KIND_LABEL[kind].lower()
+                title = with_year(usual_name(editions) or base, year)
+                found = [i for i in groups[key] if split_edition(i["id"])[0] in run]
+                by = next((t for t in map(creators_text, (i.get("creators") for i in found)) if t), None)
+                desc = " · ".join(x for x in (f"{n} {word}{'s' if n > 1 else ''}", by) if x)
+                out.append({"id": f"comics:manga:{run[0]}~{kind}", "title": title, "poster_url": cover_url(editions[0].get("image")),
+                            "year": year, "description": desc})
         else:
-            title, year = str(its[0].get("french_title") or base).strip(), None
-            desc = " · ".join(x for x in (its[0].get("contains"), creators_text(its[0].get("creators"))) if x)
-        out.append({"id": f"comics:manga:{key}", "title": title, "poster_url": cover_url(its[0].get("image")),
-                    "year": year, "description": desc or None})
-    # The title named exactly like the search first (its albums and its scantrad issues), then the site's order
-    want = norm(query)
-    plain = lambda t: norm(re.sub(r"\s*\((?:scantrad|(?:19|20)\d{2})\)", "", t, flags=re.I))
-    out.sort(key=lambda r: 0 if plain(r["title"]) == want else 1)
-    return out[: (limit or 12)]
+            it = groups[key][0]
+            desc = " · ".join(x for x in (it.get("contains"), creators_text(it.get("creators"))) if x)
+            out.append({"id": f"comics:manga:{base}", "title": str(it.get("french_title") or base).strip(),
+                        "poster_url": cover_url(it.get("image")), "year": None, "description": desc or None})
+    return out[:limit]
 
 
 def json_search(query, limit):
@@ -434,9 +548,9 @@ def json_details(id_, dest=None):
         info = title_info(base, kind)
     except LookupError as e:
         nexus_cli.fail(str(e))
-    folder = target_folder(dest or DOWNLOAD_DIR, id_, info["title"])
+    folders = title_folders(dest or DOWNLOAD_DIR, id_, info)
     chapters = [{"n": c["n"], "pages": c.get("pages"), "label": c["label"] + (f" · {subtitle(c.get('title'))}" if subtitle(c.get("title")) else ""),
-                 "downloaded": chapter_file(folder, c).exists()} for c in info["chapters"]]
+                 "downloaded": chapter_file(folder_of(folders, c), c).exists()} for c in info["chapters"]]
     nexus_cli.emit("details", id=id_, kind="manga", title=info["title"], poster_url=info["poster"], year=info["year"],
                    description=None, langs=[{"lang": "VF", "label": "VF", "chapters": chapters}])
 
@@ -566,15 +680,15 @@ def json_download(args):
     except LookupError as e:
         nexus_cli.fail(str(e))
     dest = Path(args.dest) if args.dest else DOWNLOAD_DIR
-    folder = target_folder(dest, args.download, info["title"])
-    save_hint(folder, args.download, info)
+    folders = title_folders(dest, args.download, info)
+    save_hint(folders[0], info["ids"][0], info)
     by_num = {c["n"]: c for c in info["chapters"]}
     wanted = nexus_cli.parse_selection(args.chapters, list(by_num))
     if not wanted:
         nexus_cli.fail("Aucun album choisi")
     stats = {"ok": 0, "failed": 0, "skipped": 0}
     for i, n in enumerate(wanted, 1):
-        stats[download_chapter(by_num[n], folder, i, len(wanted))] += 1
+        stats[download_chapter(by_num[n], folder_of(folders, by_num[n]), i, len(wanted))] += 1
     nexus_cli.emit("done", **stats)
     return 0 if stats["failed"] == 0 else 2
 
@@ -644,14 +758,14 @@ def menu():
     for c in info["chapters"]:
         print(f"  {c['label']}" + (f" — {c['title']}" if c.get("title") else ""))
     sel = input("\nÀ télécharger (ex. 1-3, 5, all) : ").strip() or "all"
-    folder = target_folder(DOWNLOAD_DIR, id_, info["title"])
-    save_hint(folder, id_, info)
+    folders = title_folders(DOWNLOAD_DIR, id_, info)
+    save_hint(folders[0], info["ids"][0], info)
     by_num = {c["n"]: c for c in info["chapters"]}
     wanted = nexus_cli.parse_selection(sel, list(by_num))
     for i, n in enumerate(wanted, 1):
         print(f"⬇ {by_num[n]['label']}…")
-        download_chapter(by_num[n], folder, i, len(wanted))
-    print(f"\nTerminé : {folder}")
+        download_chapter(by_num[n], folder_of(folders, by_num[n]), i, len(wanted))
+    print(f"\nTerminé : {folders[0]}")
 
 
 if __name__ == "__main__":

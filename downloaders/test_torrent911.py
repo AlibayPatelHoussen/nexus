@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
@@ -193,6 +194,38 @@ class Torrent911(unittest.TestCase):
         self.addCleanup(setattr, ox, "DETAIL_LIMIT", old)
         rows = ox.search("dune")
         self.assertEqual([r["detail"] for r in rows], ["84438-dune-multi-webrip-1080p-2021"])
+
+    def test_a_question_the_site_can_answer(self):
+        """An apostrophe, a slash or dots: Torrent911 has no page for them (404, and Nexus said « inaccessible »)."""
+        swat = card(9, "s-w-a-t-s08e01-french-2024", "S.W.A.T. S08E01 FRENCH 2024", "SERIES")
+        other = card(10, "the-further-adventures-2024", "The Further Mis Adventures of Cliff Booth 2024", "FILMS")
+        with mock.patch.dict(PAGES, {"/recherche/L%20%C3%A9t%C3%A9%20de%20Dune": SEARCH_2, "/recherche/SWAT": page([other, swat]),
+                                     "/recherche/x%20y": page([other, card(11, "x-y-2024", "X/Y 2024", "FILMS")])}), \
+                mock.patch.object(ox, "fill_cards", lambda rows: rows):
+            self.assertEqual(ox.search(" L'été de « Dune » ?! "), [])
+            self.assertFalse(ox.SEARCH["failed"])
+            self.assertEqual([r["detail"] for r in ox.search("S.W.A.T.")], ["9-s-w-a-t-s08e01-french-2024"])
+            self.assertEqual([r["detail"] for r in ox.search("x/y")], ["11-x-y-2024"])
+            for query, path in (("x" * 80, "x" * 49), ("Le Seigneur des anneaux : Le Retour du roi (version longue)", "Le%20Seigneur%20des%20anneaux%20Le%20Retour%20du%20roi%20version"),
+                                ("a" * 24 + " " + "b" * 24 + " c", "a" * 24 + "%20" + "b" * 24)):
+                self.asked.clear()
+                self.assertEqual(ox.search(query), [])
+                self.assertEqual(self.asked[0], "/recherche/" + path)
+
+    def test_initials(self):
+        for text, said in (("S.W.A.T.", "SWAT "), ("E.T. l'extra-terrestre", "ET  l'extra-terrestre"), ("S.W.A.T.S08E01.FRENCH", "SWAT S08E01.FRENCH"),
+                           ("Dune.2021.MULTi.DDP5.1.H.264", "Dune.2021.MULTi.DDP5.1.H.264"), ("Dr. Who", "Dr. Who")):
+            self.assertEqual(ox._initials(text), said)
+
+    def test_the_longest_word_when_the_page_has_only_the_others(self):
+        """The site gives what has one of the words, the newest first: the film asked for may be far behind."""
+        prophecy = card(121714, "dune-prophecy-s01e01-multi-hdtv-1080p-2024", "Dune: Prophecy S01E01 MULTI HDTV 1080p 2024", "SERIES")
+        with mock.patch.dict(PAGES, {"/recherche/Dune%20Prophecy": SEARCH_2, "/recherche/prophecy": page([prophecy])}):
+            self.assertEqual([r["detail"] for r in ox.search("Dune : Prophecy")], ["121714-dune-prophecy-s01e01-multi-hdtv-1080p-2024"])
+        # Not there either, or that second page cannot be read: no result, not a site that is down
+        with mock.patch.dict(PAGES, {"/recherche/Dune%20Prophecy": SEARCH_2}):
+            self.assertEqual(ox.search("Dune : Prophecy"), [])
+            self.assertFalse(ox.SEARCH["failed"])
 
     def test_details_give_a_full_picture_address(self):
         ox.json_details("torrent911:film:84438-dune-multi-webrip-1080p-2021")

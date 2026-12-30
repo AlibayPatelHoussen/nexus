@@ -8,6 +8,7 @@ Dépendances : pip install requests beautifulsoup4
 Optionnel    : mpv, yt-dlp
 """
 
+import html
 import re
 import sys
 import json
@@ -320,7 +321,7 @@ def build_catalogue(force=False):
 def _fuzzy_match(query: str, title: str) -> int:
     q = query.lower().strip()
     t = title.lower().strip()
-    if q == t:
+    if q == t or nexus_cli.norm_title(q) == nexus_cli.norm_title(t) != "":      # « kon » is « K-ON! »
         return 1000
     if t.startswith(q):
         return 900
@@ -746,6 +747,25 @@ def resolve_lien(entry: str, ep: dict = None) -> str:
     return ""
 
 
+# Players that write their stream in their page: « file: '…master.m3u8?t=…' » (ansembed.net, anime-sama's own and
+# first in every list), <source src="…mp4?…"> (sendvid)
+_PAGE_STREAMS = (re.compile(r"""\bfile["']?\s*:\s*["'](https?://[^"'\s<>]+?\.(?:m3u8|mp4)[^"'\s<>]*)["']""", re.I),
+                 re.compile(r"""<(?:source|video)\b[^>]*?\bsrc=["'](https?://[^"'\s<>]+?\.(?:m3u8|mp4)[^"'\s<>]*)["']""", re.I))
+
+
+def _stream_in_page(embed_url: str) -> str:
+    """The stream written in a player's page, "" when its scripts make it up (the browser finds it then)."""
+    try:
+        r = nexus_cli.safe_get(requests, embed_url, timeout=15,
+                               headers={"User-Agent": SESSION.headers["User-Agent"], "Referer": BASE_URL + "/"})
+        text = r.text.replace("\\/", "/") if r.status_code == 200 else ""
+    except Exception as e:
+        print(f"lecteur {embed_url[:60]} : {e}")
+        return ""
+    found = (html.unescape(m.group(1)) for pattern in _PAGE_STREAMS for m in pattern.finditer(text))
+    return next((url for url in found if nexus_cli.public_url(url)), "")
+
+
 def resolve_direct_url(embed_url: str) -> str:
     # A player's address given by the site: only one of the Internet is opened
     if not nexus_cli.public_url(embed_url):
@@ -761,7 +781,7 @@ def resolve_direct_url(embed_url: str) -> str:
                 return m.group(0)
         except Exception:
             pass
-    return _resolve_with_playwright(embed_url)
+    return _stream_in_page(embed_url) or _resolve_with_playwright(embed_url)
 
 
 def download_direct(url: str, dest: Path, label: str) -> bool:

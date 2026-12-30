@@ -481,7 +481,7 @@ const TOOLS: ToolDef[] = [
       saison: { type: 'string', description: 'Série / anime : numéro de saison, ex. « 2 »' },
       episodes: { type: 'string', description: 'Série / anime : « 3 », « 1-12 », « 1-5,8 » ou « tout »' },
       chapitres: { type: 'string', description: 'Manga / comic : « 1050 », « 1000-1010 » ou « tout »' },
-      langue: { type: 'string', description: 'VOSTFR, VF… (défaut : VOSTFR pour les animes, sinon la première disponible)' },
+      langue: { type: 'string', description: 'VF, VOSTFR, VOSTA (son original, sous-titres anglais)… (défaut : VOSTFR pour les animes, sinon la première disponible)' },
       type: { type: 'string', description: 'Seulement si l’utilisateur le précise, ou pour départager deux titres du même nom', enum: ['film', 'serie', 'anime', 'manga', 'youtube'] },
       annee: { type: 'string', description: 'Année du titre, seulement pour départager deux titres du même nom' },
       id: { type: 'string', description: 'Facultatif : identifiant exact renvoyé par un outil Nexus, jamais inventé' },
@@ -521,12 +521,12 @@ const TOOLS: ToolDef[] = [
     parameters: { type: 'object', properties: {}, required: [] },
     adminOnly: true,
     run: async () => {
-      const list = (await listDownloads()) as { id: string; title: string; status: string; progress: { percent?: number | null; index?: number; total?: number }; error: string | null; options: { season?: string; lang?: string } }[]
+      const list = (await listDownloads()) as { id: string; title: string; status: string; progress: { percent?: number | null; index?: number; total?: number; note?: string }; error: string | null; options: { season?: string; lang?: string } }[]
       if (!list.length) return 'Aucun téléchargement.'
       const STATUS: Record<string, string> = { running: 'en cours', queued: 'en attente', paused: 'en pause', done: 'terminé', failed: 'échoué', cancelled: 'annulé' }
       return list.slice(0, 15).map((d) => {
         const p = d.progress ?? {}
-        const prog = d.status === 'running' ? [p.total ? `${p.index ?? 0}/${p.total}` : null, p.percent != null ? `${Math.round(p.percent)} %` : null].filter(Boolean).join(' · ') : ''
+        const prog = d.status === 'running' ? [p.total ? `${p.index ?? 0}/${p.total}` : null, p.percent != null ? `${Math.round(p.percent)} %` : null, p.note].filter(Boolean).join(' · ') : ''
         return `- ${d.title}${d.options?.season ? ` (${d.options.season})` : ''} · ${STATUS[d.status] ?? d.status}${prog ? ` · ${prog}` : ''}${d.error ? ` · ${d.error}` : ''} · id ${d.id}`
       }).join('\n')
     },

@@ -15,6 +15,9 @@ const ROOTS: Record<TitleKind, () => string> = {
 export const TITLE_KINDS = Object.keys(ROOTS) as TitleKind[]
 export const rootOf = (kind: TitleKind): string => ROOTS[kind]()
 
+/** A folder that is a language, not a title (« films/VF/ », « Série/VOSTFR/ »); VOSTA: English subtitles (movix) */
+export const LANG_FOLDER = /^(vf|vff|vfq|vostfr|vosta|vost|vo|multi|fr|en|truefrench)$/i
+
 /** Where a path really leads (links followed), also when its last parts are not there (any more). */
 async function realPath(file: string): Promise<string> {
   let there = path.resolve(file)

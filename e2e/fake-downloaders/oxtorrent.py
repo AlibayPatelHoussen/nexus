@@ -89,6 +89,13 @@ elif '--download' in args:
     for i, n in enumerate(nums, 1):
         item = f'Tome {n}' if ident.startswith('comics:manga') else f'Chapitre {n}' if ident.startswith('anisama:manga') else 'One.Piece.S01.MULTi.1080p.WEB.x264' if ident.startswith(('oxtorrent:', 'torrent911:')) else f'Episode {n}'
         out(type='item_start', name=item, index=i, total=len(nums))
+        if ident.startswith(('oxtorrent:', 'torrent911:')):      # a magnet: the people who share it are looked for first
+            out(type='progress', item=item, percent=None, note='Recherche de sources…')
+            time.sleep(1.5)
+        if ident.endswith('-personne'):
+            out(type='error', message='Personne ne partage ce torrent en ce moment : choisis une autre version', fatal=False)
+            out(type='done', ok=0, failed=1, skipped=0)
+            sys.exit(2)
         for step in range(1, 6):
             time.sleep(0.25)
             if ident.startswith(('anisama:manga', 'comics:manga')):

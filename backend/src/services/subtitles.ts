@@ -32,7 +32,7 @@ const MAX_SIDE_BYTES = 8 * 1024 * 1024
 // ISO 639-2 (B and T) and names seen in file names → ISO 639-1
 const LANGS: Record<string, string> = {
   fr: 'fr', fre: 'fr', fra: 'fr', french: 'fr', francais: 'fr', français: 'fr', vf: 'fr', vff: 'fr', vfq: 'fr', vostfr: 'fr',
-  en: 'en', eng: 'en', english: 'en', anglais: 'en',
+  en: 'en', eng: 'en', english: 'en', anglais: 'en', vosta: 'en',
   es: 'es', spa: 'es', spanish: 'es', de: 'de', ger: 'de', deu: 'de', german: 'de', it: 'it', ita: 'it', italian: 'it',
   pt: 'pt', por: 'pt', ja: 'ja', jpn: 'ja', japanese: 'ja', ko: 'ko', kor: 'ko', zh: 'zh', chi: 'zh', zho: 'zh',
   ar: 'ar', ara: 'ar', ru: 'ru', rus: 'ru', nl: 'nl', dut: 'nl', nld: 'nl', pl: 'pl', pol: 'pl', tr: 'tr', tur: 'tr',

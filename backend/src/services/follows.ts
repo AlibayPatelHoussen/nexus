@@ -285,7 +285,7 @@ export async function followTarget(mediaId: string, userId: string | null = null
   // Default language / latest season when not known from a download
   if (!lang || (kind !== 'manga' && !season)) {
     const d = await getDetails(sourceId) as {
-      seasons?: { id: string | number; lang?: string }[]
+      seasons?: { id: string | number; lang?: string; langs?: string[] }[]
       langs?: ({ lang: string } | string)[]
     }
     if (kind === 'manga') {
@@ -297,7 +297,9 @@ export async function followTarget(mediaId: string, userId: string | null = null
       season ??= [...all].reverse().find((x) => x.lang === lang && /^saison/.test(String(x.id)))?.id as string | undefined
         ?? all.filter((x) => x.lang === lang).at(-1)?.id as string | undefined
     } else {
-      lang ??= 'VF'
+      // No VF anywhere (many Indian series): in the language it has, or nothing would ever come
+      const langs = (d.seasons ?? []).flatMap((s) => s.langs ?? [])
+      lang ??= !langs.length || langs.includes('VF') ? 'VF' : langs.includes('VOSTFR') ? 'VOSTFR' : langs[0]
       season ??= String(d.seasons?.at(-1)?.id ?? 1)
     }
   }

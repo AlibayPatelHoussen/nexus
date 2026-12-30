@@ -101,7 +101,7 @@ export function describeEpisodeVersion(
   }
 }
 
-const LANG_ORDER = ['MULTi', 'VF', 'VOSTFR', 'VO']
+const LANG_ORDER = ['MULTi', 'VF', 'VOSTFR', 'VOSTA', 'VO']
 
 /** A series in several languages: each one with how many episodes it has (« VF » 12, « VOSTFR » 24). */
 export function seriesLanguages<R extends { id: string; file_path: string; file_size: string | number | null; duration: number | null; version_of: string | null; season: number | null; episode_number: number }>(

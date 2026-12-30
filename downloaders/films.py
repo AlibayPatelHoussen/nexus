@@ -177,23 +177,27 @@ def fix_url(url):
 # ── Détection automatique de la structure du site ────────────────────────────
 
 # ── Adresse du site (elle change souvent) ─────────────────────────────────────
-# Nexus: the site moves from one domain to another (tiprov.com → zotrof.com…). The address that
-# works is kept in data/films_site.json (out of Git: updates keep it; Nexus' Réglages can set it).
-# When it stops answering, the script follows the site by itself: a redirect to its new domain,
-# a « nouvelle adresse » link on the page that still answers, the other addresses the site
-# showed while it worked — and remembers the one that works.
+# Nexus: the site moves from one domain to another (tiprov.com → zotrof.com → tiktav.com…). The
+# address that works is kept in data/films_site.json (out of Git: updates keep it; Nexus' Réglages
+# can set it). When it stops answering, the script follows the site by itself: a redirect to its new
+# domain, a « nouvelle adresse » link on the page that still answers (through the front page of the
+# new domain, « Entrer sur … »), the other addresses the site showed while it worked — and
+# remembers the one that works.
 
 import json as _json
 
-DEFAULT_SITE_URL = "https://zotrof.com/770fbb7/home/zotrof"
+DEFAULT_SITE_URL = "https://tiktav.com/1ca6472/home/tiktav"
 SITE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "films_site.json")
-# The site's home: /<code>/home/<name> (/770fbb7/home/zotrof)
+# The site's home: /<code>/home/<name> (/770fbb7/home/zotrof); its front page only links to /<code>, which leads there
 _HOME_PATH = re.compile(r"^/[0-9a-z]{4,16}/home/[^/?#]+/?$", re.I)
+_ENTRY_PATH = re.compile(r"^/(?=[a-z]*\d)[0-9a-z]{4,16}/?$", re.I)
 _MOVED = re.compile(
     r"nouvel(?:le)?s?\s+(?:adresse|lien|domaine|url|site)|adresse\s+officielle|lien\s+officiel|"
-    r"d[ée]m[ée]nag|nous\s+avons\s+chang|a\s+chang[ée]\s+d.adresse|new\s+(?:address|domain|url)|moved\s+to",
+    r"d[ée]m[ée]nag|nous\s+avons\s+chang|a\s+chang[ée]\s+d.adresse|\bdevient\b|new\s+(?:address|domain|url)|moved\s+to",
     re.I)
 _DOMAIN = re.compile(r"\b((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(/[^\s\"'<>]*)?", re.I)
+# « Faites passer le mot » : the buttons that share the new address are not the new address
+_SHARE = re.compile(r"(?:^|\.)(?:wa\.me|whatsapp\.com|t\.me|telegram\.(?:me|org)|facebook\.com|twitter\.com|x\.com|instagram\.com|discord\.(?:gg|com))$", re.I)
 _MAX_TRIES = 12
 
 
@@ -253,6 +257,18 @@ def _is_site(r):
         r"""href=["'][^"']*/b/[^"']+|class=["'][^"']*\b(?:trend-card|film-card)\b""", r.text or ""))
 
 
+def _around(a):
+    """What is written next to a link: its parent's text, and the blocks around while they are short (« ZOTROF devient » over it)."""
+    text, box = a.get_text(" ", strip=True), a.parent
+    for level in range(3):
+        said = box.get_text(" ", strip=True) if box is not None and box.name not in ("html", "[document]") else ""
+        if level and (not said or len(said) > 200):
+            break
+        text += " " + said[:300]
+        box = box.parent if box is not None else None
+    return text
+
+
 def _other_addresses(r):
     """Where a page says the site is (another domain): links shaped like its home, links and
     domains written next to « nouvelle adresse »."""
@@ -261,7 +277,7 @@ def _other_addresses(r):
 
     def add(u):
         u = _http_url(u)
-        if u and urlparse(u).netloc != here and u not in found and _public(u):
+        if u and urlparse(u).netloc != here and u not in found and not _SHARE.search(urlparse(u).hostname) and _public(u):
             found.append(u)
 
     soup = BeautifulSoup(r.text or "", "html.parser")
@@ -270,8 +286,7 @@ def _other_addresses(r):
         p = urlparse(url)
         if p.scheme not in ("http", "https"):
             continue
-        context = a.get_text(" ", strip=True) + " " + (a.parent.get_text(" ", strip=True)[:300] if a.parent else "")
-        if _HOME_PATH.match(p.path or "") or _MOVED.search(context):
+        if _HOME_PATH.match(p.path or "") or _MOVED.search(_around(a)):
             add(url)
     text = soup.get_text(" ", strip=True)
     for m in _MOVED.finditer(text):
@@ -279,6 +294,19 @@ def _other_addresses(r):
             if "." in d.group(1) and not d.group(1).lower().endswith((".png", ".jpg", ".gif", ".webp", ".js", ".css")):
                 add(d.group(1) + (d.group(2) or ""))
     return found[:8]
+
+
+def _entrances(r):
+    """The way in from the front page of the site's own domain (tiktav.com: « Entrer sur tiktav » → /1ca6472)."""
+    here = urlparse(r.url)
+    found = []
+    for a in BeautifulSoup(r.text or "", "html.parser").find_all("a", href=True):
+        p = urlparse(urljoin(r.url, a["href"].strip()))
+        if p.scheme in ("http", "https") and p.netloc == here.netloc and (_HOME_PATH.match(p.path) or _ENTRY_PATH.match(p.path)):
+            u = p._replace(path=p.path.rstrip("/") + "/", query="", fragment="").geturl() if _ENTRY_PATH.match(p.path) else p.geturl()
+            if u not in found:
+                found.append(u)
+    return found[:3]
 
 
 def _probe(url):
@@ -306,6 +334,7 @@ def site_url():
     used = queue[0] if queue else None   # the address used until now
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     answering = None
+    told = []       # the addresses a page gives as the site's new one
     i = 0
     while i < len(queue) and i < _MAX_TRIES:
         u = queue[i]
@@ -334,14 +363,20 @@ def site_url():
             return now
         if answering is None and r.status_code < 400:
             answering = u
-        # Not the site (a parked domain, « nous avons déménagé »…): where does it say it went?
+        # Not the site: its front page (the way in), a page that says where it went (« nous avons déménagé »), a parked domain…
+        for other in reversed(_entrances(r) if r.status_code < 400 else []):
+            if other not in queue:
+                queue.insert(i, other)
         for other in _other_addresses(r):
+            told += [other] if other not in told else []
             if other not in queue:
                 queue.append(other)
     # Nothing looks like the site: the old behaviour (the first address that answers), and the
-    # site is down for Nexus until an address works again
+    # site is down for Nexus until an address works again. What its farewell page said is kept:
+    # that page goes within a day, the new domain may not be ready
+    seen = told + [x for x in (saved.get("seen") or []) if x not in told]
     _save_site(dict(saved, ok=False, checked=stamp, down_since=saved.get("down_since") or stamp,
-                    url=saved.get("url") or used))
+                    url=saved.get("url") or used, seen=seen[:20]))
     _SITE["url"] = answering
     return answering
 
@@ -382,7 +417,7 @@ def detect_site_config(base_url, page=None):
     }
 
     for form in soup.find_all("form"):
-        for inp in form.find_all("input", {"type": "text"}):
+        for inp in form.find_all("input", {"type": ["search", "text"]}):
             name = inp.get("name", "")
             if name:
                 action = form.get("action", "")
@@ -486,7 +521,8 @@ def parse_films_from_page(soup, base_url):
     for sel in selectors:
         for a in soup.select(sel):
             href = a.get("href", "")
-            if href:
+            # A <template> is not on the page (« Recherches en tendance », the same films under every search)
+            if href and not a.find_parent("template"):
                 links.setdefault(urljoin(base_url, href), []).append(a)
 
     films = []
@@ -606,14 +642,46 @@ def build_catalogue(config):
     return result
 
 
+# « Rien pour « interstellar » »: the films under it are those of the day, not what was asked
+_NOTHING = re.compile(r"^\s*(?:rien\b|aucun(?:e)?\b|(?:0|z[ée]ro)\s+(?:film|r[ée]sultat)|no\s+(?:result|film|movie))", re.I)
+
+
+def _found_nothing(soup):
+    return any(_NOTHING.match(h.get_text(" ", strip=True)) for h in soup.find_all(["h1", "h2"]))
+
+
+def _meant(soup, field, query):
+    """« Vouliez-vous dire Avatar ? » (for « avatar 2 »): the site's hidden form that searches it.
+    Not any word that looks alike: it proposes « Maman » for « jawan »."""
+    hidden = soup.find("input", attrs={"type": "hidden", "name": field, "value": True})
+    name = hidden["value"].strip()[:80] if hidden else ""
+    return name if name and nexus_cli.closeness(name, [query]) >= 1 else ""
+
+
 def search_online(config, query):
+    """The films the site finds, those called what was typed first; when it finds none, those of the name it
+    suggests, else those of the longest word that are close to what was typed (« les chtis » → « Ch'tis »)."""
+    films, meant = _search_site(config, query)
+    if not films and meant:
+        films, _ = _search_site(config, meant)
+    word = max(nexus_cli.words_of(query), key=len, default="")
+    if not films and 3 < len(word) and word != query.strip().lower():
+        films = [f for f in _search_site(config, word)[0] if nexus_cli.closeness(query, [f["title"]]) >= nexus_cli.CLOSE]
+    films.sort(key=lambda f: -nexus_cli.closeness(query, [f["title"]]))     # (else the site's own order)
+    return films
+
+
+def _search_site(config, query):
+    """One search → (films, the name the site suggests instead)"""
     all_results = {}
     base_url = config["base_url"]
 
     r = get_page(config["search_url"], method="POST", data={config["search_field"]: query})
     if not r:
-        return []
+        return [], ""
     soup = BeautifulSoup(r.text, "html.parser")
+    if _found_nothing(soup):
+        return [], _meant(soup, config["search_field"], query)
     for f in parse_films_from_page(soup, base_url):
         all_results[f["url"]] = f
 
@@ -654,7 +722,7 @@ def search_online(config, query):
 
         offset += offset_step
 
-    return list(all_results.values())
+    return list(all_results.values()), ""
 
 
 def search_local(catalogue, query):
@@ -685,9 +753,13 @@ def run_ffmpeg(m3u8_url, m3u8_headers, cookies, referer, output_file):
 CHOSEN_TITLE = None   # --title (Nexus): the title chosen in the search
 
 
-def _file_title(page_title, titre):
-    """The page's title, unless Nexus gave the one chosen and the page's does not name the film."""
-    page_title = page_title.strip()
+def _file_title(page_title, titre, url=""):
+    """The page's title without the site's name (« Tiktav - Avatar (2009) », December 2026), unless Nexus gave the one
+    chosen and the page's does not name the film."""
+    page_title, host = page_title.strip(), (urlparse(url).hostname or "").split(".")
+    if len(host) > 1:
+        site = re.escape(host[-2])
+        page_title = re.sub(rf"^{site}\s+[-–—|:·]\s+|\s+[-–—|:·]\s+{site}$", "", page_title, flags=re.I)
     if CHOSEN_TITLE and _plain(CHOSEN_TITLE) not in _plain(page_title):
         return CHOSEN_TITLE
     return page_title or titre
@@ -698,7 +770,57 @@ def _plain(text):
     return re.sub(r"[^0-9a-z]+", " ", text).strip()
 
 
+# Nexus: the player's page writes its stream in clear (sharecloudy, December 2026): read there when the player has not
+# asked for it by itself (its library gone or slow, a tap waited for)
+_STREAM_IN_PAGE = re.compile(r"""["'`]((?:https?:)?/[^"'`\s<>\\]+\.m3u8[^"'`\s<>\\]*)["'`]""")
+PLAYER_S = 5                     # the player's own request first
+
+
+async def _players(page):
+    """[(size, frame)] of a page, the largest first: the film's player (the adverts are smaller), then the page itself."""
+    sizes = []
+    for frame in page.frames[1:]:
+        try:
+            box = await (await frame.frame_element()).bounding_box()
+        except Exception:            # gone meanwhile
+            continue
+        sizes.append((box["width"] * box["height"] if box else 0, frame))
+    return sorted(sizes, key=lambda x: -x[0]) + [(0, page.frames[0])]
+
+
+async def _stream_in_frames(page):
+    """(address, headers) of the stream written in a page's player, or None."""
+    for _, frame in await _players(page):
+        try:
+            text = (await frame.content()).replace("\\/", "/").replace("&amp;", "&")
+        except Exception:            # gone meanwhile
+            continue
+        for u in _STREAM_IN_PAGE.findall(text):
+            u = urljoin(frame.url, u)
+            if _ALLOW_PRIVATE or nexus_cli.public_url(u, ("https", "http")):
+                home = urljoin(frame.url if frame.url.startswith("http") else page.url, "/")
+                return u, {"user-agent": await page.evaluate("navigator.userAgent"), "referer": home}
+    return None
+
+
+async def _said_in_frames(page):
+    """What the film's player says instead of playing it (« Vidéo en cours de transfert »), or None: never an advert's
+    « Page not found » (a player inside the player's page is about as large)."""
+    frames = (await _players(page))[:-1]
+    for size, frame in frames:
+        if size < frames[0][0] * 0.8:
+            break
+        try:
+            text = await frame.evaluate("() => (document.body ? document.body.innerText : '').slice(0, 1500)")
+        except Exception:
+            continue
+        if said := nexus_cli.PLAYER_GONE.search(text):
+            return said.group(0)
+    return None
+
+
 async def playwright_download(url, titre):
+    said         = None
     m3u8_url     = None
     m3u8_headers = {}
     page_title   = ""
@@ -732,8 +854,14 @@ async def playwright_download(url, titre):
         await page.goto(url, wait_until="domcontentloaded")
         step("Attente du flux m3u8 (max 60 secondes)...")
 
-        for _ in range(60):
+        for n in range(60):
             if m3u8_url:
+                break
+            if n >= PLAYER_S and (seen := await _stream_in_frames(page)):      # Nexus
+                m3u8_url, m3u8_headers = seen
+                ok("m3u8 lu dans la page du lecteur !")
+                break
+            if n >= PLAYER_S and (said := await _said_in_frames(page)):
                 break
             await page.wait_for_timeout(1000)
 
@@ -743,11 +871,14 @@ async def playwright_download(url, titre):
         await browser.close()
 
     if m3u8_url:
-        nom = slugify(_file_title(page_title, titre))
+        nom = slugify(_file_title(page_title, titre, url))
         output_file = os.path.join(FILMS_DIR, f"{nom}.mp4")
         dl(f"Sauvegarde : {output_file}")
         print(sep())
         run_ffmpeg(m3u8_url, m3u8_headers, cookie_str, url, output_file)
+    elif said:
+        err(f"L'hébergeur du film répond « {said} ».")
+        _RESULT["why"] = f"L'hébergeur du film répond « {said} » : réessaie plus tard, ou prends-le sur un autre site"
     else:
         err("Aucun flux m3u8 trouvé après 60 secondes.")
 
@@ -951,10 +1082,7 @@ def json_search(query, limit):
         tried = base or _load_site().get("url") or DEFAULT_SITE_URL
         nexus_cli.fail(f"Site de films inaccessible : {_why_unreachable(tried)}. Sa nouvelle adresse n’a pas été trouvée "
                        "toute seule : colle-la dans Réglages › Bibliothèque › Site de films")
-    films = search_online(config, query)
-    q = query.lower()
-    films.sort(key=lambda f: (q not in f["title"].lower(), f["title"].lower()))
-    films = films[: (limit or 24)]
+    films = search_online(config, query)[: (limit or 24)]
 
     def one(f):
         title, year = _split_year(f["title"])
@@ -971,7 +1099,7 @@ def json_search(query, limit):
             nexus_cli.emit("result", **res)
 
 
-_RESULT = {"status": None, "item": ""}
+_RESULT = {"status": None, "item": "", "why": None}
 
 
 def _ffmpeg_json(m3u8_url, m3u8_headers, cookies, referer, output_file):
@@ -1024,7 +1152,7 @@ async def json_download(args):
         print(f"playwright: {e}")
     status = _RESULT["status"] or "failed"
     if status == "failed":
-        nexus_cli.emit("error", message="Aucun flux vidéo trouvé", item=_RESULT["item"], fatal=False)
+        nexus_cli.emit("error", message=_RESULT["why"] or "Aucun flux vidéo trouvé", item=_RESULT["item"], fatal=False)
     nexus_cli.emit("done", ok=int(status == "ok"), failed=int(status == "failed"), skipped=int(status == "skipped"))
     return 0 if status != "failed" else 2
 

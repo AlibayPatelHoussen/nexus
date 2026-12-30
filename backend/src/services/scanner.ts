@@ -3,7 +3,7 @@ import path from 'path'
 import { query, withTransaction } from '../config/database'
 import { ConflictError } from '../utils/errors'
 import { isGone } from '../utils/fsErrors'
-import { rootOf, TITLE_KINDS, type TitleKind } from '../utils/libraryFolders'
+import { LANG_FOLDER, rootOf, TITLE_KINDS, type TitleKind } from '../utils/libraryFolders'
 import { normTitle, sameTitle, titleGuesses, type TitleGuess } from '../utils/titleGuesses'
 import { chapterVersion, findChapters } from './chapters'
 import { comicsHint, type ComicsHint } from './comics'
@@ -805,7 +805,6 @@ async function getDirSize(dirPath: string): Promise<number> {
 }
 
 // ─── SCANNER ─────────────────────────────────────────
-const LANG_FOLDER = /^(vf|vff|vfq|vostfr|vost|vo|multi|fr|en|truefrench)$/i
 /** Not the film itself: « sample.mkv », « Film-trailer.mp4 », « bande-annonce.mp4 », Jellyfin's « Film-deleted.mkv » */
 const EXTRA_VIDEO = /(?:^|[\s._-])(?:sample|trailer|teaser|bande[\s._-]?annonce|featurette|making[\s._-]?of)(?:$|[\s._-])|-(?:deleted|interview|scene|extra|short|clip|behindthescenes|other)\.[a-z0-9]+$/i
 

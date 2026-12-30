@@ -113,6 +113,13 @@ elif '--download' in args:
         out(type='error', message='Aucune source', item='Episode 1', fatal=False)
         out(type='done', ok=0, failed=1, skipped=0)
         sys.exit(2)
+    if 'personne' in ident:                 # a torrent nobody shares: what it waits for, then why it ended
+        out(type='item_start', name='Film.2024', index=1, total=1)
+        out(type='progress', item='Film.2024', percent=None, note='Recherche de sources…')
+        time.sleep(1)
+        out(type='error', message='Personne ne partage ce torrent en ce moment', fatal=False)
+        out(type='done', ok=0, failed=1, skipped=0)
+        sys.exit(2)
     if 'progressive' in ident:              # one chapter done, then still busy for a while
         os.makedirs(dest, exist_ok=True)
         for n in (1, 2):
@@ -515,6 +522,27 @@ describe('Downloads: queue', () => {
     const retry = await request(app).post(`/api/downloads/${id}/retry`).set(admin)
     expect(retry.status).toBe(200)
     await waitFor(async () => (await statusOf(id)) === 'failed')
+  })
+
+  it('a torrent nobody shares: the queue says what it waits for, then why it ended', async () => {
+    const res = await request(app).post('/api/downloads').set(admin).send({ id: 'oxtorrent:film:404-personne', title: 'Film muet' })
+    const id = res.body.data.id
+    const live = () => emitted.filter((e) => e.event === 'download:progress' && e.payload.id === id).at(-1)?.payload.progress as { note?: string } | undefined
+    await waitFor(async () => live()?.note === 'Recherche de sources…')
+    await waitFor(async () => (await statusOf(id)) === 'failed')
+    const { rows: [row] } = await query<{ error: string; progress: Record<string, unknown> }>('SELECT error, progress FROM downloads WHERE id = $1', [id])
+    expect(row.error).toBe('Personne ne partage ce torrent en ce moment')      // not behind the torrent's long name
+    expect(row.progress).not.toHaveProperty('note')
+  })
+
+  it('what a script waits for goes away with the first bytes', () => {
+    const p: Record<string, unknown> = {}
+    _test.applyEvent(p, { type: 'item_start', name: 'Film', index: 1, total: 1 })
+    _test.applyEvent(p, { type: 'progress', item: 'Film', percent: null, note: 'x'.repeat(500) })
+    expect(p).toMatchObject({ item: 'Film', percent: null, note: 'x'.repeat(120) })
+    _test.applyEvent(p, { type: 'progress', item: 'Film', percent: 3.1, downloaded_mb: 12, note: { not: 'a text' } })
+    expect(p).toMatchObject({ percent: 3.1, downloaded_mb: 12 })
+    expect(p).not.toHaveProperty('note')
   })
 
   it('pauses, resumes and cancels a running job (the script is stopped)', async () => {

@@ -246,8 +246,9 @@ def _public_name(host) -> bool:
 
 
 def guard_browser_requests(page):
-    """A Playwright page (sync or async) that never reaches the server's network: requests to an address
-    that is not public are aborted (a page's scripts choose them)."""
+    """A Playwright page that never reaches the server's network: requests to an address that is not public
+    are aborted (a page's scripts choose them). To be awaited with Playwright's async API."""
+    import asyncio
     import inspect
 
     def allowed(url):
@@ -256,17 +257,23 @@ def guard_browser_requests(page):
             "http" + url[url.index(":"):] if scheme in ("ws", "wss") else url, ("http", "https")))
 
     if inspect.iscoroutinefunction(getattr(page, "goto", None)):
-        async def handle(route):
-            if allowed(route.request.url):
-                await route.continue_()
-            else:
-                await route.abort()
-    else:
-        def handle(route):
-            if allowed(route.request.url):
-                route.continue_()
-            else:
-                route.abort()
+        async def handle_async(route):
+            good = await asyncio.to_thread(allowed, route.request.url)      # (a slow name holds nothing else up)
+            try:
+                await (route.continue_() if good else route.abort())
+            except Exception:           # the page closed meanwhile
+                pass
+
+        async def guard():
+            if not ALLOW_PRIVATE:
+                await page.route("**/*", handle_async)
+        return guard()
+
+    def handle(route):
+        if allowed(route.request.url):
+            route.continue_()
+        else:
+            route.abort()
     if not ALLOW_PRIVATE:
         page.route("**/*", handle)
 
@@ -388,6 +395,15 @@ def probe_duration(url, headers_arg=None):
         return None
 
 
+# What the page of a player says of a video that is gone, or not there yet (uqload, vidzy, voe, sharecloudy…, December 2026)
+PLAYER_GONE = re.compile(
+    r"file (?:was |is |has been )?(?:not found|deleted|removed|expired|no longer available)|no longer available|"
+    r"has (?:expired|been (?:deleted|removed))|(?:video|page|embed) (?:was |is |has been )?(?:not found|deleted|removed|unavailable)|"
+    r"momentan[ée]ment indisponible|(?:vid[ée]o|fichier|page)\s+(?:introuvable|supprim[ée]e?|indisponible|inexistante?)|"
+    r"(?:vid[ée]o|fichier) en cours de (?:transfert|traitement|conversion)|"
+    r"(?:n.existe|n.est) (?:pas|plus) disponible|n.existe (?:pas|plus)|a [ée]t[ée] supprim[ée]e?", re.I)
+
+
 def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_input=(), more_inputs=(), output_args=(), fmt="mp4"):
     """ffmpeg -i <m3u8> -c copy <output>, with progress lines. True when the file is written.
     more_inputs: other streams read with the same headers (an audio track apart), taken by output_args (-map…).
@@ -420,7 +436,7 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
         key, _, val = line.strip().partition("=")
         if key in ("out_time_us", "out_time_ms"):
             try:
-                out_time = int(val) / 1_000_000
+                out_time = max(int(val) / 1_000_000, 0)      # (a stream may start below 0)
             except ValueError:
                 pass
         elif key == "total_size":
@@ -431,7 +447,7 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
         elif key == "progress":
             elapsed = max(time.monotonic() - t0, 0.001)
             speed = size / elapsed
-            pct = out_time * 100 / duration if duration else None
+            pct = min(out_time * 100 / duration, 100) if duration else None
             total = size * duration / out_time if duration and out_time > 1 else None
             eta = (duration - out_time) * elapsed / out_time if duration and out_time > 1 else None
             video_progress(item, size, total, speed, pct, eta, throttle, force=(val == "end"))
@@ -946,10 +962,50 @@ def norm_title(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", text)
 
 
+# Words that tell no title from another: a site finds « les » and « de » inside any word
+EMPTY_WORDS = set("a an and au aux d de des du en et ga in is l la le les ni no of on the to un une wa wo".split())
+_ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
+
+
+def words_of(text) -> list:
+    """« Re:Zero kara… » → re, zero, kara…; « L'Île infernale » → l, ile, infernale; « Rocky II » → rocky, 2."""
+    import unicodedata
+    text = unicodedata.normalize("NFKD", str(text or "").lower())
+    return [_ROMAN.get(w, w) for w in re.findall(r"[a-z0-9]+", "".join(ch for ch in text if not unicodedata.combining(ch)))]
+
+
+CLOSE = 0.6     # both words of two, two of three, three of four
+
+
+def closeness(query, names) -> float:
+    """How close a title is to what was typed, by the best of its names: 4 called that, 3 begins with it, 2 so without its
+    spaces, 1 to 1.5 every word (or nearly: « kaizen »; the fewer others, the closer), else the part of the words it has.
+    For the sites whose own search answers any title that has the letters of one word (scan-manga, « les gouttes de
+    dieu »: 20 of them, none with « gouttes » nor « dieu »)."""
+    from difflib import SequenceMatcher
+    typed, best = words_of(query), 0
+    if not typed:           # another alphabet: the site's own order
+        return CLOSE
+    told = [w for w in typed if w not in EMPTY_WORDS] or typed
+    for have in filter(None, map(words_of, names)):
+        if "".join(have) == "".join(typed):
+            return 4
+        if have[:len(typed)] == typed:
+            best = max(best, 3)
+        elif "".join(have).startswith("".join(typed)):
+            best = max(best, 2)
+        # (« dan » is a word of « Dan Da Dan », not the beginning of « Dancer »)
+        found = sum(any(h == w or (len(w) > 3 and h.startswith(w)) or (len(w) > 4 and SequenceMatcher(None, w, h).ratio() >= 0.8)
+                        for h in have) for w in told)
+        # « solo levelling »: « Solo Leveling » before « Solo Leveling : Ragnarok »
+        best = max(best, 1 + min(len(typed) / len(have), 1) / 2 if found == len(told) else found / len(told))
+    return best
+
+
 # Where a torrent's name stops being the title: « Georgie.and.Mandys.First.Marriage.S02.1080p… »
 _RELEASE_TAIL = re.compile(
     r"(?i)(?:^|[\s._\-\[(])(?:s\d{1,2}(?:e\d{1,3})?|saisons?[\s._]*\d+|seasons?[\s._]*\d+|(?:19|20)\d{2}|\d{3,4}p|"
-    r"complete|integrale|intégrale|multi|truefrench|french|vff|vostfr|webrip|web-?dl|bluray|hdtv)(?=$|[\s._\-\])])")
+    r"complete|integrale|intégrale|multi|truefrench|french|vff|vostfr|vosta|webrip|web-?dl|bluray|hdtv)(?=$|[\s._\-\])])")
 
 
 def release_title(name: str) -> str:

@@ -70,6 +70,7 @@ describe('Jellyfin names', () => {
     expect(episodeName('One Piece', 21, 1015)).toBe('One Piece S21E1015')
     expect(versionOf(path.join('VOSTFR', 'Saison 1', 'ep01.mp4'))).toBe('VOSTFR')
     expect(versionOf(path.join('Saison1_—_VF', 'ep01.mp4'))).toBe('VF')
+    expect(versionOf(path.join('VOSTA', 'Saison_1', 'E01.mp4'))).toBe('VOSTA')
     expect(versionOf('ep01.mp4')).toBeNull()
   })
 })

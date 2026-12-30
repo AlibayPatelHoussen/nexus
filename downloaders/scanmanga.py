@@ -594,26 +594,39 @@ def target_folder(dest, number, title, folder=None):
 STATUS = {1: "En cours", 2: "En pause", 3: "Terminé", 4: "One Shot"}
 
 
-def search_results(query, limit=0):
-    r = get(SEARCH_URL, params={"term": query}, page=SITE + "/",
+def quick_search(term):
+    r = get(SEARCH_URL, params={"term": term}, page=SITE + "/",
             headers={"Accept": "*/*", "Content-Type": "application/json; charset=UTF-8", "Origin": SITE,
                      "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-site"})
     try:
-        titles = (r.json() if r is not None else {}).get("title") or []
+        found = r.json() if r is not None else {}
+        if found == []:         # its answer when it finds nothing
+            return []
+        return [t for t in found.get("title") or [] if isinstance(t, dict)]
     except (ValueError, AttributeError):
         raise SiteError("Réponse de la recherche illisible (le site a changé ?)")
+
+
+def search_results(query, limit=0):
+    # Nothing of that name: its longest word alone, then the beginning of it (« hells paradise », « berserck »)
+    word = max(nexus_cli.words_of(query), key=len, default="")
     out = []
-    for t in titles:
-        id_ = title_id(t.get("url"))
-        if not id_ or t.get("type") == "Novel" or t.get("statut") == 5:       # 5: taken off the site
-            continue
-        last = t.get("l_ch")
-        out.append({"id": id_, "title": t.get("nom_match") or t.get("nom"),
-                    "poster_url": urljoin(IMAGES, t["image"]) if t.get("image") else None, "year": None,
-                    "description": " · ".join(x for x in (t.get("type"), STATUS.get(t.get("statut")), t.get("v_l_ch"),
-                                                          f"Ch. {last}" if last not in (None, "") else None) if x) or None})
-    want = nexus_cli.norm_title(query)
-    out.sort(key=lambda x: 0 if nexus_cli.norm_title(x["title"]) == want else 1)
+    for term in dict.fromkeys((query, word, word[:5])):
+        if out or len(term) < 3 and term != query:
+            break
+        for t in quick_search(term):
+            id_ = title_id(t.get("url"))
+            if not id_ or t.get("type") == "Novel" or t.get("statut") == 5:       # 5: taken off the site
+                continue
+            close = nexus_cli.closeness(query, (t.get("nom_match"), t.get("nom")))
+            if close < nexus_cli.CLOSE:
+                continue
+            last = t.get("l_ch")
+            facts = (t.get("type"), STATUS.get(t.get("statut")), t.get("v_l_ch"), f"Ch. {last}" if last not in (None, "") else None)
+            out.append({"id": id_, "title": t.get("nom_match") or t.get("nom"), "close": close,
+                        "poster_url": urljoin(IMAGES, t["image"]) if t.get("image") else None, "year": None,
+                        "description": " · ".join(x for x in facts if x) or None})
+    out.sort(key=lambda x: -x.pop("close"))
     return out[: (limit or 20)]
 
 
@@ -705,16 +718,25 @@ BOX_PAGE = """(async () => {
   return JSON.stringify({png: await text(await new Promise((ok) => c.toBlob(ok, 'image/png')))})
 })()"""
 PAGE_WAIT = 40              # seconds a page of the reader has to show
+# What the site says over its reader: « Ce chapitre n'est pas disponible (503) », or ''. Before a title « réservé à un
+# public averti » (Berserk…) it asks « OK » / « Annuler », and loads no page until then: whoever asked for it said yes.
+NOTICE = """(() => {
+  const seen = (what) => [...document.querySelectorAll(what)].filter((e) => e.offsetWidth)
+  const [ok] = seen('.oui-avertissement-btn')
+  if (ok && seen('.non-avertissement-btn').length) { ok.click(); return '' }
+  return seen('[class*="avertissement"] p').map((p) => p.textContent.trim()).filter(Boolean).join(' ').slice(0, 200)
+})()"""
 
 
 async def _read_boxes(tab, progress=None):
     """In Chrome, on a chapter: each page of the site's reader, in order → [bytes or address]; [] for another reader.
     One that does not come fails the chapter: never one cut short."""
-    count, pages = 0, []
+    count, pages, told = 0, [], 0
     for _ in range(20):         # the reader is made just after the page
         count = await tab.evaluate(f"document.querySelectorAll({json.dumps(BOXES)}).length")
-        if count:
+        if count or told > 4:
             break
+        told += bool(await tab.evaluate(NOTICE))
         await asyncio.sleep(0.5)
     while len(pages) < count:
         n = len(pages)
@@ -755,6 +777,9 @@ async def _read_pages(tab):
         bottom = await tab.evaluate("window.scrollBy(0, innerHeight * 3); scrollY + innerHeight >= document.documentElement.scrollHeight - 5")
         quiet = 0 if new or not bottom else quiet + 1
         await asyncio.sleep(0.7)
+    said = "" if pages else await tab.evaluate(NOTICE)
+    if said:
+        raise LookupError(f"scan-manga dit : « {said} »")
     return pages, count, await tab.evaluate(SEEN)
 
 

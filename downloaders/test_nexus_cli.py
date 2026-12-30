@@ -175,6 +175,36 @@ class SeriesFolder(unittest.TestCase):
         self.assertEqual(nexus_cli.norm_title("Élite"), nexus_cli.norm_title("elite"))
 
 
+class Closeness(unittest.TestCase):
+    """How close a site's result is to what was typed (scan-manga, films)."""
+
+    def test_the_words_of_a_title(self):
+        words = nexus_cli.words_of
+        self.assertEqual(words("L'Île infernale"), ["l", "ile", "infernale"])
+        self.assertEqual(words("Re:Zero kara Hajimeru…"), ["re", "zero", "kara", "hajimeru"])
+        self.assertEqual((words("Rocky II"), words("rocky 2")), (["rocky", "2"], ["rocky", "2"]))
+        self.assertEqual(words("X-Men, V pour Vendetta, moi"), ["x", "men", "v", "pour", "vendetta", "moi"])       # no number there
+        self.assertEqual((words(None), words("進撃の巨人")), ([], []))
+
+    def test_the_closest_first(self):
+        close = nexus_cli.closeness
+        self.assertEqual(close("one piece", ["One Piece"]), 4)
+        self.assertEqual(close("rocky 2", ["Rocky II"]), 4)
+        self.assertEqual(close("kon", ["K-ON!"]), 4)
+        self.assertEqual(close("solo", ["Solo Leveling"]), 3)
+        self.assertEqual(close("one punch man", ["One-Punch-Man : Remake"]), 3)
+        self.assertEqual(close("dandadan", ["Dan Da Dan : couleur"]), 2)
+        self.assertEqual(close("jujutsu kaizen", ["Jujutsu Kaisen"]), 1.5)                # typed nearly so
+        self.assertEqual(sorted(["Solo Leveling: Ragnarok", "Solo Leveling", "Solo Max"], key=lambda t: -close("solo levelling", [t])),
+                         ["Solo Leveling", "Solo Leveling: Ragnarok", "Solo Max"])        # the fewer other words, the closer
+        self.assertEqual(close("la vie est belle", ["La Vie en rose"]), 1 / 3)            # « la » tells no title from another
+        self.assertEqual((close("dan", ["Dandadan"]), close("dan", ["Blue Dancer"])), (2, 0))
+        self.assertEqual(close("les gouttes de dieu", ["Les Dieux de la guerre"]), 0.5)
+        self.assertEqual(close("berserk", ["Claymore", None, "Berserk"]), 4)              # the best of its names
+        self.assertEqual(close("berserk", []), 0)
+        self.assertEqual(close("進撃の巨人", ["L'Attaque des Titans"]), nexus_cli.CLOSE)     # the site's own order
+
+
 class YtdlpErrors(unittest.TestCase):
     """The owner sees why a YouTube download failed, not just « impossible »."""
 
