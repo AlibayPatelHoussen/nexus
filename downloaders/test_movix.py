@@ -790,7 +790,7 @@ class VoPlayersPages(unittest.TestCase):
                 test.asked.append(self.path)
                 page = {"/movie/1": "fetch('/api/b/movie/tok?multiLang=0').then(r => r.json()).then(d => fetch(d.stream.playlist))",
                         "/movie/2": "fetch('/api/b/movie/none')",
-                        "/movie/3": "window.open('/advert'); setTimeout(() => fetch('/vd/x/index.m3u8?s=1'), 400); fetch('/pub.mp4')"
+                        "/movie/3": "window.open('/advert'); setTimeout(() => fetch('/vd/x/index.m3u8?s=1'), 2500); fetch('/pub.mp4')"
                                     "; fetch('/vd/x/init-s1080p-v1-a1.mp4')",
                         "/movie/4": "fetch('https://copy.example/3/movie/4?append_to_response=credits,external_ids&language=fr-FR')"
                                     ".then(r => r.json()).then(d => fetch('/vd/' + d.original_title + '/index.m3u8'))",

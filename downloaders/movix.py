@@ -1787,6 +1787,10 @@ async def vo_streams(url, wait_s=40):
                     clicked = True       # some wait for a tap
                     await page.mouse.click(640, 360)
                 await page.wait_for_timeout(250)
+            for _ in range(16):          # a file alone may be an advert's: a playlist is waited for a little
+                if not found or any(not VIDEO_FILE.search(urlparse(u).path) for u in found):
+                    break
+                await page.wait_for_timeout(250)
             if found:
                 await page.wait_for_timeout(1000)
         finally:

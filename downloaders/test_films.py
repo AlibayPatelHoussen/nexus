@@ -93,12 +93,17 @@ class StreamInThePageTest(unittest.TestCase):
         return ns
 
     def test_what_is_read_in_a_page(self):
-        def frame(url, html):
+        def frame(url, html, size=600):
             async def content():
                 if html is None:
                     raise RuntimeError("gone")
                 return html
-            return types.SimpleNamespace(url=url, content=content)
+
+            async def element():
+                async def box():
+                    return {"width": size, "height": 1}
+                return types.SimpleNamespace(bounding_box=box)
+            return types.SimpleNamespace(url=url, content=content, frame_element=element)
 
         async def agent(_):
             return "Nexus-test"
@@ -110,6 +115,9 @@ class StreamInThePageTest(unittest.TestCase):
         self.assertIsNone(read(film))
         self.assertEqual(read(film, ("https://gone.example/", None), ("https://player.example/iframe/x", 'sources: [ { file: "https://s1.player.example/f/a.m3u8", label: "HD" } ]')),
                          ("https://s1.player.example/f/a.m3u8", {"user-agent": "Nexus-test", "referer": "https://player.example/"}))
+        # The player's, before an advert's
+        advert = ("https://ads.example/x", "file: 'https://ads.example/spot.m3u8'", 300)
+        self.assertEqual(read(film, advert, ("https://player.example/", "file: 'https://s1.example/a.m3u8'"))[0], "https://s1.example/a.m3u8")
         # As JSON writes it, relative, in an attribute
         for text, found in ((r"""{"file":"https:\/\/s1.player.example\/f\/a.m3u8?t=1"}""", "https://s1.player.example/f/a.m3u8?t=1"),
                             ("hls.loadSource('/f/a.m3u8')", "https://player.example/f/a.m3u8"), ('<video src="//cdn.example/a.m3u8?t=1&amp;u=2">', "https://cdn.example/a.m3u8?t=1&u=2")):
@@ -122,7 +130,9 @@ class StreamInThePageTest(unittest.TestCase):
     def test_a_player_that_asks_for_nothing_by_itself(self):
         pages = {"/film": b"<title>Dune (2021)</title><iframe src='/player'></iframe>", "/asks": b"<title>Dune</title><script>fetch('/f/asked.m3u8')</script>",
                  "/player": b"<script src='/gone.js'></script><script>jwplayer('p').setup({file: '/f/written.m3u8'})</script>",
-                 "/away": b"<title>Titanic (1997)</title><iframe src='/moving'></iframe>", "/moving": "<meta charset=utf-8><p>Vidéo en cours de transfert...</p>".encode()}
+                 "/away": b"<title>Titanic (1997)</title><iframe src='/moving'></iframe>", "/moving": "<meta charset=utf-8><p>Vidéo en cours de transfert...</p>".encode(),
+                 "/ads": b"<title>Shrek</title><iframe src='/advert' width=120 height=60></iframe><iframe src='/slow' width=640 height=360></iframe>",
+                 "/advert": b"<p>Page not found</p>", "/slow": b"<p>Loading</p><script>setTimeout(() => fetch('/f/slow.m3u' + 8), 4500)</script>"}
 
         class Site(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a):
@@ -143,13 +153,15 @@ class StreamInThePageTest(unittest.TestCase):
         try:
             asyncio.run(ns["playwright_download"](base + "/film", "x"))
             asyncio.run(ns["playwright_download"](base + "/asks", "x"))
+            asyncio.run(ns["playwright_download"](base + "/ads", "x"))          # an advert's words are not the player's
             t = time.monotonic()
             asyncio.run(ns["playwright_download"](base + "/away", "x"))
         except Exception as e:
             if "Executable doesn't exist" in str(e) or "playwright install" in str(e):
                 self.skipTest("no Chromium for Playwright here")
             raise
-        self.assertEqual(taken, [(base + "/f/written.m3u8", base + "/", "/films/Dune (2021).mp4"), (base + "/f/asked.m3u8", base + "/asks", "/films/Dune.mp4")])
+        self.assertEqual(taken, [(base + "/f/written.m3u8", base + "/", "/films/Dune (2021).mp4"), (base + "/f/asked.m3u8", base + "/asks", "/films/Dune.mp4"),
+                                 (base + "/f/slow.m3u8", base + "/slow", "/films/Shrek.mp4")])
         # The host has not got it: its words are told, without the minute's wait
         self.assertEqual(ns["_RESULT"]["why"], "L'hébergeur du film répond « Vidéo en cours de transfert » : réessaie plus tard, ou prends-le sur un autre site")
         self.assertLess(time.monotonic() - t, 20)

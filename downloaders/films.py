@@ -776,9 +776,21 @@ _STREAM_IN_PAGE = re.compile(r"""["'`]((?:https?:)?/[^"'`\s<>\\]+\.m3u8[^"'`\s<>
 PLAYER_S = 5                     # the player's own request first
 
 
+async def _players(page):
+    """[(size, frame)] of a page, the largest first: the film's player (the adverts are smaller), then the page itself."""
+    sizes = []
+    for frame in page.frames[1:]:
+        try:
+            box = await (await frame.frame_element()).bounding_box()
+        except Exception:            # gone meanwhile
+            continue
+        sizes.append((box["width"] * box["height"] if box else 0, frame))
+    return sorted(sizes, key=lambda x: -x[0]) + [(0, page.frames[0])]
+
+
 async def _stream_in_frames(page):
     """(address, headers) of the stream written in a page's player, or None."""
-    for frame in page.frames:
+    for _, frame in await _players(page):
         try:
             text = (await frame.content()).replace("\\/", "/").replace("&amp;", "&")
         except Exception:            # gone meanwhile
@@ -792,8 +804,12 @@ async def _stream_in_frames(page):
 
 
 async def _said_in_frames(page):
-    """What the film's player says instead of playing it (« Vidéo en cours de transfert »), or None."""
-    for frame in page.frames[1:]:
+    """What the film's player says instead of playing it (« Vidéo en cours de transfert »), or None: never an advert's
+    « Page not found » (a player inside the player's page is about as large)."""
+    frames = (await _players(page))[:-1]
+    for size, frame in frames:
+        if size < frames[0][0] * 0.8:
+            break
         try:
             text = await frame.evaluate("() => (document.body ? document.body.innerText : '').slice(0, 1500)")
         except Exception:

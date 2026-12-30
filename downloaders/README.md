@@ -183,7 +183,8 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   out of it (« Tiktav - Avatar (2009) »).
   The stream is the one the player asks for; after 5 s, the one written in the player's page (`_stream_in_frames`: sharecloudy
   writes it in clear, its player's library may be gone). What the host says instead (« Vidéo en cours de transfert ») is told
-  in Nexus at once (`_said_in_frames`, `nexus_cli.PLAYER_GONE`, shared with movix's players).
+  in Nexus at once (`_said_in_frames`, `nexus_cli.PLAYER_GONE`, shared with movix's players): the page's largest frame is the
+  player, a smaller one an advert whose « Page not found » says nothing of the film.
 
 ## IPTV (`iptv_cli.py` + package `iptv/`)
 
