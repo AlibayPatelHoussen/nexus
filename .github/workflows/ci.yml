@@ -83,7 +83,7 @@ jobs:
         run: npm ci
 
       - name: Install ffmpeg and poppler (video conversion, manga PDF pages)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg poppler-utils
+        run: bash .github/apt.sh ffmpeg poppler-utils
 
       - name: Run database migrations
         env:
@@ -170,8 +170,7 @@ jobs:
 
       - name: Install ffmpeg, poppler, Pillow and Chromium (PostgreSQL is on the runner)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg poppler-utils python3-pil >/dev/null
+          bash .github/apt.sh ffmpeg poppler-utils python3-pil
           npx playwright install --with-deps chromium >/dev/null
           ls -d /usr/lib/postgresql/*/bin
 
@@ -275,7 +274,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           bash app-tv/android/dev/television.sh start > /tmp/television.log 2>&1 & tv=$!
           npm ci
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg poppler-utils python3-pil >/dev/null
+          bash .github/apt.sh ffmpeg poppler-utils python3-pil
           TV_ANDROID_APK="$PWD/app-tv/android/app/build/outputs/apk/release/app-release-unsigned.apk" bash e2e/setup.sh
           wait "$tv" || { cat /tmp/television.log; exit 1; }
 
