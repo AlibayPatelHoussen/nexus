@@ -322,6 +322,12 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   Manga reader (`pages/player/MangaReaderPage.tsx`): on touch screens its own zoom (`components/media/readerZoom.ts`:
   pinch, double tap via `utils/doubleTap.ts`; vertical = the column's width, page by page = transform + pan, `PageFlip`
   `isLocked` while enlarged); the browser's page zoom is blocked there (`gesturestart`, two-finger `touchmove`).
+  Terminal with a finger (`pages/terminal/touch.ts`, drawn by `TouchLayer.tsx`; xterm 6 reads only the wheel and the mouse): one finger
+  scrolls (whole rows by xterm, the rest a `translate` of `.xterm-screen` in the same frame, glides land on a row; in less / vim… it turns
+  the wheel), held on the scroll bar it takes it; a long press selects the word (two taps too, three the line), handles, loupe, « Copier ·
+  Coller · Tout sélectionner », « ↓ » back to the end; a touch never goes further than the terminal's box (xterm 6.1 listens to them on the
+  document). A single tap stays the browser's (keyboard, links). Above the iPhone's keyboard: `hooks/useAboveKeyboard.ts`. The fit addon
+  counts its parent's padding as room for rows: margins on the box, never a vertical padding.
 
 ## Design: iOS 26 / macOS 26 "Liquid Glass" — always
 

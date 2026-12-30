@@ -8,12 +8,14 @@ import { useConfirm } from '@/components/ui/useConfirm'
 import Page from '@/components/shell/Page'
 import { useShell } from '@/components/shell/shellContext'
 import { useCoarsePointer } from '@/hooks/useDevice'
+import { useAboveKeyboard } from '@/hooks/useAboveKeyboard'
 import { useContextMenu } from '@/components/ui/useContextMenu'
 import Button from '@/components/ui/Button'
 import { cn } from '@/utils'
 import { lastLinkOnScreen } from './links'
 import { isApple } from './clipboard'
 import PasteSheet from './PasteSheet'
+import TouchLayer from './TouchLayer'
 
 // Keys missing from mobile on-screen keyboards
 const MOBILE_KEYS: { label: string; seq: string }[] = [
@@ -104,6 +106,11 @@ export default function TerminalPage() {
   const [link,       setLink]       = useState<string | null>(null)
   const [hidden,     setHidden]     = useState<string | null>(null)
   const [pasting,    setPasting]    = useState(false)
+  const [term,       setTerm]       = useState<XTerm | null>(null)
+  const [selecting,  setSelecting]  = useState(false)      // with the finger (TouchLayer)
+  // The keyboard up, the terminal stays whole above it
+  const frame = useRef<HTMLDivElement>(null)
+  const room  = useAboveKeyboard(frame)
   const apple = isApple()
   const statusRef = useRef<Status>('connecting')
   const setStat = (s: Status) => { statusRef.current = s; setStatus(s) }
@@ -146,6 +153,7 @@ export default function TerminalPage() {
       fit.fit()
       xtermRef.current = term
       fitRef.current   = fit
+      setTerm(term)
 
       // Ctrl+Shift+C / Ctrl+Shift+V (Ctrl+C stays "interrupt", as in any terminal). Ctrl+Shift+V is left to
       // the browser: its own paste (a `paste` event xterm takes) asks nothing, unlike reading the clipboard;
@@ -242,8 +250,11 @@ export default function TerminalPage() {
 
   async function copySelection() {
     const sel = xtermRef.current?.getSelection()
-    if (!sel) { toast('Sélectionne du texte dans le terminal'); return }
-    if (await copyText(sel)) toast.success('Copié')
+    if (!sel) { toast(coarse ? 'Appuie longuement sur un mot pour le sélectionner' : 'Sélectionne du texte dans le terminal'); return }
+    if (await copyText(sel)) {
+      toast.success('Copié')
+      if (coarse) xtermRef.current?.clearSelection()
+    }
     if (!coarse) xtermRef.current?.focus()      // touch: no soft keyboard popping up
   }
 
@@ -308,8 +319,11 @@ export default function TerminalPage() {
     </>
   )
 
+  const linkShown = !!link && link !== hidden && status !== 'ended' && status !== 'detached'
+
   const surface = (
-    <div className={cn('flex flex-col min-h-0', fullscreen ? 'fixed inset-0 z-60' : 'flex-1')} style={{ background: 'var(--term-bg)' }}>
+    <div className={cn('flex flex-col min-h-0', fullscreen ? 'fixed inset-0 z-60' : 'flex-1')}
+      style={{ background: 'var(--term-bg)', ...(fullscreen && room ? { ...room.screen, bottom: 'auto' } : {}) }}>
       {fullscreen && (
         <div className="flex items-center justify-between gap-2 px-3 material-bar hairline-b shrink-0" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', minHeight: 'calc(44px + env(safe-area-inset-top, 0px))' }}>
           <span className="text-subhead text-label2 font-mono truncate" data-testid="terminal-title">{where}</span>
@@ -317,8 +331,12 @@ export default function TerminalPage() {
         </div>
       )}
       <div className="relative flex-1 min-h-0">
-        <div ref={termRef} className="absolute inset-0 overflow-hidden" style={{ padding: '8px 4px 4px 12px' }} />
-        {link && link !== hidden && status !== 'ended' && status !== 'detached' && (
+        {/* One finger is the terminal's (touch.ts), two still enlarge the page. No padding above nor below: the
+            fit addon would count it as room for rows, and the last one would be cut. The first one is clear of
+            the page's bar, which fades what is just under it (none in full screen) */}
+        <div ref={termRef} className={cn('absolute inset-x-0 bottom-1 overflow-hidden touch-pinch-zoom', fullscreen ? 'top-2' : 'top-4')}
+          style={{ padding: '0 4px 0 12px' }} />
+        {linkShown && !selecting && (
           <div className="absolute inset-x-0 bottom-3 flex justify-center pointer-events-none px-4">
             <div className="glass glass-float pointer-events-auto flex items-center max-w-full min-w-0 rounded-pill p-1" data-testid="terminal-link">
               <a href={link} target="_blank" rel="noopener noreferrer"
@@ -347,10 +365,11 @@ export default function TerminalPage() {
             </div>
           </div>
         )}
+        <TouchLayer term={term} raised={linkShown || status === 'ended' || status === 'detached'} onSelecting={setSelecting} onCopy={copySelection} onPaste={paste} />
       </div>
       {/* Keys missing from touch keyboards (keyboard accessory bar) */}
       {coarse && (
-        <div className="flex gap-1.5 px-2 py-1.5 overflow-x-auto scrollbar-none material-bar hairline-t shrink-0" style={{ paddingBottom: fullscreen ? 'max(6px, env(safe-area-inset-bottom, 0px))' : 6 }}>
+        <div className="flex gap-1.5 px-2 py-1.5 overflow-x-auto scrollbar-none material-bar hairline-t shrink-0" style={{ paddingBottom: fullscreen && !room ? 'max(6px, env(safe-area-inset-bottom, 0px))' : 6 }}>
           {MOBILE_KEYS.map((k) => (
             <button
               key={k.label}
@@ -360,7 +379,8 @@ export default function TerminalPage() {
               // Never opens the soft keyboard (owner's request); if it is already open, it stays
               // open (the button does not take the focus from the terminal)
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => send(k.seq)}
+              // Like a key typed: xterm goes back to the end, where it shows
+              onClick={() => term?.input(k.seq)}
             >
               {k.label}
             </button>
@@ -372,19 +392,19 @@ export default function TerminalPage() {
 
   return (
     <>
-      <div
-        className="flex flex-col"
-        style={{ height: phone ? 'calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom, 0px))' : '100%' }}
-      >
-        <Page
-          title="Terminal"
-          subtitle={<span className="inline-flex items-center gap-1.5"><span className="font-mono" data-testid={fullscreen ? undefined : 'terminal-title'}>{where}</span><span aria-hidden="true">·</span><span>{statusText}</span></span>}
-          actions={actions}
-          bleed
-          largeTitle={false}
-        >
-          <div className="flex flex-col h-full">{surface}</div>
-        </Page>
+      {/* The room AppShell leaves above the tab bar, to the pixel: only the terminal scrolls, never the page */}
+      <div ref={frame} style={{ height: phone ? 'calc(100dvh - var(--tabbar-h) - var(--tabbar-bottom) - 16px)' : '100%' }}>
+        <div className="relative flex flex-col" style={room && !fullscreen ? { top: room.top, height: room.height } : { height: '100%' }}>
+          <Page
+            title="Terminal"
+            subtitle={<span className="inline-flex items-center gap-1.5"><span className="font-mono" data-testid={fullscreen ? undefined : 'terminal-title'}>{where}</span><span aria-hidden="true">·</span><span>{statusText}</span></span>}
+            actions={actions}
+            bleed
+            largeTitle={false}
+          >
+            <div className="flex flex-col h-full">{surface}</div>
+          </Page>
+        </div>
       </div>
       {menu.element}
       <PasteSheet open={pasting} onClose={() => setPasting(false)} onPaste={pasted} />
