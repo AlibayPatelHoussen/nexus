@@ -970,9 +970,9 @@ CLOSE = 0.6     # both words of two, two of three, three of four
 
 def closeness(query, names) -> float:
     """How close a title is to what was typed, by the best of its names: 4 called that, 3 begins with it, 2 so without its
-    spaces, 1 every word (or nearly: « kaizen »), else the part of the words it has. For the sites whose own search
-    answers any title that has the letters of one word (scan-manga, « les gouttes de dieu »: 20 of them, none with
-    « gouttes » nor « dieu »)."""
+    spaces, 1 to 1.5 every word (or nearly: « kaizen »; the fewer others, the closer), else the part of the words it has.
+    For the sites whose own search answers any title that has the letters of one word (scan-manga, « les gouttes de
+    dieu »: 20 of them, none with « gouttes » nor « dieu »)."""
     from difflib import SequenceMatcher
     typed, best = words_of(query), 0
     if not typed:           # another alphabet: the site's own order
@@ -988,7 +988,8 @@ def closeness(query, names) -> float:
         # (« dan » is a word of « Dan Da Dan », not the beginning of « Dancer »)
         found = sum(any(h == w or (len(w) > 3 and h.startswith(w)) or (len(w) > 4 and SequenceMatcher(None, w, h).ratio() >= 0.8)
                         for h in have) for w in told)
-        best = max(best, found / len(told))
+        # « solo levelling »: « Solo Leveling » before « Solo Leveling : Ragnarok »
+        best = max(best, 1 + min(len(typed) / len(have), 1) / 2 if found == len(told) else found / len(told))
     return best
 
 

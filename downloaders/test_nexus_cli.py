@@ -194,7 +194,9 @@ class Closeness(unittest.TestCase):
         self.assertEqual(close("solo", ["Solo Leveling"]), 3)
         self.assertEqual(close("one punch man", ["One-Punch-Man : Remake"]), 3)
         self.assertEqual(close("dandadan", ["Dan Da Dan : couleur"]), 2)
-        self.assertEqual(close("jujutsu kaizen", ["Jujutsu Kaisen"]), 1)                  # typed nearly so
+        self.assertEqual(close("jujutsu kaizen", ["Jujutsu Kaisen"]), 1.5)                # typed nearly so
+        self.assertEqual(sorted(["Solo Leveling: Ragnarok", "Solo Leveling", "Solo Max"], key=lambda t: -close("solo levelling", [t])),
+                         ["Solo Leveling", "Solo Leveling: Ragnarok", "Solo Max"])        # the fewer other words, the closer
         self.assertEqual(close("la vie est belle", ["La Vie en rose"]), 1 / 3)            # « la » tells no title from another
         self.assertEqual((close("dan", ["Dandadan"]), close("dan", ["Blue Dancer"])), (2, 0))
         self.assertEqual(close("les gouttes de dieu", ["Les Dieux de la guerre"]), 0.5)
