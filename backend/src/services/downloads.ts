@@ -456,15 +456,19 @@ function applyEvent(p: Record<string, unknown>, e: ScriptEvent) {
   switch (e.type) {
     case 'item_start':
       Object.assign(p, { item: e.name, index: e.index, total: e.total, percent: 0, speed: '', eta: '' })
-      delete p.page; delete p.pages_total
+      delete p.page; delete p.pages_total; delete p.note
       break
     case 'progress':
       for (const k of ['item', 'percent', 'downloaded_mb', 'total_mb', 'speed', 'eta', 'chapter', 'chapters_total', 'page', 'pages_total']) {
         if (e[k] !== undefined) p[k] = e[k]
       }
+      // What a script waits for while nothing comes (torrents: « Recherche de sources… »)
+      if (typeof e.note === 'string' && e.note) p.note = e.note.slice(0, 120)
+      else delete p.note
       break
     case 'item_done':
       p.items_done = Number(p.items_done || 0) + 1
+      delete p.note
       if (p.item === e.name || !p.item) p.percent = 100     // the last progress line is often 99 %
       p.files = [...files, String(e.path)].slice(-200)
       break
@@ -477,6 +481,7 @@ function applyEvent(p: Record<string, unknown>, e: ScriptEvent) {
       p.errors = [...errors, `${e.item ? `${e.item} : ` : ''}${e.message}`].slice(-50)
       break
     case 'done':
+      delete p.note
       p.result = { ok: e.ok, failed: e.failed, skipped: e.skipped }
       break
   }

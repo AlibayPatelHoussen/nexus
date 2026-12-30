@@ -149,7 +149,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   gives the site's ids `torrent911:<kind>:<n>-<name>`, address, kept address `data/torrent911.json`; its result cards have no size /
   seeds, the matching ones' pages are read, `fill_cards`). The backend treats both alike (`isTorrent`, `TORRENT_SOURCES`): one job per
   torrent, the versions sheet (`TorrentSheet`), and the same film / episode on both sites is one `item` (site prefix dropped):
-  « Déjà téléchargé en … » / « Remplacer » across them.
+  « Déjà téléchargé en … » / « Remplacer » across them. The sites give a magnet only: `trackers.py` (`Swarm`) is the one tracker aria2 is
+  given, on 127.0.0.1, and asks every tracker at once (the magnet's + the day's public ones, UDP and HTTP; public addresses only), plus a DHT
+  entry; the queue shows its `note` (« Recherche de sources… », `progress.note`) and, when nobody comes, why (`nobody_comes`: 1 / 5 / 10 min).
   « Télécharger » on a library series / anime / manga (`pages/downloads/LibraryDownloadSheet.tsx`, `services/libraryDownload.ts`,
   `GET /api/downloads/media/:id/target?source=`): the sites of its kind (`SITES_FOR`: series movix / OxTorrent / Torrent911, animes
   anime-sama too, mangas anime-sama / scan-manga), first the one its files came from (`originOf`: latest download with a file in its folder,

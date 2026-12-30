@@ -23,7 +23,8 @@ python3 youtube.py --json --download youtube:<videoId> --dest /media/youtube
 ```
 
 Output: one JSON object per line — `result`, `details`, `item_start`, `progress`,
-`item_done`, `item_skipped`, `error`, `done`. Human messages go to stderr.
+`item_done`, `item_skipped`, `error`, `done`. Human messages go to stderr. A `progress` with a `note`
+(« Recherche de sources… ») says what is waited for: the queue shows it in place of the figures.
 
 - No key in these files: `TMDB_API_KEY` comes from the environment (Nexus passes
   it), else from `backend/.env`.
@@ -79,6 +80,21 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   time, `DETAIL_LIMIT` (120) at most (size, seeds, category, and the exact release name — `.maximum`, or the `<strong>` before a
   film's story —, which gives the quality / language / episode where the card's title is the site's own wording). A card whose
   page cannot be read is left out. Its torrent pages are oxtorrent.co's (magnet only); a relative picture becomes a full address.
+- Torrents, the search: letters and digits only (Torrent911 answers 404 to an apostrophe or a slash), « S.W.A.T. » asked as
+  « SWAT »; Torrent911 gives what has one of the words, the newest first, so when nothing on its pages has them all the longest
+  word is asked alone. Words the sites' own search ignores (« The Last of Us », « You ») find nothing.
+- Torrents, the download (`aria2()`, `trackers.py`): a magnet only (no `.torrent` on these sites since December 2026), so even the
+  list of files comes from the people who share it. aria2 alone asks one tracker (the first that answers, 15 s lost for each
+  silent one), says « nothing left to receive » as long as it only has the magnet (some trackers then name nobody who has the
+  files) and enters no DHT. `trackers.Swarm` is a tracker of its own on 127.0.0.1 (secret path), the only one given to aria2: it
+  asks the magnet's trackers and the public ones of the day (ngosang/trackerslist, `data/trackers.json`, a day; `KNOWN` else) all
+  at once, over UDP and HTTP(S) (a network that lets no UDP out still finds people), and hands over everybody they name —
+  public addresses only, trackers and people alike. A DHT node that answers is given to aria2 too.
+  The queue says « Recherche de sources… », « N sources trouvées, connexion… », then the figures, « Plus personne n'envoie pour
+  l'instant… » after 20 s without a byte. Nobody comes: it ends with the reason (`nobody_comes`) — no tracker answers after 1 min
+  (the server's network), nobody shares it after 5 min, none of the people found answers after 10 min; 30 min without a byte
+  later on. What was received is kept in `.part-<site>-<n>` (the list of files too, `<hash>.torrent`) and goes on from there.
+  `NEXUS_ALLOW_PRIVATE=1` (tests): the magnet's own trackers only, on this machine.
 - Torrents (both sites): each search card gives the TMDB id it was matched to (`tmdb_id`), by which Nexus finds a library title
   among the cards (« Télécharger » on its page). A series' or an anime's episodes join the folder already there for it
   (`nexus_cli.series_folder`: movix's « Titre_avec_underscores », anime-sama's, a torrent's), in the `--dest` given — the

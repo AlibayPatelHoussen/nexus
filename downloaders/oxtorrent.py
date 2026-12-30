@@ -19,6 +19,10 @@ OxTorrent's pages is remembered for a day in data/oxtorrent.json; OXTORRENT_URL 
 Two kinds of pages are read: /detail/<n> (the portal's site) and
 /torrent/<n>/<name> (oxtorrent.co, whose ids keep the name: oxtorrent:film:<n>-<name>).
 
+The site gives a magnet and nothing else since then: trackers.py finds the people who share the torrent
+(every tracker at once, for aria2), the queue says how it goes (« Recherche de sources… ») and, when nothing
+comes, why (aria2()).
+
 This file is also the engine of torrent911.py (Torrent911, a site of the same family):
 use_site() gives it that site's name, addresses and ids. Torrent911 lists its results as
 cards without size or seeds: the pages of the matching ones are read (DETAIL_LIMIT).
@@ -74,6 +78,8 @@ JSON_MODE = nexus_cli.early_json()
 
 import requests
 from bs4 import BeautifulSoup
+
+import trackers
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE / "data"
@@ -429,8 +435,37 @@ def fill_cards(rows):
 TORRENT_LINK = re.compile(r"""href=["'](?:https?://[^/"']+)?/(?:torrent|detail)/\d+""")
 
 
+def _initials(text):
+    """« S.W.A.T. » -> « SWAT », what the sites' search knows it by."""
+    return re.sub(r"(?<![^\W_])(?:[^\W\d_]\.){2,}(?:[^\W\d_]\b)?", lambda m: m.group().replace(".", "") + " ", text)
+
+
 def search(query):
-    q = query.strip()[:49]              # the site's search box takes 49 characters
+    # Letters and digits: Torrent911 has no page for an apostrophe or a slash (404 for « l'été »).
+    # 49 characters, what the site's search box takes, without half a word at the end
+    q = re.sub(r"[\W_]+", " ", _initials(query)).strip()
+    q = q if len(q) < 50 else q[:50].rpartition(" ")[0] or q[:49]
+    words = [w for w in _norm(q).split() if len(w) > 1] or _norm(q).split()
+
+    def named(rows):
+        def has(name):                  # one-letter titles: words of the name, not letters anywhere in it
+            name = f"{_norm(name)} {_norm(_initials(name))}"
+            return all(w in name if len(w) > 1 else w in name.split() for w in words)
+        return [r for r in rows if has(r["name"])]
+
+    rows, longest = named(site_rows(q)), max(words, key=len, default="")
+    if not rows and len(words) > 1 and len(longest) > 3 and not SEARCH["failed"]:
+        # Torrent911 gives every torrent that has one of the words, the newest first (« Mission Impossible The Final
+        # Reckoning »: the last episodes, « Final », of a hundred series): asked again with the longest word alone
+        rows = named(site_rows(longest))
+        SEARCH["failed"] = False
+    rows = fill_cards(rows)
+    rows.sort(key=lambda r: -r["seeds"])
+    return rows
+
+
+def site_rows(q):
+    """Every row the site gives for q, a few pages of them (SEARCH says when it could not be read)."""
     path = "/recherche/" + quote(q)
     html, base = get_page(path)
     SEARCH["failed"] = not html
@@ -457,15 +492,7 @@ def search(query):
         with ThreadPoolExecutor(max_workers=3) as pool:
             for page in pool.map(lambda o: get_page(f"{path}/{o}", retry_portal=False)[0], offsets):
                 found += parse_results(page or "")
-    words = [w for w in _norm(q).split() if len(w) > 1] or _norm(q).split()
-    rows = []
-    for row in found:
-        hay = " " + _norm(row["name"]) + " "
-        if all(w in hay for w in words):
-            rows.append(row)
-    rows = fill_cards(rows)
-    rows.sort(key=lambda r: -r["seeds"])
-    return rows
+    return found
 
 
 # ── TMDB (posters, exact title for the library) ───────────────────────────────
@@ -745,55 +772,122 @@ def parse_detail(html):
 
 UNITS = {"B": 1, "KiB": 1024, "MiB": 1024 ** 2, "GiB": 1024 ** 3, "TiB": 1024 ** 4}
 PROGRESS = re.compile(
-    r"\[#\w+\s+(?:SEED\([^)]*\)\s+)?([\d.]+)(B|KiB|MiB|GiB|TiB)/([\d.]+)(B|KiB|MiB|GiB|TiB)\((\d+)%\)"
-    r"(?:.*?DL:([\d.]+)(B|KiB|MiB|GiB|TiB))?(?:.*?ETA:([\dhms]+))?")
+    r"\[#\w+\s+(?:SEED\([^)]*\)\s+)?([\d.]+)(B|KiB|MiB|GiB|TiB)/([\d.]+)(B|KiB|MiB|GiB|TiB)(?:\((\d+)%\))?"
+    r"(?:.*?CN:(\d+))?(?:.*?DL:([\d.]+)(B|KiB|MiB|GiB|TiB))?(?:.*?ETA:([\dhms]+))?")
 
 
 def parse_progress(line):
-    """'[#2089b0 1.2GiB/4.3GiB(28%) CN:44 SD:12 DL:6.1MiB ETA:8m33s]' -> numbers."""
+    """'[#2089b0 1.2GiB/4.3GiB(28%) CN:44 SD:12 DL:6.1MiB ETA:8m33s]' -> numbers.
+    « 0B/0B CN:3 » (total 0): only the magnet is there, the list of files is asked from the people found."""
     m = PROGRESS.search(line)
     if not m:
         return None
     eta = None
-    if m.group(8):
-        parts = dict((u, int(v)) for v, u in re.findall(r"(\d+)([hms])", m.group(8)))
+    if m.group(9):
+        parts = dict((u, int(v)) for v, u in re.findall(r"(\d+)([hms])", m.group(9)))
         eta = parts.get("h", 0) * 3600 + parts.get("m", 0) * 60 + parts.get("s", 0)
     return {"done": float(m.group(1)) * UNITS[m.group(2)], "total": float(m.group(3)) * UNITS[m.group(4)],
-            "percent": int(m.group(5)), "speed": float(m.group(6)) * UNITS[m.group(7)] if m.group(6) else None,
-            "eta": eta}
+            "percent": int(m.group(5)) if m.group(5) else None, "people": int(m.group(6) or 0),
+            "speed": float(m.group(7)) * UNITS[m.group(8)] if m.group(7) else None, "eta": eta}
+
+
+NO_ARIA2 = "aria2 n'est pas installé sur le serveur (sudo apt-get install -y aria2)"
+# How long to wait for the first person to give something, in seconds; after that aria2's own limit, 30 minutes without a byte
+NO_NETWORK_S, NOBODY_S, SILENT_S = 60, 300, 600
+QUIET_S = 20                # nobody sends any more: said in the queue
+EXITS = {9: "Plus de place sur le disque du serveur",
+         **dict.fromkeys((14, 15, 16, 17, 18), "Le serveur n'a pas pu écrire les fichiers (droits du dossier ?)")}
+
+
+def sources(swarm, called):
+    """How many people were found (`called`: those aria2 is calling, it finds some by itself). One, when nobody
+    has all the files, is the server itself: the trackers know it since it asked."""
+    found = max(len(swarm.people), called)
+    return found if found > 1 or swarm.seeds else 0
+
+
+def _found(n):
+    return f"{n} sources trouvées" if n > 1 else "1 source trouvée"
+
+
+def nobody_comes(swarm, waited, called):
+    """Why nobody has given anything after `waited` seconds, None while it is worth waiting."""
+    if waited > NO_NETWORK_S and not called and swarm.network_blocked():
+        return "Le réseau du serveur bloque les torrents : aucun annuaire de sources ne répond"
+    found = sources(swarm, called)
+    if waited > NOBODY_S and not found:
+        return "Personne ne partage ce torrent en ce moment : choisis une autre version"
+    if waited > SILENT_S:
+        return f"{_found(found)}, mais aucune ne répond : " + (
+            "le réseau du serveur bloque peut-être les torrents" if found >= 10 else "choisis une autre version")
+    return None
+
+
+def _lines(stream):
+    """What a program writes, line by line (a status line ends with « \\r »)."""
+    buf = b""
+    while chunk := stream.read(4096):
+        *lines, buf = re.split(rb"[\r\n]", buf + chunk)
+        yield from (t for t in (raw.decode("utf-8", "replace").strip() for raw in lines) if t)
 
 
 def aria2(source, work_dir, item):
-    """Downloads a .torrent file or a magnet into work_dir (resumes). True when complete."""
+    """Downloads a .torrent file or a magnet into work_dir (resumes). None when it is complete, else why it is not."""
+    nexus_cli.emit("progress", item=item, percent=None, note="Recherche de sources…")
+    swarm = trackers.Swarm(source)
+    # A magnet: the list of files comes first, from the people found; kept in work_dir, not asked again after a pause
+    def listed():
+        return not source.startswith("magnet:") or any(Path(work_dir).glob("*.torrent"))
+    kept = listed()
     cmd = ["aria2c", f"--dir={work_dir}", "--seed-time=0", "--bt-stop-timeout=1800", "--summary-interval=2",
            "--console-log-level=warn", "--enable-color=false", "--show-console-readout=false",
-           "--file-allocation=none", "--continue=true", "--follow-torrent=mem", "--bt-save-metadata=false",
-           "--max-overall-upload-limit=1M", "--auto-file-renaming=false", source]
+           "--file-allocation=none", "--continue=true", "--follow-torrent=mem", "--bt-save-metadata=true",
+           "--bt-load-saved-metadata=true", "--max-overall-upload-limit=1M", "--auto-file-renaming=false",
+           *swarm.aria2_options(), source]
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
     except FileNotFoundError:
-        nexus_cli.emit("error", message="aria2 n'est pas installé sur le serveur (sudo apt-get install -y aria2)",
-                       item=item, fatal=False)
-        return False
-    throttle = nexus_cli.Throttle()
-    buf = b""
-    while True:
-        chunk = proc.stdout.read(4096)
-        if not chunk:
-            break
-        buf += chunk
-        *lines, buf = re.split(rb"[\r\n]", buf)
-        for raw in lines:
-            line = raw.decode("utf-8", "replace").strip()
-            if not line:
-                continue
-            p = parse_progress(line)
-            if p and p["total"] > 0:
-                nexus_cli.video_progress(item, p["done"], p["total"], p["speed"], p["percent"], p["eta"], throttle)
-            elif not line.startswith(("***", "FILE:", "-")):
+        swarm.close()
+        return NO_ARIA2
+    throttle, t0 = nexus_cli.Throttle(), time.monotonic()
+    done, came, called, percent, why, heard = None, False, 0, 0, None, t0
+    for line in _lines(proc.stdout):
+        p, now = parse_progress(line), time.monotonic()
+        if p is None:
+            if not line.startswith(("***", "FILE:", "-", "===")):
                 print(line)
-    proc.wait()
-    return proc.returncode == 0
+            continue
+        # Somebody gives something: bytes, or the list of files (its size first)
+        gives = bool(p["speed"]) or p["done"] > (p["done"] if done is None else done)
+        came = came or gives or (p["total"] > 0 and not kept)
+        done, heard, called = p["done"], now if gives else heard, max(called, p["people"])
+        listing = not listed()
+        percent = None if listing else p["percent"] or 0
+        why = None if came else nobody_comes(swarm, now - t0, called)
+        if why:
+            proc.terminate()
+            break
+        if came and not listing and now - heard < QUIET_S:
+            nexus_cli.video_progress(item, p["done"], p["total"], p["speed"], percent, p["eta"], throttle)
+        elif throttle.ready():
+            found = sources(swarm, called)
+            nexus_cli.emit("progress", item=item, percent=percent, note=
+                           "Plus personne n'envoie pour l'instant…" if percent and came
+                           else f"{_found(found)}, connexion…" if found else "Recherche de sources…")
+    try:
+        code = proc.wait(20)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        code = proc.wait()
+    proc.stdout.close()
+    swarm.close()
+    if code == 0 and not why:
+        return None
+    print(f"aria2: code {code}, {percent or 0} %; {swarm.summary()}")
+    if code == 7 and not why:             # 30 minutes without a byte
+        why = f"Plus personne n'envoie la suite ({percent} % reçus) : relance-le plus tard, il reprendra là" if percent \
+            else "Les sources trouvées n'envoient rien : choisis une autre version"
+    return why or EXITS.get(code) or f"Le torrent s'est arrêté (aria2 : code {code})"
 
 
 def _videos(folder):
@@ -828,7 +922,7 @@ def place(work_dir, kind, title, year, dest, tmdb_id=None, folder=None):
     target = nexus_cli.series_folder(dest, title, safe_name(title), tmdb_id, folder=folder)
     target.mkdir(parents=True, exist_ok=True)
     for entry in work.iterdir():
-        if entry.name.startswith(".") or entry.suffix == ".aria2":
+        if entry.name.startswith(".") or (entry.is_file() and entry.suffix in (".aria2", ".torrent")):     # aria2's own files
             continue
         to = target / entry.name
         if to.exists() and entry.is_dir():
@@ -935,7 +1029,7 @@ def json_details(id_):
 def json_download(args):
     kind, page_id = _parse_id(args.download)
     if not shutil.which("aria2c"):
-        nexus_cli.fail("aria2 n'est pas installé sur le serveur (sudo apt-get install -y aria2)")
+        nexus_cli.fail(NO_ARIA2)
     dest = args.dest or {"film": FILMS_DIR, "serie": SERIES_DIR, "anime": ANIMES_DIR}[kind]
     html, base = get_page(detail_path(page_id))
     if not html:
@@ -944,37 +1038,36 @@ def json_download(args):
     rel = parse_release(d["release"] or d["title"])
     item = d["release"] or rel["title"]
     nexus_cli.emit("item_start", name=item, index=1, total=1)
-    if not (d["torrent"] or d["magnet"]):
-        nexus_cli.emit("error", message="Pas de lien torrent sur cette page", item=item, fatal=False)
+
+    def failed(message):
+        # No item: a job is one torrent, and its long name before the reason hid it in the queue
+        nexus_cli.emit("error", message=message, fatal=False)
         nexus_cli.emit("done", ok=0, failed=1, skipped=0)
         return 2
+
+    if not (d["torrent"] or d["magnet"]):
+        return failed("Pas de lien torrent sur cette page")
     os.makedirs(dest, exist_ok=True)
     need = size_bytes(d["size"])
     free = shutil.disk_usage(dest).free
     work = Path(dest) / f".part-{SOURCE}-{page_id.split('-')[0]}"
     already = sum(f.stat().st_size for f in work.rglob("*") if f.is_file()) if work.exists() else 0
     if need and free + already < need * 1.02:
-        nexus_cli.emit("error", message=f"Pas assez de place : {d['size']} à télécharger, {free / 1024 ** 3:.1f} GB libres",
-                       item=item, fatal=False)
-        nexus_cli.emit("done", ok=0, failed=1, skipped=0)
-        return 2
+        return failed(f"Pas assez de place : {d['size']} à télécharger, {free / 1024 ** 3:.1f} GB libres")
     work.mkdir(parents=True, exist_ok=True)
     source = fetch_torrent(base, d, work)
-    if not aria2(source, str(work), item):
-        # Keep what was received (resumed when retried), but not an empty folder
-        if not any(f.is_file() and f.name != ".source.torrent" for f in work.rglob("*")):
+    why = aria2(source, str(work), item) if source else "Le fichier torrent de cette page est illisible"
+    if why:
+        # Keep what was received (resumed when retried), but not a folder with nothing of the files
+        if not any(f.is_file() and f.suffix not in (".aria2", ".torrent") for f in work.rglob("*")):
             shutil.rmtree(work, ignore_errors=True)
-        nexus_cli.emit("error", message="Le torrent n'a pas pu être téléchargé (pas de sources ?)", item=item, fatal=False)
-        nexus_cli.emit("done", ok=0, failed=1, skipped=0)
-        return 2
+        return failed(why)
     tmdb = tmdb_match(rel["title"], rel["year"], kind) if kind != "anime" else None
     title = (tmdb or {}).get("title") or rel["title"]
     folder, paths = place(work, kind, title, rel["year"], dest, (tmdb or {}).get("id"), getattr(args, "folder", None))
     shutil.rmtree(work, ignore_errors=True)
     if not paths:
-        nexus_cli.emit("error", message="Aucune vidéo dans ce torrent", item=item, fatal=False)
-        nexus_cli.emit("done", ok=0, failed=1, skipped=0)
-        return 2
+        return failed("Aucune vidéo dans ce torrent")
     write_hint(kind, folder, paths, tmdb)
     for p in paths:
         nexus_cli.emit("item_done", name=item, path=str(p))

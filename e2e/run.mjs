@@ -2570,6 +2570,7 @@ test('downloads: one search over the six scripts, choose chapters, queue runs wi
   await page.click('button:has-text("Télécharger 1 épisode")')
   await page.waitForSelector('text=One Piece ajouté à la file')
   await page.click('[role=radio]:has-text("File")')
+  await page.waitForSelector('text=Recherche de sources…')
   await page.waitForSelector('text=S01E02 · 720p VOSTFR')
   // Torrent911: the same versions sheet, its own source; the recommended version goes to the queue
   await page.click('[role=radio]:has-text("Rechercher")')
@@ -2580,6 +2581,18 @@ test('downloads: one search over the six scripts, choose chapters, queue runs wi
   await page.click('[role=radio]:has-text("File")')
   await page.waitForSelector('text=1080p MULTI · Torrent911')
   await page.context().close()
+})
+
+test('downloads: a torrent nobody shares ends with its reason, whole on a phone', async () => {
+  const made = await api('/api/downloads', { method: 'POST', token: admin.accessToken, body: { id: 'oxtorrent:film:404-film-muet-personne', title: 'Film muet' } })
+  const page = await newPage(admin)
+  await page.goto(`${B}/downloads?tab=queue`, { waitUntil: 'networkidle' })
+  const why = page.locator('p', { hasText: /^Personne ne partage ce torrent en ce moment : choisis une autre version$/ })
+  await why.waitFor({ timeout: 10000 })
+  assert(await why.evaluate((p) => p.scrollHeight <= p.clientHeight + 1 && p.scrollWidth <= p.clientWidth + 1), 'nothing of it is cut')
+  await page.screenshot({ path: `${SHOTS}/downloads-torrent-nobody.png` })
+  await page.context().close()
+  eq((await api(`/api/downloads/${made.json.data.id}`, { method: 'DELETE', token: admin.accessToken })).status, 200, 'its row goes')
 })
 
 test('library « Télécharger »: every site, the episodes already there shown as downloaded, the next season first', async () => {

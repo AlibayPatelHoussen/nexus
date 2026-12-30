@@ -521,12 +521,12 @@ const TOOLS: ToolDef[] = [
     parameters: { type: 'object', properties: {}, required: [] },
     adminOnly: true,
     run: async () => {
-      const list = (await listDownloads()) as { id: string; title: string; status: string; progress: { percent?: number | null; index?: number; total?: number }; error: string | null; options: { season?: string; lang?: string } }[]
+      const list = (await listDownloads()) as { id: string; title: string; status: string; progress: { percent?: number | null; index?: number; total?: number; note?: string }; error: string | null; options: { season?: string; lang?: string } }[]
       if (!list.length) return 'Aucun téléchargement.'
       const STATUS: Record<string, string> = { running: 'en cours', queued: 'en attente', paused: 'en pause', done: 'terminé', failed: 'échoué', cancelled: 'annulé' }
       return list.slice(0, 15).map((d) => {
         const p = d.progress ?? {}
-        const prog = d.status === 'running' ? [p.total ? `${p.index ?? 0}/${p.total}` : null, p.percent != null ? `${Math.round(p.percent)} %` : null].filter(Boolean).join(' · ') : ''
+        const prog = d.status === 'running' ? [p.total ? `${p.index ?? 0}/${p.total}` : null, p.percent != null ? `${Math.round(p.percent)} %` : null, p.note].filter(Boolean).join(' · ') : ''
         return `- ${d.title}${d.options?.season ? ` (${d.options.season})` : ''} · ${STATUS[d.status] ?? d.status}${prog ? ` · ${prog}` : ''}${d.error ? ` · ${d.error}` : ''} · id ${d.id}`
       }).join('\n')
     },
