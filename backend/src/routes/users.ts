@@ -52,6 +52,9 @@ router.post('/:id/sign-out', asyncHandler(async (req: Request, res: Response) =>
   res.json({ success: true, data: { removed: await AuthService.signOutEverywhere(req.params.id) } })
 }))
 
+/** Password forgotten: a new one for the account, whose devices are all signed out. */
+router.put('/:id/password', controller.resetPasswordValidators, asyncHandler(controller.resetPassword))
+
 /** Switches an account's double authentication off (phone lost). */
 router.delete('/:id/two-factor', asyncHandler(async (req: Request, res: Response) => {
   await resetTwoFactor(req.params.id)

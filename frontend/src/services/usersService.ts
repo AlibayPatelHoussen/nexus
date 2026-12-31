@@ -70,6 +70,8 @@ export const usersService = {
   /** What the account opens, at once */
   setAccess: async (id: string, access: AccountAccess) => { await api.patch(`/users/${id}`, { access }) },
   remove: async (id: string) => { await api.delete(`/users/${id}`) },
+  /** Password forgotten: a new one, chosen here. Its devices are signed out */
+  setPassword: async (id: string, password: string) => { await api.put(`/users/${id}/password`, { password }) },
   /** Phone lost: the account signs in with its password alone again */
   resetTwoFactor: async (id: string) => { await api.delete(`/users/${id}/two-factor`) },
   signOutEverywhere: async (id: string) => (await api.post<{ data: { removed: number } }>(`/users/${id}/sign-out`)).data.data,

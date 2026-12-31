@@ -1682,10 +1682,16 @@ test('UI: change password (and back) — the other devices are signed out, this 
   const s = await login('admin', 'Admin1234')
   const page = await newPage(s, { width: 1280, height: 800 })
   await page.goto(`${B}/settings`, { waitUntil: 'networkidle' })
-  const inputs = page.locator('form[aria-labelledby="password-h"] input[type="password"]')
+  const inputs = page.locator('form[aria-labelledby="password-h"] input')
+  const typed = () => inputs.evaluateAll((all) => all.map((el) => `${el.type}:${el.value}`))
   await inputs.nth(0).fill('Admin1234'); await inputs.nth(1).fill('NewPass123'); await inputs.nth(2).fill('NewPass123')
+  // One eye per field: only the one asked is shown
+  await page.click('button[aria-label="Afficher le nouveau mot de passe"]')
+  eq(await typed(), ['password:Admin1234', 'text:NewPass123', 'password:NewPass123'], 'the new password shown')
   await page.click('form[aria-labelledby="password-h"] button[type="submit"]')
   await page.waitForSelector('text=Mot de passe mis à jour', { timeout: 10000 })
+  await page.waitForFunction(() => !document.querySelector('#pwd-new').value)
+  eq(await typed(), ['password:', 'password:', 'password:'], 'done: empty, hidden again')
   // Another device (the tests' admin session) is signed out at once
   eq((await api('/api/auth/me', { token: admin.accessToken })).status, 401, 'other device signed out')
   eq((await api('/api/auth/refresh', { method: 'POST', body: { refreshToken: admin.refreshToken } })).status, 401, 'other device refresh')
@@ -1750,6 +1756,8 @@ test('accounts: an admin creates an account for 1 year, sees its device and plac
   await page.goto(`${B}/settings`, { waitUntil: 'networkidle' })
   await page.click('text=Ajouter un utilisateur…')
   const sheet = page.locator('[role="dialog"]')
+  // The sheet gives its first field the cursor just after it opens: before that, it would take it back
+  await sheet.locator('input[maxlength="50"]:focus').waitFor()
   await sheet.locator('input[maxlength="50"]').fill('invite')
   // No e-mail: its name is enough. The eye shows the password, then hides it again
   const password = sheet.locator('input[autocomplete="new-password"]')
@@ -1811,6 +1819,20 @@ test('accounts: an admin creates an account for 1 year, sees its device and plac
   await page.waitForSelector('text=Compte ouvert jusqu’au')
   const month = Number(sql(`SELECT round(extract(epoch FROM expires_at - NOW()) / 86400) FROM users WHERE username = 'invite'`))
   assert(month >= 28 && month <= 31, `one month from today: ${month} days`)
+  // Its password forgotten: another one, read with the eye. Its devices are out, the old one opens nothing any more
+  const signIn = (password) => api('/api/auth/login', { method: 'POST', body: { username: 'invite', password } })
+  const phone = (await signIn('Invite123')).json.data
+  await sheet.locator('button:has-text("Nouveau mot de passe…")').click()
+  const forgotten = sheet.locator('input[autocomplete="new-password"]')
+  assert(await forgotten.evaluate((el) => el === document.activeElement), 'ready to be typed')
+  await forgotten.fill('Invite456')
+  await sheet.locator('button[aria-label="Afficher le mot de passe"]').click()
+  eq(await forgotten.getAttribute('type'), 'text', 'shown')
+  await sheet.locator('button:has-text("Enregistrer")').click()
+  await page.waitForSelector('text=Nouveau mot de passe enregistré')
+  await sheet.locator('button:has-text("Nouveau mot de passe…")').waitFor()
+  eq((await api('/api/auth/me', { token: phone.accessToken })).status, 401, 'its device is signed out')
+  eq([(await signIn('Invite123')).status, (await signIn('Invite456')).status], [401, 200], 'the old password, the new one')
   await page.click('text=Supprimer le compte…')
   await page.click('[role="alertdialog"] button:has-text("Supprimer")')
   await page.waitForSelector('text=Compte « invite » supprimé')
@@ -2538,7 +2560,10 @@ test('files: permission refused → password asked, wrong then right password, c
   await askDelete()
   const btn = `${dlg} button:has-text("Supprimer")`
   assert(await page.isDisabled(btn), 'button disabled without password')
+  eq(await page.getAttribute('#confirm-password', 'type'), 'password', 'hidden at first')
   await page.fill('#confirm-password', 'faux')
+  await page.click(`${dlg} button[aria-label="Afficher le mot de passe"]`)
+  eq(await page.getAttribute('#confirm-password', 'type'), 'text', 'shown by its eye')
   await page.click(btn)
   await page.waitForSelector(`${dlg} [role="alert"]:has-text("Mot de passe incorrect")`)
   assert((await page.inputValue('#confirm-password')) === '', 'field cleared after a wrong password')

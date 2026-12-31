@@ -5,7 +5,7 @@ import { UsersGroup } from './AccountsGroups'
 import { ConfirmProvider } from '@/components/ui/ConfirmDialog'
 import { usersService, type Account } from '@/services/usersService'
 
-/** « Ajouter un utilisateur… »: the e-mail is optional, the eye shows the password being chosen. */
+/** « Ajouter un utilisateur… »: the e-mail is optional, the eye shows the password being chosen; « Nouveau mot de passe… » when it is forgotten. */
 const LEA: Account = {
   id: 'lea', username: 'lea', email: null, role: 'user', createdAt: '2026-12-31T12:00:00Z', lastLogin: null,
   expiresAt: null, expired: false, devices: 0, access: 'all', twoFactor: false,
@@ -78,6 +78,57 @@ describe('a new account', () => {
     expect([field.getAttribute('autocapitalize'), field.getAttribute('autocorrect'), field.getAttribute('spellcheck')]).toEqual(['none', 'off', 'false'])
     fireEvent.click(sheet.getByRole('button', { name: 'Masquer le mot de passe' }))
     expect(field.type).toBe('password')
+  })
+})
+
+describe('a password forgotten', () => {
+  const save = (sheet: Awaited<ReturnType<typeof open>>) => sheet.getByRole('button', { name: 'Enregistrer' }) as HTMLButtonElement
+  const start = async () => {
+    const sheet = await open('lea')
+    fireEvent.click(sheet.getByRole('button', { name: 'Nouveau mot de passe…' }))
+    return sheet
+  }
+
+  it('another one, that can be read before it is given to the person', async () => {
+    const set = vi.spyOn(usersService, 'setPassword').mockResolvedValue()
+    const sheet = await start()
+    const field = sheet.getByLabelText('Nouveau mot de passe') as HTMLInputElement
+    expect(document.activeElement).toBe(field)
+    type(sheet, 'Nouveau mot de passe', 'court')
+    expect(sheet.getByRole('alert').textContent).toMatch(/^8 à 72 caractères/)
+    expect(save(sheet).disabled).toBe(true)
+    type(sheet, 'Nouveau mot de passe', 'Nouveau123')
+    fireEvent.click(sheet.getByRole('button', { name: 'Afficher le mot de passe' }))
+    expect([field.type, field.value]).toEqual(['text', 'Nouveau123'])
+    fireEvent.click(save(sheet))
+    // Done: the field goes, the button is back
+    expect(await sheet.findByRole('button', { name: 'Nouveau mot de passe…' })).toBeTruthy()
+    expect(set.mock.calls).toEqual([['lea', 'Nouveau123']])
+    expect(sheet.queryByLabelText('Nouveau mot de passe')).toBeNull()
+  })
+
+  it('refused: what was typed stays there', async () => {
+    vi.spyOn(usersService, 'setPassword').mockRejectedValue(new Error('no answer'))
+    const sheet = await start()
+    type(sheet, 'Nouveau mot de passe', 'Nouveau123')
+    fireEvent.click(save(sheet))
+    await waitFor(() => expect(save(sheet).disabled).toBe(false))
+    expect((sheet.getByLabelText('Nouveau mot de passe') as HTMLInputElement).value).toBe('Nouveau123')
+  })
+
+  it('« Annuler » forgets it', async () => {
+    const sheet = await start()
+    type(sheet, 'Nouveau mot de passe', 'Nouveau123')
+    fireEvent.click(sheet.getByRole('button', { name: 'Annuler' }))
+    fireEvent.click(sheet.getByRole('button', { name: 'Nouveau mot de passe…' }))
+    expect((sheet.getByLabelText('Nouveau mot de passe') as HTMLInputElement).value).toBe('')
+  })
+
+  it('not for an administrator: the terminal', async () => {
+    vi.spyOn(usersService, 'list').mockResolvedValue([{ ...LEA, role: 'admin' }])
+    const sheet = await open('lea')
+    expect(sheet.getByText('Administrateur')).toBeTruthy()
+    expect(sheet.queryByRole('button', { name: 'Nouveau mot de passe…' })).toBeNull()
   })
 })
 

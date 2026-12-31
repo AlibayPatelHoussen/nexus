@@ -223,6 +223,41 @@ describe('Accounts (admins)', () => {
     } finally { await query('DELETE FROM users WHERE id = $1', [res.body.data.id]) }
   })
 
+  it('a password forgotten: an admin gives the account a new one, its devices sign in again with it', async () => {
+    const id = (await request(app).post('/api/users').set(admin).send({ username: 'oublieux', email: 'oubli@accounts.test', password: PASSWORD })).body.data.id
+    const set = (body: object, as = admin, whose = id) => request(app).put(`/api/users/${whose}/password`).set(as).send(body)
+    // (from elsewhere: this file's own address is close to its limit of refused sign-ins)
+    const elsewhere = (path: string, body: object) => request(app).post(`/api/auth/${path}`).set('X-Forwarded-For', '203.0.113.98').send(body)
+    const signIn = (password: string) => elsewhere('login', { username: 'oublieux', password })
+    const before = (await login('oublieux')).body.data
+
+    // The rules of a new account's password; nothing has changed yet
+    for (const password of ['court', 'sansmajuscule1', 'SansChiffre', `Aa1${'é'.repeat(35)}`, undefined, 12345678, ['Nouveau123']]) {
+      expect((await set({ password })).status).toBe(422)
+    }
+    expect((await request(app).get('/api/auth/me').set(bearer(before.accessToken))).status).toBe(200)
+
+    await set({ password: 'Nouveau123' }).expect(200)
+    // Its devices are out at once, and stay out
+    expect((await request(app).get('/api/auth/me').set(bearer(before.accessToken))).status).toBe(401)
+    expect((await elsewhere('refresh', { refreshToken: before.refreshToken })).status).toBe(401)
+    expect((await request(app).get('/api/users').set(admin)).body.data.find((u: { id: string }) => u.id === id)).toMatchObject({ devices: 0, email: 'oubli@accounts.test' })
+    // The old one opens nothing any more, the new one does
+    expect((await signIn(PASSWORD)).status).toBe(401)
+    expect((await signIn('Nouveau123')).body.data.user).toMatchObject({ id, username: 'oublieux' })
+
+    // The double authentication stays on: the code is still asked
+    await query(`UPDATE users SET totp_secret = 'x', totp_enabled_at = NOW() WHERE id = $1`, [id])
+    await set({ password: 'Encore1234' }).expect(200)
+    expect((await signIn('Encore1234')).body.data).toEqual({ codeRequired: true })
+
+    // Admins only, never an admin's password (the terminal), and an account that is there
+    expect((await set({ password: 'Pirate1234' }, asUser)).status).toBe(403)
+    expect((await set({ password: 'Pirate1234' }, admin, FIXTURES.admin.id)).status).toBe(403)
+    expect((await set({ password: 'Pirate1234' }, admin, '00000000-0000-4000-8000-000000000000')).status).toBe(404)
+    expect((await set({ password: 'Pirate1234' }, admin, 'logins')).status).toBe(404)
+  })
+
   it('an account for a limited time: refused once its date has passed, can be extended', async () => {
     const inAYear = new Date(Date.now() + 365 * 86400_000).toISOString()
     expect((await request(app).post('/api/users').set(admin)

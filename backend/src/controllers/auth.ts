@@ -1,7 +1,9 @@
-import { Request, Response } from 'express'
+import type { Response } from 'express'
+import type { Request } from '../types/http'
 import { body, validationResult } from 'express-validator'
 import { AuthService } from '../services/auth'
 import * as twoFactor from '../services/twoFactor'
+import { setPassword } from '../services/users'
 import { ValidationError } from '../utils/errors'
 import { DEVICE_COOKIE, clientInfo } from '../utils/device'
 
@@ -63,6 +65,8 @@ export const changePasswordValidators = [
   passwordRule('newPassword'),
 ]
 
+export const resetPasswordValidators = [passwordRule('password')]
+
 /** Double authentication: the code of the app, or a recovery code */
 const codeRule = () => body('code').isString().withMessage('Code is required').trim().isLength({ min: 1, max: 40 }).withMessage('Code is required')
 const passwordAgain = () => body('password').isString().withMessage('Password is required').notEmpty().withMessage('Password is required')
@@ -121,6 +125,13 @@ export async function changePassword(req: Request, res: Response): Promise<void>
   // The other devices are signed out; this one gets new tokens (session version + 1)
   const tokens = await AuthService.changePassword(req.user!.userId, currentPassword, newPassword, { sid: req.user!.sid, client: clientInfo(req) })
   res.json({ success: true, message: 'Password updated', data: tokens })
+}
+
+/** Réglages › Utilisateurs « Nouveau mot de passe… » (admins) */
+export async function resetPassword(req: Request, res: Response): Promise<void> {
+  validate(req)
+  await setPassword(req.params.id, req.body.password)
+  res.json({ success: true })
 }
 
 export async function changeUsername(req: Request, res: Response): Promise<void> {
