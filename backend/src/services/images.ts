@@ -5,6 +5,7 @@ import fs from 'fs'
 import path from 'path'
 import { logger } from '../utils/logger'
 import { assertPublicLiteral, publicHttpAgent, publicHttpsAgent } from '../utils/netGuard'
+import { slotLimiter } from '../utils/slots'
 
 /**
  * Image proxy + disk cache for posters, backdrops and episode stills.
@@ -17,6 +18,9 @@ import { assertPublicLiteral, publicHttpAgent, publicHttpsAgent } from '../utils
 /** Where the images are kept (cleaned every day: services/cacheCleanup.ts). */
 export const imageCacheDir = () => process.env.IMAGE_CACHE_DIR || path.resolve(__dirname, '../../cache/images')
 const MAX_BYTES = 15 * 1024 * 1024
+/** A page opened for the first time asks for a dozen big pictures: converted all at once, they held up every file being
+ * read (a film got 0.1 MB/s) */
+const inSlot = slotLimiter(2)
 const ALLOWED_HOSTS = [
   /^image\.tmdb\.org$/,
   /^([a-z0-9-]+\.)*anilist\.co$/,
@@ -156,8 +160,8 @@ export function cachedImage(url: string, trusted = false): Promise<{ file: strin
     // redrawn by sharp as a PNG, never served as sent: an SVG or HTML opened from our origin could run
     // scripts. What sharp cannot read is refused.
     if (!RASTER.test(type)) {
-      body = await sharp(body, { density: 288, limitInputPixels: 50_000_000 })
-        .resize({ width: 1200, withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer()
+      body = await inSlot(() => sharp(body, { density: 288, limitInputPixels: 50_000_000 })
+        .resize({ width: 1200, withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer())
       outType = 'image/png'
     }
     // TMDB full-resolution artwork (key art, backdrops: up to 4000 px, several MB):
@@ -168,9 +172,9 @@ export function cachedImage(url: string, trusted = false): Promise<{ file: strin
         const { width = 0, height = 0, hasAlpha } = await img.metadata()
         const max = height > width ? 1290 : 2560
         if (width > max) {
-          body = hasAlpha
-            ? await img.resize({ width: max }).png({ compressionLevel: 9 }).toBuffer()
-            : await img.resize({ width: max }).jpeg({ quality: 84, mozjpeg: true }).toBuffer()
+          body = await inSlot(() => (hasAlpha
+            ? img.resize({ width: max }).png({ compressionLevel: 9 })
+            : img.resize({ width: max }).jpeg({ quality: 84, mozjpeg: true })).toBuffer())
           if (!hasAlpha) outType = 'image/jpeg'
         }
       } catch (err) { logger.warn(`Image resize skipped (${(err as Error).message}): ${url}`) }

@@ -296,6 +296,11 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   (`scripts/server-screen.sh`, installed by deploy.sh when `sudo -n` works, else once by hand) runs setterm on tty1 and answers in
   `logs/.screen-state` (written through a renamed new file, never a link); the last choice again at boot, and « off » again every
   minute (`nexus-server-screen-keep.timer`: the console lights up by itself on a kernel message, the login prompt redrawn, a key).
+- **Memory**: pm2 starts Nexus again above 500 MB (`max_memory_restart` in `ecosystem.config.cjs`: the films being watched are cut), next to Node's own
+  limit, glibc's settings (converted pictures give their memory back) and libuv's 8 threads. So no file is ever held whole for a part of it: an archive is its
+  table of contents, then one page (`services/chapters.ts`); a big list has one value per line (`utils/jsonLines.ts`: the IPTV module's catalogue and guide).
+  Pictures are converted a few at a time (`slotLimiter`): more at once, and every file being read waits behind them. Past 80 % of the limit the log says
+  what fills it (`utils/memoryWatch.ts`).
 - **Frontend** (`frontend/src`): React Router pages in `pages/` (lazy, except Aperçu / login; `vite.config.ts` puts the libraries
   the shell needs in `react` / `motion` / `libs` chunks, kept in the cache across deploys — a library of one page stays out of them), React Query for server state,
   Zustand (`stores/authStore.ts`: session, appearance), API calls in `services/`. Shell:

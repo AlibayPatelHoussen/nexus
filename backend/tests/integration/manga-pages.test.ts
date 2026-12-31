@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import request from 'supertest'
+import AdmZip from 'adm-zip'
 import sharp from 'sharp'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
@@ -14,6 +15,8 @@ const stream = () => `token=${makeToken('user', 'stream')}`
 let folderChapter = ''
 let pdfChapter = ''
 let stripChapter = ''
+let albumChapter = ''
+let cutChapter = ''
 
 // Minimal valid 2-page PDF (A5-ish pages with a filled rectangle)
 function tinyPdf(): Buffer {
@@ -59,6 +62,21 @@ beforeAll(async () => {
   const c3 = await query(`INSERT INTO chapters (media_item_id, chapter_number, folder_path) VALUES ($1, 3, $2)
     ON CONFLICT (folder_path) DO UPDATE SET chapter_number = 3 RETURNING id`, [media, strip])
   stripChapter = String(c3.rows[0].id)
+  // An album: one page kept as it is in the archive, the other deflated; and its copy, cut short
+  const album = new AdmZip()
+  for (const [n, colour] of [[10, 200], [2, 90]]) {
+    album.addFile(`page ${n}.jpg`, await sharp({ create: { width: 1400, height: 2000, channels: 3, background: { r: colour, g: 0, b: 0 } } }).jpeg().toBuffer())
+  }
+  album.getEntry('page 2.jpg')!.header.method = 0
+  const files = { 4: album.toBuffer(), 5: album.toBuffer().subarray(0, 3000) }
+  const [c4, c5] = await Promise.all(Object.entries(files).map(([n, data]) => {
+    const file = path.join(ROOT, `Tome ${n}.cbz`)
+    fs.writeFileSync(file, data)
+    return query(`INSERT INTO chapters (media_item_id, chapter_number, folder_path) VALUES ($1, $2, $3)
+      ON CONFLICT (folder_path) DO UPDATE SET chapter_number = $2 RETURNING id`, [media, n, file])
+  }))
+  albumChapter = String(c4.rows[0].id)
+  cutChapter = String(c5.rows[0].id)
 })
 
 describe('manga pages prepared by the server', () => {
@@ -96,6 +114,26 @@ describe('manga pages prepared by the server', () => {
       .buffer(true).parse((r, cb) => { const b: Buffer[] = []; r.on('data', (c) => b.push(c)); r.on('end', () => cb(null, Buffer.concat(b))) })
     expect(res.status).toBe(200)
     expect((await sharp(res.body as Buffer).metadata()).width).toBe(800)
+  })
+
+  it('reads an album (.cbz) page by page, in its reading order', async () => {
+    const list = await request(app).get(`/api/media/chapters/${albumChapter}/pages`).set(bearer)
+    expect(list.body).toMatchObject({ type: 'images', data: [{ url: `/api/media/chapters/${albumChapter}/page/1` }, { url: `/api/media/chapters/${albumChapter}/page/2` }] })
+    for (const [n, red] of [[1, 90], [2, 200]]) {
+      const res = await request(app).get(`/api/media/chapters/${albumChapter}/page/${n}?w=800&${stream()}`)
+        .buffer(true).parse((r, cb) => { const b: Buffer[] = []; r.on('data', (c) => b.push(c)); r.on('end', () => cb(null, Buffer.concat(b))) })
+      expect(res.status).toBe(200)
+      expect(res.headers['content-type']).toBe('image/webp')
+      const { data, info } = await sharp(res.body as Buffer).raw().toBuffer({ resolveWithObject: true })
+      expect(info.width).toBe(800)
+      expect(Math.abs(data[0] - red)).toBeLessThan(8)
+    }
+    expect((await request(app).get(`/api/media/chapters/${albumChapter}/page/3?${stream()}`)).status).toBe(404)
+  })
+
+  it('an album whose download was cut is refused, not a crash', async () => {
+    expect((await request(app).get(`/api/media/chapters/${cutChapter}/pages`).set(bearer)).status).toBe(404)
+    expect((await request(app).get(`/api/media/chapters/${cutChapter}/page/1?${stream()}`)).body).toEqual({ success: false, error: 'Page illisible' })
   })
 
   it('a page too tall for WebP (a long webtoon strip) comes as a JPEG', async () => {

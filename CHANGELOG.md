@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — Nexus started again by itself (memory)
+- pm2 starts Nexus again above 500 MB, which cuts the films being watched. Each comics album opened (`.cbz`, 200 MB and more) stayed whole in memory, three of them at once: only the page asked for is read now, whatever the size of the album
+- The memory used to convert pictures goes back to the system at once, and Node knows how much it has (`ecosystem.config.cjs`); the TV catalogue and the guide are read one channel at a time. The same evening (four albums, one kept offline, pictures for the televisions, the TV catalogue twice) holds in 270 MB instead of 1,071
+- A film no longer waits for the pictures of a page opened for the first time: they are converted two at a time instead of all at once
+- Close to the limit, the log says what fills the memory
+
 ### Added — Nexus on television: LG and Samsung (`app-tv/web/`)
 - The same screens as on Roku and Android TV, on an LG (2016 and after) or a Samsung (2018 and after): films, séries, animes, YouTube, « Ma liste », the search and the IPTV, with the remote control or LG's pointer
 - *Réglages › Télévision › Installer l'app sur une télévision… › LG/Samsung TV*: « Media Station X », a free app of their stores, where the address of Nexus is typed once; it then opens Nexus at each start. The television's own browser does too

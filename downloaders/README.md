@@ -198,7 +198,7 @@ It reads the public lists of [iptv-org](https://github.com/iptv-org/iptv) (the
 [Free-TV](https://github.com/Free-TV/IPTV), merged into one catalogue. It never invents data.
 
 ```
-python3 iptv_cli.py refresh --out /tmp/catalogue.json     # fetch + parse + merge → catalogue
+python3 iptv_cli.py refresh --out /tmp/catalogue.jsonl    # fetch + parse + merge → catalogue (one channel per line)
 python3 iptv_cli.py check --in /tmp/streams.json --workers 4   # check a few streams
 python3 iptv_cli.py resolve --url https://www.youtube.com/@chaine/live   # the live stream of a page (yt-dlp)
 python3 iptv_cli.py epg --url https://…/guide.xml.gz --ids TF1.fr,France2.fr --hours 24

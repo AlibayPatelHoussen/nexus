@@ -8,7 +8,7 @@ import request from 'supertest'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { holdCatalogue, makeToken } from '../helpers'
-import { checkChannel, checkDueChannels, importCatalogue, refreshCatalogue, sourcesChanged } from '../../src/services/iptv'
+import { checkChannel, checkDueChannels, importCatalogue, refreshCatalogue, refreshEpg, sourcesChanged } from '../../src/services/iptv'
 import { dropSoundOnlyVariants, openUrl, rewritePlaylist } from '../../src/services/iptvProxy'
 import { convertJobs, stopConversions } from '../../src/services/iptvConvert'
 import net from 'net'
@@ -61,7 +61,8 @@ const server = http.createServer((req, res) => {
   ].join('\n'))
   // iptv-org API / playlist for the refresh test
   const api: Record<string, unknown> = {
-    '/api/channels.json': [{ id: 'Remote.fr', name: 'Remote TV', country: 'FR', categories: ['news'], is_nsfw: false, closed: null }],
+    // (a line separator in a name: the module's file has one channel per line)
+    '/api/channels.json': [{ id: 'Remote.fr', name: 'Remote TV', alt_names: ['Télé\u2028distante'], country: 'FR', categories: ['news'], is_nsfw: false, closed: null }],
     '/api/streams.json': [{ channel: 'Remote.fr', feed: null, title: 'Remote', url: `${base}/live/master.m3u8`, labels: [] }],
     '/api/feeds.json': [{ channel: 'Remote.fr', id: 'SD', is_main: true, languages: ['fra'] }],
     '/api/logos.json': [], '/api/blocklist.json': [], '/api/categories.json': [{ id: 'news', name: 'News' }],
@@ -69,11 +70,20 @@ const server = http.createServer((req, res) => {
   }
   if (u in api) return send(200, JSON.stringify(api[u]), 'application/json')
   if (u === '/index.m3u') return send(200, '#EXTM3U\n')
+  if (u === '/guide.xml') return send(200, guide(), 'application/xml')
   if (u.startsWith('/gen/') && !u.includes('..') && fs.existsSync(path.join(genDir, u.slice(5)))) {
     return send(200, fs.readFileSync(path.join(genDir, u.slice(5))), u.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t')
   }
   send(404, 'missing', 'text/plain')
 })
+
+/** A guide (XMLTV): 2,500 programmes of TF1 from now on, one a minute, and those of a channel that is not in the catalogue */
+function guide(): string {
+  const at = (minutes: number) => `${new Date(Date.now() + minutes * 60_000).toISOString().replace(/\D/g, '').slice(0, 14)} +0000`
+  const programme = (channel: string, i: number, more = '') => `<programme start="${at(i)}" stop="${at(i + 1)}" channel="${channel}"><title>Émission ${i}</title>${more}</programme>`
+  return `<tv>${programme('TF1.fr@SD', 0, '<desc>Une\u2028description</desc>')}${Array.from({ length: 2499 }, (_, i) => programme('TF1.fr@SD', i + 1)).join('')}
+    ${programme('France24.fr', 1)}${programme('Other.fr', 1)}</tv>`
+}
 
 const channel = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
   id, name, alt_names: [], country: null, categories: [], languages: [], logo: null, website: null, network: null,
@@ -460,6 +470,22 @@ describe('IPTV with the Python module', () => {
     expect((await list('status=online')).items.map((c: { id: string }) => c.id)).toEqual(['TF1.fr'])
   }, 60_000)
 
+  it('the guide: the programmes of the catalogue\'s channels, once an address was given', async () => {
+    expect(await refreshEpg()).toBe(0)
+    await query(`INSERT INTO iptv_meta (key, value, updated_at) VALUES ('settings', $1, NOW())
+                 ON CONFLICT (key) DO UPDATE SET value = iptv_meta.value || EXCLUDED.value`, [JSON.stringify({ epgUrl: `${base}/guide.xml` })])
+    try {
+      expect(await refreshEpg()).toBe(2161 + 1)          // the 36 hours to come, the one on now and the first of the next day
+      const { rows } = await query(`SELECT channel_id, COUNT(*)::int AS n, MIN(description) AS description FROM iptv_epg GROUP BY 1 ORDER BY 1`)
+      expect(rows).toEqual([{ channel_id: 'France24.fr', n: 1, description: null }, { channel_id: 'TF1.fr', n: 2161, description: 'Une\u2028description' }])
+      expect((await query(`SELECT value FROM iptv_meta WHERE key = 'epg'`)).rows[0].value).toMatchObject({ channels: 2, programmes: 2162 })
+    } finally {
+      await query(`UPDATE iptv_meta SET value = value - 'epgUrl' WHERE key = 'settings'`)
+      await query('DELETE FROM iptv_epg')
+      await query(`DELETE FROM iptv_meta WHERE key = 'epg'`)
+    }
+  }, 60_000)
+
   it('refresh downloads the iptv-org files, builds and imports the catalogue (favourites kept)', async () => {
     process.env.IPTV_API_BASE = `${base}/api`
     process.env.IPTV_PLAYLIST_URL = `${base}/index.m3u`
@@ -469,6 +495,7 @@ describe('IPTV with the Python module', () => {
       const state = await refreshCatalogue()
       expect(state).toMatchObject({ ok: true, source: 'api', sources: ['iptv-org'] })
       expect(state.stats).toMatchObject({ channels: 1, imported: 1 })
+      expect((await query(`SELECT name, alt_names FROM iptv_channels WHERE id = 'Remote.fr'`)).rows).toEqual([{ name: 'Remote TV', alt_names: ['Télé\u2028distante'] }])
       // Every hour: has a source published a new version? (this test server gives no version mark: unknown, so no)
       expect(await sourcesChanged()).toBe(false)
       expect((await list('')).items.map((c: { id: string }) => c.id)).toEqual(['Remote.fr'])

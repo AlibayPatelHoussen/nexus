@@ -10,6 +10,7 @@ import { sharedRun, slotLimiter } from '../utils/slots'
 import { setVpnEnabled } from './iptvVpn'
 import { refreshMine } from './iptvMyChannels'
 import { searchSqlAt } from '../utils/search'
+import { jsonLines } from '../utils/jsonLines'
 
 /*
  * IPTV: the iptv-org catalogue (https://github.com/iptv-org/iptv) and the Free-TV playlist
@@ -49,8 +50,9 @@ interface CatalogueChannel {
   /** Place in the Free-TV playlist */
   curated?: number | null
 }
-interface CatalogueFile {
-  generated_at: string; source: string; sources?: string[]; channels: CatalogueChannel[]
+/** The first line of the module's file; each of the next ones is a channel */
+interface CatalogueHead {
+  generated_at: string; source: string; sources?: string[]
   countries: { code: string; name: string; flag?: string | null; count: number }[]
   categories: { id: string; name: string; count: number }[]
   languages: { code: string; name: string; count: number }[]
@@ -157,15 +159,15 @@ function keptStreams(streams: IptvStream[]): IptvStream[] {
   return [...streams.filter((s) => !isPage(s)).slice(0, 10 - pages.length), ...pages]
 }
 
-/** Writes the catalogue built by the Python module into the database (one transaction). */
-export async function importCatalogue(data: CatalogueFile): Promise<number> {
-  const rows = data.channels.filter((c) => typeof c.id === 'string' && CHANNEL_ID.test(c.id) && c.streams?.length)
+/** Writes the catalogue built by the Python module into the database (one transaction), the channels as they are read. */
+export async function importCatalogue(data: CatalogueHead & { channels: Iterable<CatalogueChannel> | AsyncIterable<CatalogueChannel> }): Promise<number> {
+  let imported = 0
+  let part: CatalogueChannel[] = []
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
     await client.query('CREATE TEMP TABLE iptv_import (LIKE iptv_channels INCLUDING DEFAULTS) ON COMMIT DROP')
-    for (let i = 0; i < rows.length; i += 1000) {
-      const part = rows.slice(i, i + 1000)
+    const save = async () => {
       await client.query(
         `INSERT INTO iptv_import (id, name, alt_names, country, categories, languages, logo, website, network, streams, labels, curated)
          SELECT x.id, x.name, ARRAY(SELECT jsonb_array_elements_text(x.alt_names)), x.country,
@@ -189,7 +191,14 @@ export async function importCatalogue(data: CatalogueFile): Promise<number> {
           }
         }))],
       )
+      imported += part.length
+      part = []
     }
+    for await (const c of data.channels) {
+      if (typeof c.id !== 'string' || !CHANNEL_ID.test(c.id) || !c.streams?.length) continue
+      if (part.push(c) === 1000) await save()
+    }
+    if (part.length) await save()
     // A stream that changed address must be checked again
     await client.query(
       `INSERT INTO iptv_channels (id, name, alt_names, country, categories, languages, logo, website, network, streams, labels, curated, updated_at)
@@ -219,7 +228,7 @@ export async function importCatalogue(data: CatalogueFile): Promise<number> {
   } finally {
     client.release()
   }
-  return rows.length
+  return imported
 }
 
 // ─── Refresh (Python module) ──────────────────────────────────────────────────
@@ -243,11 +252,20 @@ export async function refreshState(): Promise<RefreshState> {
   return { ...NO_REFRESH, ...saved, running: !!refreshing }
 }
 
+async function importFile(file: string): Promise<number> {
+  const lines = jsonLines<CatalogueHead | CatalogueChannel>(file)
+  try {
+    const { value: head } = await lines.next()
+    if (!head) throw new Error('catalogue IPTV vide')
+    return await importCatalogue({ ...(head as CatalogueHead), channels: lines as AsyncIterable<CatalogueChannel> })
+  } finally { await lines.return() }
+}
+
 /** Downloads the catalogue again (one at a time; a second call waits for the first). */
 export function refreshCatalogue(): Promise<RefreshState> {
   if (refreshing) return refreshing
   refreshing = (async () => {
-    const out = path.join(os.tmpdir(), `nexus-iptv-${process.pid}-${Date.now()}.json`)
+    const out = path.join(os.tmpdir(), `nexus-iptv-${process.pid}-${Date.now()}.jsonl`)
     const started = Date.now()
     try {
       const { events, code, log } = await collect('iptv', ['refresh', '--out', out], 10 * 60_000)
@@ -256,7 +274,7 @@ export function refreshCatalogue(): Promise<RefreshState> {
         const err = events.find((e) => e.type === 'error') as { message?: string } | undefined
         throw new AppError(err?.message || log.slice(-3).join(' | ') || 'Actualisation du catalogue IPTV impossible', 502)
       }
-      const imported = await importCatalogue(JSON.parse(await fs.readFile(out, 'utf8')) as CatalogueFile)
+      const imported = await importFile(out)
       // « Mes chaînes » without a logo of their own take the one the catalogue now has
       await refreshMine().catch((err: Error) => logger.warn(`IPTV « Mes chaînes »: ${err.message}`))
       const state: SavedRefresh = {
@@ -663,12 +681,13 @@ export async function playable(stream: IptvStream, lookUp: boolean): Promise<Ipt
 }
 
 // ─── Guide (XMLTV, only when configured) ─────────────────────────────────────
+interface Programme { start: string; stop: string; title: string; description: string | null }
 export async function refreshEpg(): Promise<number> {
   const { epgUrl } = await getSettings()
   if (!epgUrl) return 0
   const ids = (await query<{ id: string }>(`SELECT id FROM iptv_channels WHERE id NOT LIKE 'stream-%'`)).rows.map((r) => r.id)
   const idsFile = path.join(os.tmpdir(), `nexus-iptv-ids-${process.pid}.json`)
-  const out = path.join(os.tmpdir(), `nexus-iptv-epg-${process.pid}.json`)
+  const out = path.join(os.tmpdir(), `nexus-iptv-epg-${process.pid}.jsonl`)
   await fs.writeFile(idsFile, JSON.stringify(ids))
   try {
     const { events } = await collect('iptv', ['epg', '--url', epgUrl, '--ids', idsFile, '--out', out], 10 * 60_000)
@@ -677,19 +696,27 @@ export async function refreshEpg(): Promise<number> {
       const err = events.find((e) => e.type === 'error') as { message?: string } | undefined
       throw new Error(err?.message || 'Guide TV illisible')
     }
-    const progs = JSON.parse(await fs.readFile(out, 'utf8')) as Record<string, { start: string; stop: string; title: string; description: string | null }[]>
-    const flat = Object.entries(progs).flatMap(([cid, list]) => list.map((p) => ({ cid, ...p })))
+    let channels = 0
+    let programmes = 0
+    let part: (Programme & { cid: string })[] = []
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
       await client.query('DELETE FROM iptv_epg')
-      for (let i = 0; i < flat.length; i += 2000) {
+      const save = async () => {
         await client.query(
           `INSERT INTO iptv_epg (channel_id, starts_at, ends_at, title, description)
            SELECT x.cid, x.start::timestamptz, x.stop::timestamptz, x.title, x.description
            FROM jsonb_to_recordset($1::jsonb) AS x(cid text, start text, stop text, title text, description text)
-           ON CONFLICT DO NOTHING`, [JSON.stringify(flat.slice(i, i + 2000))])
+           ON CONFLICT DO NOTHING`, [JSON.stringify(part)])
+        programmes += part.length
+        part = []
       }
+      for await (const c of jsonLines<{ id: string; programmes: Programme[] }>(out)) {
+        channels++
+        for (const p of c.programmes) if (part.push({ cid: c.id, ...p }) === 2000) await save()
+      }
+      if (part.length) await save()
       await client.query('COMMIT')
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {})
@@ -697,8 +724,8 @@ export async function refreshEpg(): Promise<number> {
     } finally {
       client.release()
     }
-    await setMeta('epg', { at: new Date().toISOString(), channels: Object.keys(progs).length, programmes: flat.length })
-    return flat.length
+    await setMeta('epg', { at: new Date().toISOString(), channels, programmes })
+    return programmes
   } finally {
     await fs.unlink(idsFile).catch(() => {})
     await fs.unlink(out).catch(() => {})

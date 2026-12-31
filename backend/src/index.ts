@@ -49,6 +49,7 @@ import transfersRoutes from './routes/transfers'
 import renameRoutes from './routes/rename'
 import { startTransfersWorker } from './services/transfers'
 import { startAndroidApp } from './services/tv/android'
+import { startMemoryWatch } from './utils/memoryWatch'
 import { groupFilmVersions } from './services/filmVersions'
 import { groupEpisodeVersions } from './services/episodeVersions'
 import { withTransaction } from './config/database'
@@ -233,6 +234,7 @@ if (require.main === module) {
   })
   server.listen(PORT, () => {
     logger.info(`Nexus backend ${BUILD_INFO.commit} running on port ${PORT} [${process.env.NODE_ENV}]`)
+    startMemoryWatch()
     startDownloadWorker().catch((err: Error) => logger.error(`Download worker: ${err.message}`))
     startFollowChecker()
     startSiteCheckers()
