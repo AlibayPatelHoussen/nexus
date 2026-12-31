@@ -29,6 +29,9 @@ const execFileAsync = promisify(execFile)
 const SEGMENT = 2
 /** Segments kept in the playlist */
 const WINDOW = 10
+/** Segments listed before it is given: a live playlist holds three at least (RFC 8216, 6.2.2); with two, some players
+ *  ask for the next one before it is made, and give the stream up */
+const ENOUGH = 3
 const IDLE_MS = parseInt(process.env.IPTV_CONVERT_IDLE_MS || '30000', 10)
 /** A live re-encode takes most of a CPU core for as long as it is watched */
 const MAX_JOBS = parseInt(process.env.IPTV_CONVERT_MAX_JOBS || '2', 10)
@@ -203,14 +206,14 @@ function start(key: string, input: string, content: Content): LiveJob {
   return job
 }
 
-/** The playlist once it lists enough to start (two segments; one when the source already ended). */
+/** The playlist once it lists enough to start (what there is when the source already ended). */
 async function ready(job: LiveJob, timeoutMs: number): Promise<boolean> {
   const until = Date.now() + timeoutMs
   while (Date.now() < until && !job.stopped) {
     job.lastAccess = Date.now()
     const text = await fs.promises.readFile(index(job), 'utf8').catch(() => '')
     const segments = (text.match(/#EXTINF/g) ?? []).length
-    if (segments >= 2 || (job.done && !job.failed && segments >= 1)) return true
+    if (segments >= ENOUGH || (job.done && !job.failed && segments >= 1)) return true
     if (job.failed || job.done) return false
     await new Promise((r) => setTimeout(r, 250))
   }

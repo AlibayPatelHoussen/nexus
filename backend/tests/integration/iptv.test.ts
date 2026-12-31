@@ -740,6 +740,8 @@ if (!hasFfmpeg) console.warn('ffmpeg not installed: IPTV conversion tests skippe
     const list = await request(app).get(`/api/iptv/play/Old.fr/0/converted/index.m3u8?token=${token()}`)
     expect(list.status).toBe(200)
     expect(list.headers['content-type']).toMatch(/mpegurl/)
+    // Said ready with three segments at least: with two, some players give the stream up
+    expect(list.text.match(/#EXTINF/g)!.length).toBeGreaterThanOrEqual(3)
     const line = list.text.split('\n').find((l) => /^seg\d+\.ts\?token=/.test(l))!
     expect(line).toBeTruthy()
     const seg = await request(app).get(`/api/iptv/play/Old.fr/0/converted/${line}`).buffer(true)
