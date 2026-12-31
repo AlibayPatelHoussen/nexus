@@ -5,7 +5,8 @@ import { api } from './api'
 export interface Account {
   id:        string
   username:  string
-  email:     string
+  /** None: the account signs in with its name only */
+  email:     string | null
   role:      'admin' | 'user'
   createdAt: string
   lastLogin: string | null
@@ -56,7 +57,7 @@ export interface SignInEvent {
 
 export interface NewAccount {
   username:  string
-  email:     string
+  email:     string | null
   password:  string
   expiresAt: string | null
   access:    AccountAccess

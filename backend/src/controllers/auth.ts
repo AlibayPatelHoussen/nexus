@@ -47,7 +47,10 @@ export const changeUsernameValidators = [
 
 export const registerValidators = [
   usernameRule(),
-  body('email').isString().isEmail().withMessage('Valid email required').isLength({ max: 254 }).normalizeEmail(),
+  // Optional. Kept as typed but for its capitals: the account signs in with it (normalizeEmail() took the
+  // dots out of a Gmail address, which then no longer opened the account)
+  body('email').optional({ values: 'falsy' }).isString().withMessage('Valid email required').trim()
+    .isEmail().withMessage('Valid email required').isLength({ max: 254 }).withMessage('Valid email required').toLowerCase(),
   passwordRule('password'),
   // Account opened for a limited time: its end (ISO date, in the future), or null
   body('access').optional().isIn(['all', 'media', 'iptv']).withMessage('Access must be all, media or iptv'),
@@ -100,7 +103,7 @@ export async function refresh(req: Request, res: Response): Promise<void> {
 export async function register(req: Request, res: Response): Promise<void> {
   validate(req)
   const { username, email, password, expiresAt, access } = req.body
-  const user = await AuthService.register({ username, email, password, access, expiresAt: expiresAt ? new Date(expiresAt) : null })
+  const user = await AuthService.register({ username, email: email || null, password, access, expiresAt: expiresAt ? new Date(expiresAt) : null })
   res.status(201).json({ success: true, data: user })
 }
 

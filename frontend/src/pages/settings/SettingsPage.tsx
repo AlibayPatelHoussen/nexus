@@ -92,7 +92,7 @@ export default function SettingsPage() {
             </span>
             <span className="min-w-0">
               <span className="block text-headline text-label truncate">{user?.username}</span>
-              <span className="block text-subhead text-label2 truncate">{user?.email} · {isAdmin ? 'Administrateur' : ACCESS_LABEL[user?.canMedia === false ? 'iptv' : user?.canIptv === false ? 'media' : 'all']}</span>
+              <span className="block text-subhead text-label2 truncate">{user?.email && `${user.email} · `}{isAdmin ? 'Administrateur' : ACCESS_LABEL[user?.canMedia === false ? 'iptv' : user?.canIptv === false ? 'media' : 'all']}</span>
               {user?.expiresAt && <span className="block text-subhead text-label2 truncate">Compte ouvert jusqu’au {formatDay(user.expiresAt)}</span>}
             </span>
           </div>

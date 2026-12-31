@@ -16,7 +16,7 @@ const checkId = (id: string, what = 'User') => { if (!UUID.test(id)) throw new N
 export interface AccountRow {
   id: string
   username: string
-  email: string
+  email: string | null
   role: 'admin' | 'user'
   created_at: Date
   last_login: Date | null

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
 import { authService } from '@/services/authService'
 import { takeSignOutReason } from '@/services/api'
@@ -8,6 +7,7 @@ import { resyncPush } from '@/services/pushService'
 import { isIptvHost, rememberedIptvUrl } from '@/components/shell/access'
 import { getServerHealth } from '@/services/versionService'
 import Button from '@/components/ui/Button'
+import { PasswordEye } from '@/components/ui/PasswordField'
 
 const SIGNED_OUT = {
   expired: 'Ce compte a expiré. Demande à l’administrateur de le prolonger.',
@@ -141,25 +141,20 @@ export default function LoginPage() {
                 <input
                   ref={passRef}
                   id="login-password"
-                  className={`${field} pr-12`}
+                  className={`${field} pr-12 [&::-ms-reveal]:hidden`}   // Microsoft Edge's own eye: not beside this one
                   type={showPass ? 'text' : 'password'}
                   placeholder="Mot de passe"
                   value={password}
                   onChange={(e) => { setPassword(e.target.value); setError(null) }}
                   autoComplete="current-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   required
                   aria-invalid={!!error || undefined}
                   aria-describedby={error ? 'login-error' : undefined}
                 />
-                <button
-                  type="button"
-                  className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 grid place-items-center rounded-full text-label2 hoverable"
-                  onClick={() => setShowPass((s) => !s)}
-                  aria-label={showPass ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                  aria-pressed={showPass}
-                >
-                  {showPass ? <EyeOff size={18} strokeWidth={1.5} /> : <Eye size={18} strokeWidth={1.5} />}
-                </button>
+                <PasswordEye shown={showPass} onToggle={() => setShowPass((s) => !s)} className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10" />
               </div>
             </div>
           ) : (
