@@ -7,7 +7,7 @@ import { app } from '../../src/index'
 import * as db from '../../src/config/database'
 import { quickScan, scanLibrary } from '../../src/services/libraryScan'
 import { MediaScanner } from '../../src/services/scanner'
-import { FIXTURES, makeToken } from '../helpers'
+import { FIXTURES, makeToken, onlyTitlesIn } from '../helpers'
 
 /*
  * A media disk that is not there must not empty the library: every title forgotten takes the
@@ -37,12 +37,9 @@ const episodes = async (show: string) => (await query<{ f: string }>(
 const watched = async () => (await query<{ n: number }>('SELECT COUNT(*)::int AS n FROM watch_history WHERE user_id = $1', [FIXTURES.user.id])).rows[0].n
 
 const env: Record<string, string | undefined> = {}
-const quiet = () => {
+const quiet = async () => {
   jest.spyOn(axios, 'get').mockResolvedValue({ data: { data: [], results: [] } })
-  // « Is it still on the disk? » looks at the whole library: only this file's titles here, the other
-  // test files use the same database at the same time
-  jest.spyOn(db, 'query').mockImplementation(((sql: string, params?: unknown[]) =>
-    query(sql.startsWith('SELECT id, file_path FROM media_items WHERE type') ? `${sql} AND starts_with(file_path, '${ROOT}')` : sql, params)) as never)
+  await onlyTitlesIn(ROOT)
 }
 const clean = async () => {
   await query(`DELETE FROM media_items WHERE file_path LIKE $1 || '%'`, [ROOT])
@@ -54,7 +51,7 @@ beforeAll(() => {
   process.env.IMDB_SYNC = 'off'
 })
 beforeEach(async () => {
-  quiet()
+  await quiet()
   await clean()
   for (const d of Object.values(DIRS)) fs.mkdirSync(d, { recursive: true })
 })

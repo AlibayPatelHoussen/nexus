@@ -106,7 +106,7 @@ export const apiLimiter = rateLimit({
   limit: parseInt(process.env.RATE_LIMIT_MAX || '1000', 10),
   message: { success: false, error: 'Trop de demandes depuis cette connexion : réessaie dans quelques minutes.', code: 'RATE_LIMITED' },
   // Playback (direct streaming, HLS playlists / segments) is never limited here (play-info: probeLimiter)
-  skip: (req) => /^\/files\/(stream|transcode|archive-page)(\/|$)/.test(req.path) || req.path.startsWith('/images/')
+  skip: (req) => /^\/files\/(stream|transcode)(\/|$)/.test(req.path) || req.path.startsWith('/images/')
     || req.path.startsWith('/iptv/play/')
     || /^\/media\/chapters\/[^/]+\/page\//.test(req.path)
     // (a television and its code: their own limits above, it shares its address with the whole home; one moving along a

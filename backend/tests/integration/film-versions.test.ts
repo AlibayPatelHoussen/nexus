@@ -5,7 +5,7 @@ import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { groupFilmVersions } from '../../src/services/filmVersions'
 import { MediaScanner } from '../../src/services/scanner'
-import { FIXTURES, makeToken } from '../helpers'
+import { FIXTURES, makeToken, onlyTitlesIn } from '../helpers'
 
 const admin = { Authorization: `Bearer ${makeToken('admin')}` }
 const user = { Authorization: `Bearer ${makeToken('user')}` }
@@ -31,6 +31,7 @@ const listed = async () =>
   ((await request(app).get('/api/media?type=film&limit=200').set(user)).body.data.items as { id: string }[]).map((m) => m.id)
 
 const env = process.env.FILMS_PATH
+beforeAll(() => onlyTitlesIn(ROOT))
 beforeEach(async () => {
   fs.rmSync(ROOT, { recursive: true, force: true })
   await query(`DELETE FROM media_items WHERE file_path LIKE $1 || '%'`, [ROOT])

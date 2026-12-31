@@ -554,6 +554,10 @@ class Guide(unittest.TestCase):
 
 
 class CommandLine(LocalServer):
+    @staticmethod
+    def lines(out):
+        return [json.loads(line) for line in out.read_text().split('\n') if line]
+
     def test_refresh_builds_the_catalogue_from_the_api(self):
         for name, data in API.items():
             _Handler.routes[f'/api/{name}.json'] = (200, json.dumps(data).encode(), {})
@@ -565,9 +569,11 @@ class CommandLine(LocalServer):
         last = json.loads(res.stdout.strip().splitlines()[-1])
         self.assertEqual(last['type'], 'done', res.stderr)
         self.assertEqual(last['source'], 'api')
-        data = json.loads(out.read_text())
-        self.assertIn('TF1.fr', {c['id'] for c in data['channels']})
-        self.assertEqual(data['countries'][0]['code'], 'FR')
+        head, *channels = self.lines(out)
+        self.assertIn('TF1.fr', {c['id'] for c in channels})
+        self.assertEqual(len(channels), last['stats']['channels'])
+        self.assertEqual(head['countries'][0]['code'], 'FR')
+        self.assertNotIn('channels', head)
 
     def test_refresh_falls_back_to_the_playlist_then_fails_cleanly(self):
         _Handler.routes['/index.m3u'] = (200, M3U.encode(), {})
@@ -593,7 +599,7 @@ class CommandLine(LocalServer):
         last = json.loads(res.stdout.strip().splitlines()[-1])
         self.assertEqual((last['type'], last['source'], last['sources']), ('done', 'api', ['iptv-org', 'free-tv']), res.stderr)
         self.assertEqual((last['stats']['freetv_matched'], last['stats']['freetv_blocked'], last['stats']['freetv_dash'], last['stats']['freetv_pages']), (3, 1, 1, 2))
-        tf1 = next(c for c in json.loads(out.read_text())['channels'] if c['id'] == 'TF1.fr')
+        tf1 = next(c for c in self.lines(out)[1:] if c['id'] == 'TF1.fr')
         self.assertEqual((tf1['curated'], tf1['streams'][0]['url'], tf1['streams'][0]['source']), (1, 'https://free.example/tf1.m3u8', 'free-tv'))
         # iptv-org down, nothing cached: the catalogue is Free-TV alone, and says so
         env.update({'IPTV_API_BASE': f'{self.base}/nothing', 'IPTV_PLAYLIST_URL': f'{self.base}/none.m3u', 'IPTV_DATA_DIR': tempfile.mkdtemp()})

@@ -4,7 +4,7 @@ import request from 'supertest'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { MediaScanner } from '../../src/services/scanner'
-import { makeToken } from '../helpers'
+import { makeToken, onlyTitlesIn } from '../helpers'
 
 const YT = path.join(process.env.MEDIA_ROOT!, 'youtube-test')
 const FILMS = path.join(process.env.MEDIA_ROOT!, 'films-lang-test')
@@ -12,6 +12,7 @@ const bearer = { Authorization: `Bearer ${makeToken('user')}` }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 beforeAll(async () => {
+  await onlyTitlesIn(YT)
   process.env.YOUTUBE_PATH = YT
   process.env.FILMS_PATH = FILMS
   fs.rmSync(YT, { recursive: true, force: true }); fs.rmSync(FILMS, { recursive: true, force: true })

@@ -6,6 +6,7 @@ import { query } from '../config/database'
 import fs from 'fs/promises'
 import { chapterKind } from '../services/chapters'
 import { hasPdfTools, pageCount, pageImage, pageWidth, warmNext } from '../services/pageImages'
+import { isGone } from '../utils/fsErrors'
 import { isLibraryFile } from '../utils/libraryFolders'
 import { logger } from '../utils/logger'
 
@@ -71,7 +72,8 @@ router.get('/chapters/:id/pages', asyncHandler(async (req: Request, res: Respons
       type: 'images',
       data: Array.from({ length: total }, (_, i) => ({ name: `page-${i + 1}`, url: `/api/media/chapters/${req.params.id}/page/${i + 1}` })),
     })
-  } catch {
+  } catch (err) {
+    if (!isGone(err)) logger.warn(`Chapter ${req.params.id} (${folderPath}) unreadable: ${(err as Error).message}`)
     res.status(404).json({ success: false, error: 'Fichiers du chapitre introuvables : relance un scan du manga' })
   }
 }))

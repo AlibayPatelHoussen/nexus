@@ -16,11 +16,8 @@ import { DLNA_STREAM_HEADERS } from '../services/cast'
 import { readable, resolveReadable, subtitleTrack } from '../services/readableFile'
 import { planZip, sendZip, zipName } from '../services/zipDownload'
 import { contentDisposition } from '../utils/contentDisposition'
-import { isLibraryFile } from '../utils/libraryFolders'
 import { openToRead, send } from '../utils/sendFile'
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
-import { query } from '../config/database'
-import { archivePages, chapterKind } from '../services/chapters'
 import { audioTracks, listSubtitles, subtitleVtt } from '../services/subtitles'
 import { sheetFile, trickplay } from '../services/trickplay'
 import {
@@ -253,23 +250,6 @@ router.delete('/transcode/:id', authenticateStream, requireMedia, asyncHandler((
   const job = getJob(req.params.id)
   if (job && job.userId === req.user!.userId) stopJob(job.id, 'client closed the player')
   res.json({ success: true })
-}))
-
-// ─── One page of a CBZ / ZIP manga chapter (used by <img> in the reader) ────
-router.get('/archive-page', authenticateStream, requireMedia, asyncHandler(async (req: Request, res: Response) => {
-  const { rows } = await query('SELECT folder_path FROM chapters WHERE id = $1', [String(req.query.chapter ?? '')])
-  const file = rows[0]?.folder_path as string | undefined
-  if (!file || chapterKind(file) !== 'archive') throw new NotFoundError('Chapter')
-  if (req.user!.role !== 'admin' && !(await isLibraryFile(file))) throw new ForbiddenError('Outside the media library')
-
-  const { zip, pages } = await archivePages(file)
-  const name = pages[Number(req.query.page)]
-  if (!name) throw new NotFoundError('Page')
-  const data = zip.readFile(name)
-  if (!data) throw new NotFoundError('Page')
-  res.setHeader('Content-Type', MIME[path.extname(name).toLowerCase()] || 'application/octet-stream')
-  res.setHeader('Cache-Control', 'private, max-age=86400')
-  res.end(data)
 }))
 
 // ─── DOWNLOAD ───────────────────────────────────────────────────────────────

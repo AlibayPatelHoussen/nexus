@@ -5,7 +5,7 @@ import os from 'os'
 import path from 'path'
 import { promisify } from 'util'
 import sharp from 'sharp'
-import { IMAGE_EXTS, archivePages, chapterKind } from './chapters'
+import { IMAGE_EXTS, archivePage, archivePageCount, chapterKind } from './chapters'
 import { markUsed } from './images'
 import { logger } from '../utils/logger'
 
@@ -71,8 +71,7 @@ async function source(chapterPath: string, n: number, width: number): Promise<Bu
       } finally { await fs.rm(tmp, { recursive: true, force: true }) }
     }
     case 'archive': {
-      const { zip, pages } = await archivePages(chapterPath)
-      const data = pages[n - 1] && zip.readFile(pages[n - 1])
+      const data = await archivePage(chapterPath, n)
       if (!data) throw Object.assign(new Error('Page introuvable'), { status: 404 })
       return data
     }
@@ -158,7 +157,7 @@ export function warmNext(chapterId: string, chapterPath: string, n: number, widt
 export async function pageCount(chapterPath: string): Promise<number> {
   switch (chapterKind(chapterPath)) {
     case 'pdf': return pdfPageCount(chapterPath)
-    case 'archive': return (await archivePages(chapterPath)).pages.length
+    case 'archive': return archivePageCount(chapterPath)
     default: return (await folderPages(chapterPath)).length
   }
 }

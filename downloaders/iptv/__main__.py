@@ -3,7 +3,8 @@ download scripts; human messages on stderr).
 
     python3 iptv_cli.py --json refresh [--out FILE]
         downloads the iptv-org files (API, playlist) and the Free-TV playlist, builds the
-        catalogue, writes it to FILE (default data/iptv/catalogue.json)
+        catalogue, writes it to FILE (default data/iptv/catalogue.jsonl): the countries, categories,
+        languages and logos on its first line, then one channel per line
         -> {"type": "done", "file", "stats", "notes", "source", "sources"}
     python3 iptv_cli.py --json changed
         whether iptv-org (API, playlist) or Free-TV published a new version since the last
@@ -14,12 +15,14 @@ download scripts; human messages on stderr).
         the live stream of a YouTube / Twitch / Dailymotion page (yt-dlp)
         -> {"type": "resolved", "url", "user_agent", "referrer", "expires"}
     python3 iptv_cli.py --json epg --url URL --ids FILE [--out FILE] [--hours 36]
-        reads an XMLTV guide for the channel ids of FILE -> {"type": "done", "file", "channels"}
+        reads an XMLTV guide for the channel ids of FILE, writes one channel per line:
+        {"id", "programmes"} (default data/iptv/epg.jsonl) -> {"type": "done", "file", "channels"}
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import itertools
 import json
 import logging
 import sys
@@ -33,6 +36,16 @@ from .playlist_parser import parse_m3u
 def emit(kind: str, **fields) -> None:
     sys.stdout.write(json.dumps({'type': kind, **fields}, ensure_ascii=False) + '\n')
     sys.stdout.flush()
+
+
+def write_lines(out: Path, values) -> None:
+    """One JSON value per line, so that the server reads the file as it goes instead of holding it whole
+    (escaped: a line separator inside a name would cut its line in two)."""
+    tmp = out.with_suffix('.tmp')
+    with tmp.open('w', encoding='ascii') as f:
+        for value in values:
+            f.write(json.dumps(value) + '\n')
+    tmp.replace(out)
 
 
 def cmd_refresh(args) -> int:
@@ -78,19 +91,17 @@ def cmd_refresh(args) -> int:
     if not channels:
         emit('error', message=f'Catalogue IPTV injoignable : {failure or "aucune chaîne dans les sources"}', fatal=True)
         return 1
-    out = Path(args.out) if args.out else sources.data_dir() / 'catalogue.json'
-    payload = {
+    out = Path(args.out) if args.out else sources.data_dir() / 'catalogue.jsonl'
+    head = {
         'generated_at': dt.datetime.now(dt.timezone.utc).isoformat(), 'source': source, 'sources': used,
-        'channels': [c.to_json() for c in channels], **catalogue.facets(channels, api),
+        **catalogue.facets(channels, api),
         # Every logo the database knows (channels without a free stream too): for « Mes chaînes »
         'logos': catalogue.logo_index(api),
     }
-    tmp = out.with_suffix('.tmp')
-    tmp.write_text(json.dumps(payload, ensure_ascii=False))
-    tmp.replace(out)
+    write_lines(out, itertools.chain([head], (c.to_json() for c in channels)))
     stats = {'channels': len(channels), 'streams': sum(len(c.streams) for c in channels),
-             'countries': len(payload['countries']), 'categories': len(payload['categories']),
-             'languages': len(payload['languages']), **extra, 'seconds': round(time.time() - started, 1)}
+             'countries': len(head['countries']), 'categories': len(head['categories']),
+             'languages': len(head['languages']), **extra, 'seconds': round(time.time() - started, 1)}
     emit('done', file=str(out), stats=stats, notes=notes, source=source, sources=used)
     return 0
 
@@ -154,8 +165,8 @@ def cmd_epg(args) -> int:
     except Exception as err:      # malformed XML, bad gzip
         emit('error', message=f'Guide TV illisible : {err}', fatal=True)
         return 1
-    out = Path(args.out) if args.out else sources.data_dir() / 'epg.json'
-    out.write_text(json.dumps(progs, ensure_ascii=False))
+    out = Path(args.out) if args.out else sources.data_dir() / 'epg.jsonl'
+    write_lines(out, ({'id': cid, 'programmes': items} for cid, items in progs.items()))
     emit('done', file=str(out), channels=len(progs), programmes=sum(len(v) for v in progs.values()))
     return 0
 

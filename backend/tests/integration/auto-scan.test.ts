@@ -6,7 +6,7 @@ import request from 'supertest'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { MediaScanner } from '../../src/services/scanner'
-import { makeToken } from '../helpers'
+import { makeToken, onlyTitlesIn } from '../helpers'
 
 const auth = { Authorization: `Bearer ${makeToken('user')}` }
 const SCANS = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-autoscan-'))
@@ -14,7 +14,8 @@ const MANGA = path.join(SCANS, 'Mon Manga')
 const write = (f: string) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, '%PDF-1.4\n') }
 
 let previous: string | undefined
-beforeAll(() => {
+beforeAll(async () => {
+  await onlyTitlesIn(SCANS)
   previous = process.env.MANGA_PATH
   process.env.MANGA_PATH = SCANS
   process.env.AUTO_SCAN_MIN_MS = '1'
