@@ -14,7 +14,7 @@ set -e
 NEXUS_DIR="${NEXUS_DIR:-/opt/nexus}"
 LOG_DIR="$NEXUS_DIR/logs"
 KEPT="$NEXUS_DIR/.previous"   # the version in place, during an update only (out of Git)
-KEEP="node_modules backend/node_modules frontend/node_modules backend/dist frontend/dist"
+KEEP="node_modules backend/node_modules frontend/node_modules app-tv/web/node_modules backend/dist frontend/dist app-tv/web/dist"
 STEP=start                    # start → updating (code, packages, build) → restarted → done
 
 # ── The version answering on Nexus' port ─────────────
@@ -280,6 +280,10 @@ npm run build --workspace=backend
 # ── Build frontend ───────────────────────────────────
 echo "🎨 Building frontend..."
 npm run build --workspace=frontend
+
+# ── Build the page of the LG and Samsung televisions ─
+echo "📺 Building the page of the televisions..."
+npm run build --workspace=app-tv/web
 
 # ── Nightly backups (scripts/backup.sh install): their installed copy follows this version ──
 if [ -x /usr/local/sbin/nexus-backup ] && ! cmp -s scripts/backup.sh /usr/local/sbin/nexus-backup \

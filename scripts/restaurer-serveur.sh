@@ -341,7 +341,7 @@ if want rebuild; then
   if [ -f "$R$nexus_dir/package.json" ] && command -v npm >/dev/null; then
     owner=$(stat -c %U "$R$nexus_dir")
     say "🔨 Nexus ($nexus_dir, compte $owner)…"
-    if runuser -u "$owner" -- bash -c "cd '$R$nexus_dir' && npm ci --include=dev && npm run build --workspace=backend && npm run build --workspace=frontend && npm prune --omit=dev" >/dev/null 2>&1; then
+    if runuser -u "$owner" -- bash -c "cd '$R$nexus_dir' && npm ci --include=dev && npm run build --workspace=backend && npm run build --workspace=frontend && npm run build --workspace=app-tv/web && npm prune --omit=dev" >/dev/null 2>&1; then
       runuser -u "$owner" -- bash -lc "cd '$R$nexus_dir' && (pm2 resurrect || pm2 start ecosystem.config.cjs --env production) && pm2 save" >/dev/null 2>&1 \
         || warn "Nexus construit, mais pas démarré par pm2 (cd $nexus_dir && pm2 start ecosystem.config.cjs --env production)"
       say "✅ Nexus"

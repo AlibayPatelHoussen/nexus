@@ -36,11 +36,17 @@ jobs:
       - name: Lint frontend
         run: npm run lint --workspace=frontend
 
+      - name: Lint the page of the LG and Samsung televisions
+        run: npm run lint --workspace=app-tv/web
+
       - name: Typecheck backend
         run: npm run typecheck --workspace=backend
 
       - name: Typecheck frontend
         run: npm run typecheck --workspace=frontend
+
+      - name: Typecheck the page of the televisions
+        run: npm run typecheck --workspace=app-tv/web
 
       - name: Check the Roku app
         working-directory: app-tv/roku/dev
@@ -138,6 +144,10 @@ jobs:
       - name: Run frontend tests
         working-directory: frontend
         run: npm test
+
+      # (built there too: what it gives must be read by televisions of 2016)
+      - name: Run the tests of the page of the televisions
+        run: npm test --workspace=app-tv/web
 
       - name: Upload coverage
         uses: actions/upload-artifact@v7
@@ -348,6 +358,9 @@ jobs:
       - name: Build frontend
         run: npm run build --workspace=frontend
 
+      - name: Build the page of the televisions
+        run: npm run build --workspace=app-tv/web
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -356,6 +369,7 @@ jobs:
           path: |
             backend/dist/
             frontend/dist/
+            app-tv/web/dist/
 
   # ─── AUTOMATIC UPDATES ──────────────────────────────
   # Dependabot's weekly updates (.github/dependabot.yml) merge themselves once every job above is

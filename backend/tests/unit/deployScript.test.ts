@@ -6,7 +6,7 @@ import path from 'path'
 /**
  * scripts/deploy.sh and auto-deploy.sh, run for real on a made-up server: a Git repository and its
  * copy « on the server », with fake npm / pm2 / curl… first in the PATH. A version is a commit whose
- * `version` file says how it behaves (« ok », « no-build », « no-install », « no-migration », « crash »).
+ * `version` file says how it behaves (« ok », « no-build », « no-page », « no-install », « no-migration », « crash »).
  */
 const SCRIPTS = path.resolve(__dirname, '../../../scripts')
 let dir: string, origin: string, server: string
@@ -19,6 +19,7 @@ case "$*" in
     [ "$v" != no-build ] || exit 2
     printf '{\\n  "commit": "%s"\\n}' "$(git rev-parse --short=12 HEAD)" > backend/dist/build-info.json ;;
   *build*frontend*) rm -rf frontend/dist; mkdir -p frontend/dist; echo "$v" > frontend/dist/index.html ;;
+  *build*app-tv/web*) rm -rf app-tv/web/dist; mkdir -p app-tv/web/dist; echo "$v" > app-tv/web/dist/index.html; [ "$v" != no-page ] ;;
 esac`,
   pm2: `echo "pm2 $*" >> "$FAKE/calls"
 case "$1" in
@@ -59,7 +60,7 @@ const running = () => fs.existsSync(path.join(dir, 'running')) && JSON.parse(fs.
 function expectInPlace(sha: string, v = 'ok') {
   expect(git(server, 'rev-parse', 'HEAD')).toBe(sha)
   expect(git(server, 'status', '--short')).toBe('')
-  expect([read('backend/dist/index.js'), read('frontend/dist/index.html'), read('node_modules/lib/version')]).toEqual([v, v, v])
+  expect(['backend/dist/index.js', 'frontend/dist/index.html', 'app-tv/web/dist/index.html', 'node_modules/lib/version'].map(read)).toEqual([v, v, v, v])
   expect(running()).toBe(sha.slice(0, 12))
   expect(fs.existsSync(path.join(server, '.previous'))).toBe(false)
 }
@@ -92,7 +93,7 @@ describe('deploy.sh', () => {
     expectInPlace(next)
   })
 
-  it.each(['no-install', 'no-build', 'no-migration'])('%s: everything is as before, Nexus not even restarted', (v) => {
+  it.each(['no-install', 'no-build', 'no-page', 'no-migration'])('%s: everything is as before, Nexus not even restarted', (v) => {
     publish(v)
     const before = starts()
     const r = run('deploy.sh')
@@ -130,7 +131,8 @@ describe('deploy.sh', () => {
     git(server, 'pull', '-q')
     fs.mkdirSync(path.join(server, '.previous/backend'), { recursive: true })
     fs.mkdirSync(path.join(server, '.previous/frontend'))
-    for (const d of ['node_modules', 'backend/dist', 'frontend/dist']) fs.renameSync(path.join(server, d), path.join(server, '.previous', d))
+    fs.mkdirSync(path.join(server, '.previous/app-tv/web'), { recursive: true })
+    for (const d of ['node_modules', 'backend/dist', 'frontend/dist', 'app-tv/web/dist']) fs.renameSync(path.join(server, d), path.join(server, '.previous', d))
     fs.writeFileSync(path.join(server, '.previous/complete'), '')
     fs.mkdirSync(path.join(server, 'backend/dist'))
     fs.writeFileSync(path.join(server, 'backend/dist/build-info.json'), `{"commit": "${cut.slice(0, 12)}"}`)

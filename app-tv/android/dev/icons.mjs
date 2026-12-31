@@ -1,11 +1,10 @@
-/** Writes ui/Lucide.kt, and the ui/lucide.ts of the LG / Samsung app, from the web app's icons (Lucide, ISC): `node icons.mjs`. */
+/** Writes ui/Lucide.kt from the web app's icons (Lucide, ISC): `node icons.mjs`. */
 import fs from 'node:fs'
 import path from 'node:path'
 
 const here = path.dirname(new URL(import.meta.url).pathname)
 const icons = path.join(here, '../../../node_modules/lucide-react/dist/esm/icons')
 const OUT = path.join(here, '../app/src/main/kotlin/app/nexus/tv/ui/Lucide.kt')
-const WEB = path.join(here, '../../web/src/ui/lucide.ts')
 
 const WANTED = {
   Search: 'search', House: 'house', Film: 'film', Clapperboard: 'clapperboard', Tv: 'tv', SquarePlay: 'square-play', ListPlus: 'list-plus',
@@ -32,7 +31,6 @@ const shapes = {
 }
 
 const lines = []
-const web = []
 for (const [name, file] of Object.entries(WANTED)) {
   // (an icon with a new name: its file only points to the other one)
   const other = /from '\.\/([\w-]+)\.mjs'/.exec(fs.readFileSync(`${icons}/${file}.mjs`, 'utf8'))?.[1]
@@ -42,7 +40,6 @@ for (const [name, file] of Object.entries(WANTED)) {
     return `"${shapes[tag](at)}"`
   })
   lines.push(`    ${name}(${paths.join(', ')}),`)
-  web.push(`  ${name}: [${paths.join(', ').replaceAll('"', "'")}],`)
 }
 fs.writeFileSync(OUT, `package app.nexus.tv.ui
 
@@ -55,11 +52,5 @@ ${lines.join('\n').replace(/,$/, ';')}
 
     val paths: List<Path> by lazy { data.map { PathParser().parsePathString(it).toPath() } }
 }
-`)
-fs.writeFileSync(WEB, `/** The icons of the web app (Lucide, ISC licence), 24 × 24. Written by app-tv/android/dev/icons.mjs. */
-export const LUCIDE = {
-${web.join('\n')}
-}
-export type Lucide = keyof typeof LUCIDE
 `)
 console.log(`${lines.length} icons`)
