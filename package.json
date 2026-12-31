@@ -27,20 +27,21 @@
   "overrides": {
     "qs": "^6.16.2",
     "engine.io-client": {
-      "ws": "^8.23.1"
+      "ws": "^8.23.4"
     },
     "@jest/reporters": {
-      "glob": "^15.0.0"
+      "glob": "^15.0.20"
     },
     "jest-config": {
-      "glob": "^15.0.0"
+      "glob": "^15.0.20"
     },
     "jest-runtime": {
-      "glob": "^15.0.0"
+      "glob": "^15.0.20"
     },
     "test-exclude": {
-      "glob": "^15.0.0"
+      "glob": "^15.0.20",
+      "minimatch": "^11.0.31"
     },
-    "minimatch@>=7.0.0 <11.0.8": "^11.0.10"
+    "minimatch@>=7.0.0 <11.0.8": "^11.0.31"
   }
 }
