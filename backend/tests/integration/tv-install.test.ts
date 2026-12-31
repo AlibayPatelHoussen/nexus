@@ -55,7 +55,7 @@ const message = (type: string, text: string) => `<script>Shell.create('Roku.Mess
 
 beforeAll(async () => {
   Object.assign(process.env, { CAST_BASE_URL: 'http://192.168.1.20:3001/', FRONTEND_URL: 'https://nexus.exemple.fr' })
-  me = await testAccount('user')
+  me = await testAccount('tv-install')
 })
 afterAll(async () => {
   process.env = before

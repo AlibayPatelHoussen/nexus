@@ -31,7 +31,7 @@ const signer = (apk: Buffer) => { const at = apk.indexOf(Buffer.from('3082', 'he
 
 beforeAll(async () => {
   Object.assign(process.env, { CAST_BASE_URL: 'http://192.168.1.20:3001/', FRONTEND_URL: 'https://nexus.exemple.fr', TV_APP_DIR: path.join(dir, 'cache') })
-  me = await testAccount('user')
+  me = await testAccount('tv-android')
   phone = bearer(makeToken('user', 'access', me))
 })
 beforeEach(async () => { forgetAndroid(); await query(`DELETE FROM app_settings WHERE key = 'tv_android'`) })
