@@ -34,7 +34,7 @@
     "pg": "^8.12.0",
     "sharp": "^0.35.5",
     "socket.io": "^4.7.5",
-    "systeminformation": "^5.33.33",
+    "systeminformation": "^6.2.1",
     "undici": "^8.14.0",
     "uqr": "^0.1.3",
     "web-push": "^4.0.0",
