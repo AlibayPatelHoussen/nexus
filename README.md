@@ -22,7 +22,7 @@
 - **On television** — an app for Roku TV, one for Google TV / Android TV and one for LG / Samsung ([`app-tv/`](app-tv/README.md)): the media and the IPTV, made for a remote control. From *Réglages › Télévision › Installer l'app sur une télévision…*: Nexus puts it on a Roku itself; a Google TV takes it at a short address; an LG or a Samsung opens it in « Media Station X », a free app of their stores. New versions with one button on the television, or by themselves on an LG and a Samsung. A television signs in with a code accepted on the phone (*Réglages › Télévision*, or its QR code), never with a password, and opens nothing else of Nexus
 - **Dark/Light theme**
 - **JWT authentication** with bcrypt hashing
-- **Accounts** — admins have everything; « user » accounts get the media, manga, their own downloads (automatic ones too), their settings and the storage (no Jarvis, services, files, terminal). Admins create user accounts in *Réglages › Utilisateurs* (a name and a password, the e-mail is optional), optionally for a limited time (1 month, 6 months, 1 year or any date); admin accounts are only made and deleted in the terminal (`bash scripts/create-admin.sh`, `bash scripts/delete-account.sh`)
+- **Accounts** — admins have everything; « user » accounts get the media, manga, their own downloads (automatic ones too), their settings and the storage (no Jarvis, services, files, terminal). Admins create user accounts in *Réglages › Utilisateurs* (a name and a password, the e-mail is optional), optionally for a limited time (1 month, 6 months, 1 year or any date), and give one a new password when it is forgotten; admin accounts are only made and deleted in the terminal (`bash scripts/create-admin.sh`, `bash scripts/delete-account.sh`)
 - **Connected devices** — every sign-in is recorded (device, IP, approximate place from Cloudflare), refused ones too; *Réglages › Appareils connectés* signs a device out at once; a new device notifies the admins. A new password signs the account's other devices out (session version)
 - **Double authentication** — for the accounts that switch it on (*Réglages › Double authentification*): after the password, a code from an authenticator app (the iPhone's Passwords, Google Authenticator, 1Password…), and eight recovery codes for the day the phone is lost
 - **Rate limiting** on login and API
@@ -409,6 +409,8 @@ again, the server's name; what could not be done is listed. Then `sudo reboot`.
   an unknown name and a wrong password get the same answer, in the same time.
 - Sessions: access tokens of 15 minutes (an hour at most, whatever `JWT_EXPIRES_IN` says), device
   sessions of 30 days at most, revocable (*Réglages › Appareils connectés*), all signed out by a new password.
+- Password forgotten: an admin chooses another one in *Réglages › Utilisateurs* (« user » accounts; the account keeps its data
+  and its double authentication), or `bash scripts/create-admin.sh` on the server with the same name (admin accounts).
 - Double authentication, optional, per account (TOTP, RFC 6238): each code serves once, 5 wrong ones stop
   the codes for 15 minutes, the app's key is encrypted in the database (with `JWT_SECRET`), the recovery codes hashed.
   Switching it on signs the account's other devices out; a right password without the code is in the sign-in journal.

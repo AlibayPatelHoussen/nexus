@@ -2,6 +2,7 @@ import { useCallback, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { frenchSpaces } from '@/utils'
 import Button from './Button'
+import { PasswordEye } from './PasswordField'
 import { ConfirmContext, type Confirm, type ConfirmOptions } from './useConfirm'
 import { useModal, usePresence } from './useSheetLifecycle'
 
@@ -65,6 +66,9 @@ function ConfirmView({ pending, pw, setPw, pwError, busy, onCancel, onAccept }: 
   if (pending) last.current = pending
   const p = pending ?? last.current
   const { mounted, closing } = usePresence(open, 200)
+  // The question whose password is shown: hidden again at the next one
+  const [seen, setSeen] = useState<Pending | null>(null)
+  const shown = !!p && seen === p
   const cancelRef = useRef<HTMLButtonElement>(null)
   const confirmRef = useRef<HTMLButtonElement>(null)
   const pwRef = useRef<HTMLInputElement>(null)
@@ -87,19 +91,26 @@ function ConfirmView({ pending, pw, setPw, pwError, busy, onCancel, onAccept }: 
   const password = p.password && (
     <form className="mt-3" onSubmit={(e) => { e.preventDefault(); onAccept() }}>
       <label htmlFor="confirm-password" className="block text-subhead text-label2 mb-1.5">{p.password.label}</label>
-      <input
-        ref={pwRef}
-        id="confirm-password"
-        type="password"
-        name="server-password"
-        autoComplete="new-password"
-        value={pw}
-        disabled={busy}
-        onChange={(e) => setPw(e.target.value)}
-        aria-invalid={!!pwError}
-        aria-describedby={pwError ? 'confirm-password-error' : undefined}
-        className="w-full min-h-[44px] md:min-h-control px-3.5 rounded-pill bg-fill text-label outline-hidden focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_35%,transparent)] max-md:text-[17px]"
-      />
+      <div className="relative">
+        <input
+          ref={pwRef}
+          id="confirm-password"
+          type={shown ? 'text' : 'password'}
+          name="server-password"
+          autoComplete="new-password"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          value={pw}
+          disabled={busy}
+          onChange={(e) => setPw(e.target.value)}
+          aria-invalid={!!pwError}
+          aria-describedby={pwError ? 'confirm-password-error' : undefined}
+          className="w-full min-h-[44px] md:min-h-control pl-3.5 pr-11 md:pr-9 rounded-pill bg-fill text-label outline-hidden focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_35%,transparent)] max-md:text-[17px] [&::-ms-reveal]:hidden"
+        />
+        <PasswordEye shown={shown} onToggle={() => setSeen(shown ? null : p)}
+          className="absolute right-0 md:right-1 top-1/2 -translate-y-1/2 size-[44px] md:size-[calc(var(--control-h)-6px)] md:[&>svg]:size-[16px]" />
+      </div>
       {pwError && <p id="confirm-password-error" role="alert" className="text-subhead text-danger-text mt-1.5">{pwError}</p>}
       {/* Enter submits */}
       <button type="submit" className="hidden" tabIndex={-1} aria-hidden="true" />

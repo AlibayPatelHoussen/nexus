@@ -47,7 +47,9 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `scripts/delete-account.sh`, which keeps the last admin; both are out of Git on purpose — `.gitignore`, kept on the
   server by `deploy.sh` and in the backups — never add them back); `/api/users` makes `user` accounts, the e-mail optional
   (`users.email` null: the name signs in; given, it is kept as typed and signs in too), optionally with
-  `expires_at`, and manages the sign-in journal. Each sign-in opens a device session (`refresh_tokens`: device, IP, place
+  `expires_at`, and manages the sign-in journal. Password forgotten: « Nouveau mot de passe… » in the account's sheet
+  (`PUT /api/users/:id/password`, « user » accounts only, all devices out, double authentication kept; an admin's: `create-admin.sh`).
+  A password typed always has its eye: `components/ui/PasswordField.tsx` (`PasswordField`, or `PasswordEye` in a row). Each sign-in opens a device session (`refresh_tokens`: device, IP, place
   from Cloudflare headers via `utils/device.ts`) and is journaled (`login_events`). Tokens carry the session
   (`sid`) and the account's `session_version` (`sv`); `services/sessions.ts` checks them on every request, stream
   and socket (5 s cache, `forgetSessions()` after a change): a new password bumps the version (other devices out).

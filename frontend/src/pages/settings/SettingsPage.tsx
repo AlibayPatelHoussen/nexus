@@ -11,6 +11,7 @@ import { useShell } from '@/components/shell/shellContext'
 import { Group, ListRow } from '@/components/ui/GroupedList'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import Button from '@/components/ui/Button'
+import { PasswordEye } from '@/components/ui/PasswordField'
 import { useConfirm } from '@/components/ui/useConfirm'
 import type { Appearance } from '@/types'
 import NotificationsGroup from './NotificationsGroup'
@@ -24,7 +25,7 @@ import { useAccess } from '@/components/shell/access'
 import { ACCESS_LABEL } from '@/services/usersService'
 import { DevicesGroup, SignInsGroup, UsersGroup } from './AccountsGroups'
 import { serverError } from '@/utils/errorToast'
-import { formatDay } from '@/utils'
+import { cn, formatDay } from '@/utils'
 
 export default function SettingsPage() {
   const user = useAuthStore((s) => s.user)
@@ -156,6 +157,43 @@ export default function SettingsPage() {
   )
 }
 
+/** A field in a list: its name on the left, what is typed on the right */
+const ROW = 'nx-row relative flex items-center gap-3 px-4 min-h-row'
+const ROW_LABEL = 'w-[120px] max-md:w-[110px] shrink-0 text-label'
+const ROW_INPUT = 'flex-1 min-w-0 bg-transparent outline-hidden text-label placeholder:text-label3 py-2'
+
+interface PasswordRowProps {
+  id:           string
+  label:        string
+  /** What the eye shows, for screen readers */
+  what?:        string
+  value:        string
+  onChange:     (value: string) => void
+  autoComplete: 'current-password' | 'new-password'
+  /** Id of the message when it was refused */
+  error?:       string
+}
+
+/** A password to type in a list, with its eye. */
+function PasswordRow({ id, label, what, value, onChange, autoComplete, error }: PasswordRowProps) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div role="listitem" className={ROW}>
+      <label htmlFor={id} className={ROW_LABEL}>{label}</label>
+      <input
+        id={id} type={shown ? 'text' : 'password'} autoComplete={autoComplete} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+        value={value} onChange={(e) => onChange(e.target.value)} required placeholder="Requis"
+        // Longer than the row (iPhone): « … » once shown. Microsoft Edge's own eye: not beside this one
+        className={cn(ROW_INPUT, '[&::-ms-reveal]:hidden', shown && 'text-ellipsis')}
+        aria-invalid={!!error || undefined} aria-describedby={error}
+      />
+      {/* The icon ends where the rows' text does, whatever the size of the button around it */}
+      <PasswordEye shown={shown} onToggle={() => setShown((s) => !s)} what={what}
+        className="shrink-0 size-[calc(var(--row-h)-6px)] -mx-[calc((var(--row-h)-22px)/2)] md:[&>svg]:size-[16px] max-md:size-[44px] max-md:-mx-[13px]" />
+    </div>
+  )
+}
+
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,50}$/
 
 function UsernameGroup() {
@@ -187,29 +225,21 @@ function UsernameGroup() {
     } finally { setSaving(false) }
   }
 
-  const row = 'nx-row relative flex items-center gap-3 px-4 min-h-row'
-  const input = 'flex-1 min-w-0 bg-transparent outline-hidden text-label placeholder:text-label3 py-2'
   const described = error ? 'username-error' : undefined
   return (
     <form onSubmit={submit} aria-labelledby="username-h">
       <Group id="username" header="Nom d’utilisateur" footer="Sert à te connecter. Ton mot de passe est demandé pour le changer.">
-        <div role="listitem" className={row}>
-          <label htmlFor="user-name" className="w-[120px] max-md:w-[110px] shrink-0 text-label">Nom</label>
+        <div role="listitem" className={ROW}>
+          <label htmlFor="user-name" className={ROW_LABEL}>Nom</label>
           <input
             id="user-name" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false}
             value={name} onChange={(e) => { setName(e.target.value); setError(null) }} required maxLength={50}
-            className={input} aria-invalid={!!error || undefined} aria-describedby={described}
+            className={ROW_INPUT} aria-invalid={!!error || undefined} aria-describedby={described}
           />
         </div>
         {changed && (
-          <div role="listitem" className={row}>
-            <label htmlFor="user-pwd" className="w-[120px] max-md:w-[110px] shrink-0 text-label">Mot de passe</label>
-            <input
-              id="user-pwd" type="password" autoComplete="current-password"
-              value={password} onChange={(e) => { setPassword(e.target.value); setError(null) }} required
-              className={input} placeholder="Requis" aria-invalid={!!error || undefined} aria-describedby={described}
-            />
-          </div>
+          <PasswordRow id="user-pwd" label="Mot de passe" autoComplete="current-password" value={password}
+            onChange={(v) => { setPassword(v); setError(null) }} error={described} />
         )}
       </Group>
       {error && <p id="username-error" role="alert" className="text-subhead text-danger-text px-4 pt-2">{error}</p>}
@@ -228,6 +258,8 @@ function PasswordGroup() {
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [again, setAgain] = useState('')
+  // One more after each change: the fields start again, hidden
+  const [round, setRound] = useState(0)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -241,37 +273,24 @@ function PasswordGroup() {
     try {
       await authService.changePassword(current, next)
       toast.success('Mot de passe mis à jour. Tes autres appareils sont déconnectés.')
-      setCurrent(''); setNext(''); setAgain('')
+      setCurrent(''); setNext(''); setAgain(''); setRound((r) => r + 1)
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response?.status
       setError(status === 401 ? 'Le mot de passe actuel est incorrect.' : status === 429 ? serverError(err) : 'Impossible de modifier le mot de passe.')
     } finally { setSaving(false) }
   }
 
-  const field = (id: string, label: string, value: string, set: (v: string) => void, auto: string) => (
-    <div role="listitem" className="nx-row relative flex items-center gap-3 px-4 min-h-row">
-      <label htmlFor={id} className="w-[120px] max-md:w-[110px] shrink-0 text-label">{label}</label>
-      <input
-        id={id}
-        type="password"
-        autoComplete={auto}
-        value={value}
-        onChange={(e) => { set(e.target.value); setError(null) }}
-        required
-        className="flex-1 min-w-0 bg-transparent outline-hidden text-label placeholder:text-label3 py-2"
-        placeholder="Requis"
-        aria-invalid={!!error || undefined}
-        aria-describedby={error ? 'password-error' : undefined}
-      />
-    </div>
-  )
-
+  const typed = (set: (v: string) => void) => (v: string) => { set(v); setError(null) }
+  const described = error ? 'password-error' : undefined
   return (
     <form onSubmit={submit} aria-labelledby="password-h">
-      <Group id="password" header="Mot de passe" footer="Changer le mot de passe déconnecte tes autres appareils.">
-        {field('pwd-current', 'Actuel', current, setCurrent, 'current-password')}
-        {field('pwd-new', 'Nouveau', next, setNext, 'new-password')}
-        {field('pwd-again', 'Confirmer', again, setAgain, 'new-password')}
+      <Group key={round} id="password" header="Mot de passe" footer="Changer le mot de passe déconnecte tes autres appareils.">
+        <PasswordRow id="pwd-current" label="Actuel" what="le mot de passe actuel" autoComplete="current-password"
+          value={current} onChange={typed(setCurrent)} error={described} />
+        <PasswordRow id="pwd-new" label="Nouveau" what="le nouveau mot de passe" autoComplete="new-password"
+          value={next} onChange={typed(setNext)} error={described} />
+        <PasswordRow id="pwd-again" label="Confirmer" what="la confirmation" autoComplete="new-password"
+          value={again} onChange={typed(setAgain)} error={described} />
       </Group>
       {error && <p id="password-error" role="alert" className="text-subhead text-danger-text px-4 pt-2">{error}</p>}
       <div className="flex justify-end px-1 pt-3">

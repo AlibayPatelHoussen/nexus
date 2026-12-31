@@ -397,6 +397,13 @@ export class AuthService {
     return removed ?? 0
   }
 
+  /** Forgotten: an admin chose a new password for the account. None of its devices stays signed in. */
+  static async resetPassword(userId: string, newPassword: string): Promise<void> {
+    const hashed = await bcrypt.hash(newPassword, SALT_ROUNDS)
+    await query('UPDATE users SET password = $1 WHERE id = $2', [hashed, userId])
+    await this.signOutEverywhere(userId)
+  }
+
   // ─── Change Username ──────────────────────────────
   /** Rename the account (password asked again); returns the user and an access token with the new name. */
   static async changeUsername(userId: string, username: string, currentPassword: string, current?: Pick<JwtPayload, 'sid' | 'sv'>) {

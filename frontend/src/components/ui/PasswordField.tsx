@@ -3,8 +3,16 @@ import { Eye, EyeOff } from 'lucide-react'
 import { cn } from '@/utils'
 import TextField, { type TextFieldProps } from './TextField'
 
+interface PasswordEyeProps {
+  shown:     boolean
+  onToggle:  () => void
+  /** What it shows, for screen readers: « le nouveau mot de passe » when the page has several */
+  what?:     string
+  className?: string
+}
+
 /** The eye of a password field: shows what is typed, then hides it again. */
-export function PasswordEye({ shown, onToggle, className }: { shown: boolean; onToggle: () => void; className?: string }) {
+export function PasswordEye({ shown, onToggle, what = 'le mot de passe', className }: PasswordEyeProps) {
   const Icon = shown ? EyeOff : Eye
   return (
     <button
@@ -13,7 +21,7 @@ export function PasswordEye({ shown, onToggle, className }: { shown: boolean; on
       // The field keeps the cursor (and the phone its keyboard)
       onMouseDown={(e) => e.preventDefault()}
       onClick={onToggle}
-      aria-label={shown ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+      aria-label={`${shown ? 'Masquer' : 'Afficher'} ${what}`}
     >
       <Icon size={18} strokeWidth={1.5} />
     </button>

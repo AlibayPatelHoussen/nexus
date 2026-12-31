@@ -55,6 +55,19 @@ const ACCESS_NOTE: Record<AccountAccess, string> = {
   iptv: 'L’IPTV seulement : le compte s’ouvre à l’adresse de l’IPTV (IPTV › Paramètres).',
 }
 
+/** The server's rule: 8 to 72 characters (bcrypt reads 72 bytes), a capital, a small letter and a digit */
+const passwordOk = (p: string) =>
+  p.length >= 8 && new TextEncoder().encode(p).length <= 72 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p)
+
+/** A password chosen for someone else: its rule under it, its eye to read it before giving it. */
+function ChosenPassword({ value, onChange, ...field }: { value: string; onChange: (v: string) => void; label: string; hideLabel?: boolean; autoFocus?: boolean }) {
+  return (
+    <PasswordField {...field} value={value} onChange={(e) => onChange(e.target.value)} autoComplete="new-password"
+      hint="Au moins 8 caractères, avec une majuscule, une minuscule et un chiffre"
+      error={value && !passwordOk(value) ? '8 à 72 caractères, avec une majuscule, une minuscule et un chiffre.' : undefined} />
+  )
+}
+
 const placeOf = (s: { location: string | null; ip: string | null }) => s.location ?? s.ip ?? 'Lieu inconnu'
 
 /* ── Utilisateurs ────────────────────────────────────────────────────────── */
@@ -112,12 +125,9 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
   const formId = useId()
 
   const nameOk = /^[A-Za-z0-9_-]{3,50}$/.test(username.trim())
-  // 8 to 72 characters (the server's rule: bcrypt reads 72 bytes)
-  const passOk = password.length >= 8 && new TextEncoder().encode(password).length <= 72
-    && /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password)
   // Optional: the name is enough to sign in
   const emailOk = !email.trim() || /^\S+@\S+\.\S+$/.test(email.trim())
-  const valid = nameOk && emailOk && passOk && (duration !== 'date' || !!expiresAt)
+  const valid = nameOk && emailOk && passwordOk(password) && (duration !== 'date' || !!expiresAt)
 
   function close() {
     if (saving) return
@@ -166,10 +176,7 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
           autoComplete="off" autoCapitalize="none" spellCheck={false}
           hint="Permet aussi de se connecter"
           error={emailLeft && !emailOk ? 'Adresse incomplète : corrige-la, ou laisse vide.' : undefined} />
-        <PasswordField label="Mot de passe" value={password} onChange={(e) => { setPassword(e.target.value); setError(null) }}
-          autoComplete="new-password"
-          hint="Au moins 8 caractères, avec une majuscule, une minuscule et un chiffre"
-          error={password && !passOk ? '8 à 72 caractères, avec une majuscule, une minuscule et un chiffre.' : undefined} />
+        <ChosenPassword label="Mot de passe" value={password} onChange={(v) => { setPassword(v); setError(null) }} />
         <div className="flex flex-col gap-1.5">
           <span className="text-subhead text-label2">Accès</span>
           <SegmentedControl<AccountAccess> label="Accès" full value={access} onChange={setAccess} options={ACCESS_OPTIONS} />
@@ -199,6 +206,39 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
   )
 }
 
+/** Runs an action of an account's sheet: « done » when it worked, else what went wrong. True when it worked. */
+type Run = (action: () => Promise<unknown>, done: string) => Promise<boolean>
+
+/** « Nouveau mot de passe… »: forgotten, another one is chosen here and given to the person. What is typed goes with the sheet. */
+function NewPasswordGroup({ account: a, busy, run }: { account: Account; busy: boolean; run: Run }) {
+  const [choosing, setChoosing] = useState(false)
+  const [password, setPassword] = useState('')
+  const close = () => { setChoosing(false); setPassword('') }
+
+  async function save() {
+    if (!passwordOk(password) || busy) return
+    if (await run(() => usersService.setPassword(a.id, password), 'Nouveau mot de passe enregistré')) close()
+  }
+
+  return (
+    <Group header="Mot de passe" footer={`En cas d’oubli, choisis-en un autre et donne-le à ${a.username}. Ses appareils seront déconnectés.${a.twoFactor ? ' Sa double authentification restera activée.' : ''}`}>
+      {!choosing ? (
+        <ListRow title={<span className="text-accent-text">Nouveau mot de passe…</span>} onClick={() => setChoosing(true)} disabled={busy} />
+      ) : (
+        <form role="listitem" className="nx-row relative flex flex-col gap-2 px-4 py-3" onSubmit={(e) => { e.preventDefault(); void save() }}>
+          {/* Whose it is, for a password manager: never kept as the admin's own */}
+          <input type="text" autoComplete="username" value={a.username} readOnly hidden />
+          <ChosenPassword label="Nouveau mot de passe" hideLabel value={password} onChange={setPassword} autoFocus />
+          <div className="flex justify-end gap-2">
+            <Button size="small" variant="plain" onClick={close} disabled={busy}>Annuler</Button>
+            <Button size="small" variant="primary" type="submit" disabled={busy || !passwordOk(password)}>Enregistrer</Button>
+          </div>
+        </form>
+      )}
+    </Group>
+  )
+}
+
 function AccountSheet({ account, onClose }: { account: Account | null; onClose: () => void }) {
   const qc = useQueryClient()
   const confirm = useConfirm()
@@ -225,10 +265,10 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
     qc.invalidateQueries({ queryKey: ['logins'] }),
   ])
 
-  async function run(action: () => Promise<unknown>, done: string) {
+  const run: Run = async (action, done) => {
     setBusy(true)
-    try { await action(); await refresh(); toast.success(done) }
-    catch (err) { toast.error(errorOf(err, 'L’action n’a pas abouti.')) }
+    try { await action(); await refresh(); toast.success(done); return true }
+    catch (err) { toast.error(errorOf(err, 'L’action n’a pas abouti.')); return false }
     finally { setBusy(false) }
   }
 
@@ -317,6 +357,8 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
           <ListRow title="Double authentification" detail={a.twoFactor ? 'Activée' : 'Désactivée'} />
           {isUser && <ListRow title={a.expired ? 'Expiré le' : 'Fin du compte'} detail={a.expiresAt ? formatDay(a.expiresAt) : 'Sans limite'} status={a.expired ? 'error' : undefined} />}
         </Group>
+
+        {isUser && <NewPasswordGroup key={a.id} account={a} busy={busy} run={run} />}
 
         {isUser && (
           <Group header="Accès" footer={ACCESS_NOTE[a.access]}>

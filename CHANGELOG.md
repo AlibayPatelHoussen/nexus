@@ -6,7 +6,10 @@ All notable changes to Nexus will be documented here.
 
 ### Changed — A new account: no e-mail needed, a password that can be seen
 - *Réglages › Utilisateurs › Ajouter un utilisateur…*: the e-mail is optional, the name and the password are enough to sign in. As many accounts as wanted can do without one
-- An eye in the password field shows what is typed, like on the sign-in page (where an iPhone no longer puts a capital first while the password is shown)
+- An eye in the password field shows what is typed, like on the sign-in page (where an iPhone no longer puts a capital first while the password is shown). The same eye wherever a password is asked: a new password in *Réglages* (the current one, the new one, the confirmation), a new name, the double authentication, a deletion that needs the server's password
+
+### Added — A password forgotten
+- *Réglages › Utilisateurs › (the account) › Nouveau mot de passe…*: an admin chooses another password for a « user » account, reads it with the eye and gives it to the person, who keeps everything (progress, favourites, settings). It had to be deleted and made again. Its devices, televisions included, are signed out; its double authentication stays on
 
 ### Fixed — Signing in with an e-mail
 - The address is kept as it was typed: a Gmail address lost its dots and what follows a « + » when the account was made, and then no longer opened it. Capitals no longer matter

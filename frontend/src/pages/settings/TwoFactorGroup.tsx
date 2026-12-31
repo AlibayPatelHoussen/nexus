@@ -8,6 +8,7 @@ import { Group, ListRow } from '@/components/ui/GroupedList'
 import Sheet from '@/components/ui/Sheet'
 import Button from '@/components/ui/Button'
 import TextField from '@/components/ui/TextField'
+import PasswordField from '@/components/ui/PasswordField'
 import CopyButton from '@/components/ui/CopyButton'
 import Skeleton, { SkeletonRows } from '@/components/ui/Skeleton'
 import EmptyState from '@/components/ui/EmptyState'
@@ -137,7 +138,7 @@ function TwoFactorSheet({ mode, open, onClose }: { mode: Mode; open: boolean; on
           </p>
           {app && <AppKey app={app} phone={phone} />}
           {askPassword && (
-            <TextField ref={passwordRef} label="Ton mot de passe" type="password" autoComplete="current-password" value={password} autoFocus data-autofocus
+            <PasswordField ref={passwordRef} label="Ton mot de passe" autoComplete="current-password" value={password} autoFocus data-autofocus
               onChange={(e) => { setPassword(e.target.value); setError(null) }} error={errorOn('password')} />
           )}
           {askCode && (

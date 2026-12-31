@@ -1,7 +1,7 @@
 import { query } from '../config/database'
 import { ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 import { forgetSessions, isExpired } from './sessions'
-import { ACCESS, accessOf, type Access } from './auth'
+import { ACCESS, AuthService, accessOf, type Access } from './auth'
 import { switchOff } from './twoFactor'
 
 /**
@@ -80,6 +80,13 @@ export async function setAccess(id: string, access: unknown) {
   const a = ACCESS[access as Access]
   await query('UPDATE users SET can_media = $2, can_iptv = $3 WHERE id = $1', [id, a.media, a.iptv])
   forgetSessions(id)
+}
+
+/** Password forgotten: a « user » account gets the one chosen by an admin; its double authentication, if any, stays on. */
+export async function setPassword(id: string, password: string) {
+  const user = await userAccount(id)
+  if (user.role !== 'user') throw new ForbiddenError('Pour un compte administrateur : bash scripts/create-admin.sh, dans le terminal')
+  await AuthService.resetPassword(id, password)
 }
 
 /** Phone lost: a « user » account signs in with its password alone again (it can switch it back on). */
