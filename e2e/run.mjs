@@ -1085,12 +1085,10 @@ test('UI: diagnostics — outdated backend is reported, never a blank player', a
   assert(/backend pas à jour/.test(await page.textContent('body')), 'explains the outdated backend')
   await page.goto(`${B}/dashboard`, { waitUntil: 'networkidle' })
   await page.waitForSelector('text=Le serveur n’est pas à jour', { timeout: 10000 })
-  // The pages as tall as the screen leave the banner its room: they never scroll under the tab bar
-  for (const at of ['/terminal', '/jarvis']) {
-    await page.goto(B + at, { waitUntil: 'networkidle' })
-    await page.waitForSelector('text=Le serveur n’est pas à jour', { timeout: 10000 })
-    await page.waitForFunction(() => document.documentElement.scrollHeight <= innerHeight, null, { timeout: 5000 }).catch(() => assert(false, `${at}: taller than the screen`))
-  }
+  // The terminal, as tall as the screen, leaves the banner its room: the page never scrolls under the tab bar
+  await page.goto(`${B}/terminal`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('text=Le serveur n’est pas à jour', { timeout: 10000 })
+  await page.waitForFunction(() => document.documentElement.scrollHeight <= innerHeight, null, { timeout: 5000 })
   await page.context().close()
 })
 

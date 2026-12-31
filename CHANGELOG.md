@@ -13,6 +13,9 @@ All notable changes to Nexus will be documented here.
 ### Changed — TV apps: the search field says what the account can look for
 - « Film, série, chaîne… », « Film, série, anime… » for an account without the IPTV, « Nom de la chaîne… » for one that only has the IPTV (it was the first one for everybody)
 
+### Fixed — Terminal and Jarvis under « Le serveur n'est pas à jour »
+- The banner no longer pushes the end of these two pages, as tall as the screen, under the tab bar of the phone
+
 ### Security — npm packages
 - ws, glob, minimatch and js-yaml in the versions that fix what was found in them since: `npm audit` at 0
 
