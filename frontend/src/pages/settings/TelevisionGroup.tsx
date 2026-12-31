@@ -19,7 +19,7 @@ import { TVS_KEY, useTvConnect } from '@/pages/tv/useTvConnect'
 import { serverError } from '@/utils/errorToast'
 import { formatWhen } from '@/utils'
 
-const PLATFORM = { roku: 'Roku', android: 'Google TV / Android TV' } as const
+const PLATFORM = { roku: 'Roku', android: 'Android TV' } as const
 
 /** Réglages › Télévision: the televisions of this account, one more connected with the code it shows, the app put on one. */
 export default function TelevisionGroup() {
@@ -79,7 +79,7 @@ function TvRow({ tv }: { tv: Television }) {
   )
 }
 
-/** A television's code; before it, « Installer l'app »: on a Roku by Nexus itself (admins) or by hand, on a Google TV by the television. */
+/** A television's code; before it, « Installer l'app »: on a Roku by Nexus itself (admins) or by hand, on an Android TV by the television. */
 function TvSheet({ install, open, onClose }: { install: boolean; open: boolean; onClose: () => void }) {
   const flow = useTvConnect()
   const phone = useShell().device === 'phone'
@@ -121,7 +121,7 @@ function TvSheet({ install, open, onClose }: { install: boolean; open: boolean; 
     >
       {step === 'install' ? (
         <div className="flex flex-col gap-4">
-          {!app.busy && <SegmentedControl full label="Télévision" value={on} onChange={setOn} options={[{ value: 'roku', label: 'Roku' }, { value: 'android', label: 'Google TV' }]} />}
+          {!app.busy && <SegmentedControl full label="Télévision" value={on} onChange={setOn} options={[{ value: 'roku', label: 'Roku' }, { value: 'android', label: 'Android TV' }]} />}
           {on === 'android' ? <InstallAndroid /> : hand ? <InstallByHand /> : <InstallApp flow={app} formId={formId} onHand={() => setHand(true)} />}
         </div>
       ) : (

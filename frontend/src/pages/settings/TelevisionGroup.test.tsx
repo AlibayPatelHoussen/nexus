@@ -29,14 +29,14 @@ const button = (name: string | RegExp) => screen.getByRole('button', { name }) a
 beforeEach(() => { vi.spyOn(tvService, 'list').mockResolvedValue([]); vi.spyOn(tvService, 'install').mockResolvedValue({ name: 'Télé du salon' }) })
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-describe('the app put on a Google TV', () => {
+describe('the app put on an Android TV', () => {
   it('an address to type on it, asked again while the app is not ready, then the code', async () => {
     const asked = vi.spyOn(tvService, 'androidAddress').mockRejectedValueOnce(refused('ANDROID_NOT_READY', 'Réessaie dans quelques minutes.')).mockResolvedValue('nexus.exemple.fr/tv/482915')
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const sheet = await open('user', [])
       expect(asked).not.toHaveBeenCalled()
-      fireEvent.click(sheet.getByRole('radio', { name: 'Google TV' }))
+      fireEvent.click(sheet.getByRole('radio', { name: 'Android TV' }))
       expect((await sheet.findByRole('alert')).textContent).toBe('Réessaie dans quelques minutes.')
       await vi.advanceTimersByTimeAsync(31_000)
       expect(await sheet.findByText((_t, el) => el?.tagName === 'P' && el.textContent === 'nexus.exemple.fr/tv/482915')).toBeTruthy()

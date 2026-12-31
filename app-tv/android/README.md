@@ -6,7 +6,7 @@ what it asks Nexus [`../API.md`](../API.md), the same as the Roku app.
 ## Installing it
 
 On the television, « Downloader » (Play Store), then the address shown by *Réglages › Télévision › Installer l'app sur une
-télévision… › Google TV*: it serves for an hour. The first time, the television asks to allow « Downloader » to install apps.
+télévision… › Android TV*: it serves for an hour. The first time, the television asks to allow « Downloader » to install apps.
 Then the app says itself when there is another version: *Réglages › Mettre à jour*. The first time, it leads to the page of the
 television where « Nexus » is allowed in its turn, and goes on when one comes back; since Android 12 nothing more is asked.
 

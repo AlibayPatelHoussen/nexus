@@ -134,7 +134,7 @@ export function InstallByHand() {
   )
 }
 
-/** Google TV and Android TV: the television takes the app itself, at an address typed on it. */
+/** Android TV and Google TV: the television takes the app itself, at an address typed on it. */
 export function InstallAndroid() {
   // A new one each time the sheet opens; not ready yet (GitHub is still building it): asked again
   const { data: address, error } = useQuery({
@@ -143,7 +143,7 @@ export function InstallAndroid() {
   })
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-callout text-label2">Pour toutes les télévisions et les boîtiers Google TV ou Android TV.</p>
+      <p className="text-callout text-label2">Pour toutes les télévisions et les boîtiers Android TV ou Google TV.</p>
       <ol className="flex flex-col gap-3.5 list-none rounded-group bg-fill2 px-4 py-3.5" aria-label="Installer l’app sur la télévision">
         <Step n={1}><p>Sur la télévision, installe «&nbsp;Downloader&nbsp;» depuis le Play&nbsp;Store, puis ouvre-la.</p></Step>
         <Step n={2}>

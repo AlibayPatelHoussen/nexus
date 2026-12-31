@@ -106,7 +106,7 @@ router.post('/app/update', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true })
 }))
 
-/** « Google TV »: the short address to type on the television, where the app is for an hour */
+/** « Android TV »: the short address to type on the television, where the app is for an hour */
 router.post('/app/link', asyncHandler(async (req: Request, res: Response) => {
   await androidReady()
   const { code, expiresIn } = newLink()
