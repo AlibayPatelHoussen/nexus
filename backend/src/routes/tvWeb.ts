@@ -24,9 +24,12 @@ msxRoutes.get('/start.json', (req, res) => { res.json(msxStart(req)) })
 msxRoutes.get('/nexus.json', (req, res) => { res.json(msxScreen(req)) })
 msxRoutes.post('/stay', (req, res) => { stayThere(req); res.sendStatus(204) })
 
-/** The page's own rules: everything from this Nexus; never sent to https by itself, a television at home comes by http */
+/**
+ * The page's own rules: everything from this Nexus; never sent to https by itself, a television at home comes by http.
+ * (`child-src` is `worker-src` for the televisions of before 2019.)
+ */
 const RULES = [
-  "default-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:", "media-src 'self' blob:", "worker-src 'self' blob:",
+  "default-src 'self'", "img-src 'self' data:", "media-src 'self' blob:", "worker-src 'self' blob:", "child-src 'self' blob:",
   "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'self'",
 ].join(';')
 

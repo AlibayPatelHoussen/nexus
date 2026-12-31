@@ -44,8 +44,8 @@ describe('Media Station X', () => {
 
     const screen = await request(app).get('/msx/nexus.json?v=0.1.169&t=1').set('Host', '192.168.1.20:3001')
     // Opened at each start, without a question; never its last screen instead
-    expect(screen.body).toMatchObject({ restore: false, action: '[settings:validate_links:0|link:http://192.168.1.20:3001/tele/]' })
-    expect(screen.body.pages[0].items[0]).toMatchObject({ label: 'Ouvrir Nexus', action: 'link:http://192.168.1.20:3001/tele/' })
+    expect(screen.body).toMatchObject({ restore: false, action: '[settings:validate_links:0|link:http://192.168.1.20:3001/tele/?msx]' })
+    expect(screen.body.pages[0].items[0]).toMatchObject({ label: 'Ouvrir Nexus', action: 'link:http://192.168.1.20:3001/tele/?msx' })
   })
 
   it('goes by https over the internet, even when its padlock was left open', async () => {
@@ -53,7 +53,7 @@ describe('Media Station X', () => {
     for (const proto of ['http', 'https']) {
       const start = await cloudflare(request(app).get('/msx/start.json'), proto)
       expect([start.status, start.body.parameter]).toEqual([200, 'content:https://nexus.exemple.fr/msx/nexus.json'])
-      expect((await cloudflare(request(app).get('/msx/nexus.json'), proto)).body.action).toContain('link:https://nexus.exemple.fr/tele/')
+      expect((await cloudflare(request(app).get('/msx/nexus.json'), proto)).body.action).toContain('link:https://nexus.exemple.fr/tele/?msx')
     }
     // Everything else reached over http is still sent to https
     expect((await cloudflare(request(app).get('/tele/'), 'http')).headers.location).toBe('https://nexus.exemple.fr/tele/')

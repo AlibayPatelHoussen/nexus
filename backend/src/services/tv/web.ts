@@ -49,7 +49,8 @@ export function stayThere(req: Request): void {
 /** What it reads at each start (`restore`: never its last screen instead, a television switched off in Nexus opens it again). */
 export function msxScreen(req: Request) {
   const site = siteOf(req)
-  const open = `link:${site}${WEB_PATH}`
+  // (`msx`: the page then has a way back here, « Changer d'adresse »)
+  const open = `link:${site}${WEB_PATH}?msx`
   const who = clientIp(req) ?? ''
   const stays = (staying.get(who) ?? 0) > Date.now()
   staying.delete(who)
