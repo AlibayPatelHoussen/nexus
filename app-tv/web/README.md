@@ -51,8 +51,8 @@ without `var()`, `grid` nor `gap`:
 - sizes are the pixels of `DESIGN.md`, and follow the television's own (`rem`);
 - a word of the language or of the browser younger than that needs a line in `old.ts`, or another way.
 
-Tried in the real Chrome 34, 49 and 65 of the time. The LG of 2014 and 2015 have another engine, which shows no WebP picture:
-they are left out.
+Tried in the real Chrome 34, 49 and 65 of the time. The LG of 2014 and 2015 have another engine, an older WebKit, that could
+not be tried (Nexus' WebP pictures probably do not show there): they are left out.
 
 ## Without a television
 
