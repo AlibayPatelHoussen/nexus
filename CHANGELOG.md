@@ -6,7 +6,7 @@ All notable changes to Nexus will be documented here.
 
 ### Added — Nexus on television: Google TV and Android TV (`app-tv/android/`)
 - The same app as on Roku, from Android 7: the same screens prepared by Nexus, videos with Google's player (each file as it is when the television has the chip for it, the Dolby / DTS sound straight to a sound bar), search by voice where the television listens
-- *Réglages › Télévision › Installer l'app sur une télévision… › Google TV*: a short address to type on the television (« Downloader »), good for an hour; new versions with « Mettre à jour » on the television
+- *Réglages › Télévision › Installer l'app sur une télévision… › Android TV*: a short address to type on the television (« Downloader »), good for an hour; new versions with « Mettre à jour » on the television
 - GitHub builds and tries the app (on a virtual Android TV); each Nexus writes its address in it and signs it with its own key
 
 ### Added — Nexus on television: the Roku app (`app-tv/`)

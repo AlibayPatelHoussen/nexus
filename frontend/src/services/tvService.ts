@@ -50,6 +50,6 @@ export const tvService = {
     (await api.post<{ data: { name: string } }>('/tv/app/install', on, { timeout: 200_000 })).data.data,
   /** The app's file, to put on a Roku by hand */
   fileUrl: (token: string) => withStreamToken('/api/tv/app/roku', token),
-  /** Google TV: where the app is for an hour, typed on the television (« nexus.exemple.fr/tv/482915 ») */
+  /** Android TV: where the app is for an hour, typed on the television (« nexus.exemple.fr/tv/482915 ») */
   androidAddress: async () => (await api.post<{ data: { address: string } }>('/tv/app/link')).data.data.address,
 }

@@ -84,7 +84,7 @@ const maker = () => making ??= (async () => {
 
 export async function androidReady(): Promise<Built> {
   if (!ready) await fetchAndroid().catch((err: Error) => logger.warn(`TV app for Android: ${err.message}`))
-  if (!ready) throw new AppError('L’app pour Google TV n’est pas encore prête sur ce serveur : réessaie dans quelques minutes.', 422, true, 'ANDROID_NOT_READY')
+  if (!ready) throw new AppError('L’app pour Android TV n’est pas encore prête sur ce serveur : réessaie dans quelques minutes.', 422, true, 'ANDROID_NOT_READY')
   return ready
 }
 
