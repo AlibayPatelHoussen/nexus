@@ -1,0 +1,5 @@
+.grid-head { position: absolute; left: 182px; top: 48px; display: flex; align-items: baseline; color: ink(label2); font-size: 29px; font-weight: 500; line-height: 72px; white-space: nowrap; }
+.grid-title { margin-right: 24px; color: ink(label); font-size: 60px; font-weight: 700; letter-spacing: -.03em; }
+.grid-on { position: absolute; left: 184px; top: 132px; display: flex; color: ink(label2); }
+.grid-on > span { margin-right: 20px; color: ink(label); font-size: 30px; font-weight: 600; line-height: 38px; white-space: nowrap; }
+.grid-on .facts { position: relative; top: 1px; }

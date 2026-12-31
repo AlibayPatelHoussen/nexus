@@ -1,0 +1,11 @@
+/* Nothing of the rows gone goes over what stands above */
+.shelves { position: absolute; bottom: 0; overflow: hidden; }
+.shelves-in { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transition: transform .28s cubic-bezier(.215, .61, .355, 1); }
+.row { position: absolute; left: 0; width: 100%; transition: opacity .2s .05s; }
+.row.gone { opacity: 0; transition: opacity .1s; }
+.row-cards { position: absolute; left: 0; width: 100%; transition: transform .22s cubic-bezier(.215, .61, .355, 1); }
+.row-cards.far { transition: none; }
+
+.wall { position: absolute; bottom: 0; right: 0; overflow: hidden; }
+.wall-in { position: absolute; left: 0; top: 0; width: 100%; transition: transform .2s cubic-bezier(.215, .61, .355, 1); }
+.wall-in.far { transition: none; }

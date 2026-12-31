@@ -1,0 +1,33 @@
+.settings-title { position: absolute; left: 184px; color: ink(label); font-size: 32px; font-weight: 700; line-height: 40px; letter-spacing: -.015em; }
+.settings-word { position: absolute; left: 184px; color: ink(label2); font-size: 25px; line-height: 36px; }
+
+.look { position: absolute; top: 276px; width: 440px; height: 304px; }
+.look-set { position: relative; height: 248px; border-radius: 28px; transition: transform .16s cubic-bezier(.215, .61, .355, 1); }
+.look-set::before, .look-set > i { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 28px; }
+.look-set::before { box-shadow: 0 0 0 5px ink(ring), 0 34px 70px ink(lift); opacity: 0; transition: opacity .16s; }
+.look-set > i { border: 2px solid rgba(128, 128, 136, .42); }
+.look-set svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 28px; }
+.look.lit .look-set { transform: scale(1.07); }
+.look.lit .look-set::before { opacity: 1; }
+.look-name { display: flex; align-items: center; justify-content: center; margin-top: 20px; height: 36px; color: ink(label); font-size: 28px; font-weight: 600; transition: transform .16s cubic-bezier(.215, .61, .355, 1); }
+.look.lit .look-name { transform: translateY(8px); }
+.look-name b, .look-name s { width: 32px; height: 32px; margin-right: 14px; border-radius: 50%; }
+.look-name b { padding: 6px; background: #0071e3; color: #fff; }
+.look-name s { border: 3px solid ink(label2); }
+
+.light .bg { fill: #f5f5f7; stop-color: #f5f5f7; }
+.light .scene { fill: #a9bcc8; }
+.light .rail-of { fill: #fff; }
+.light .words { fill: #1d1d1f; }
+.light .words.soft { fill: #5f5f65; }
+.dark .bg { fill: #1c1c1e; stop-color: #1c1c1e; }
+.dark .scene { fill: #4b5a64; }
+.dark .rail-of { fill: #4a4a4e; }
+.dark .words { fill: #f5f5f7; }
+.dark .words.soft { fill: #b4b4ba; }
+
+.account { position: absolute; left: 184px; top: 776px; width: 1408px; height: 132px; border-radius: 32px; background: ink(surface); }
+.account-name, .account-host { position: absolute; left: 136px; width: 640px; }
+.account-name { top: 30px; color: ink(label); font-size: 30px; font-weight: 600; line-height: 38px; }
+.account-host { top: 68px; color: ink(label2); font-size: 25px; line-height: 34px; }
+.account-out { position: absolute; right: 30px; top: 30px; }

@@ -1,0 +1,6 @@
+.episodes { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, .5); opacity: 0; visibility: hidden; transition: opacity .18s, visibility 0s .18s; }
+.episodes.on { opacity: 1; visibility: visible; transition: opacity .22s; }
+.episodes-in { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform: translateY(40px); transition: transform 0s .18s; }
+.on > .episodes-in { transform: none; transition: transform .22s cubic-bezier(.215, .61, .355, 1); }
+/* Dark under what is written over a video */
+.night { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: linear-gradient(to top, rgba(0, 0, 0, .88), rgba(0, 0, 0, .66) 22%, rgba(0, 0, 0, .2) 46%, rgba(0, 0, 0, 0) 60%); }

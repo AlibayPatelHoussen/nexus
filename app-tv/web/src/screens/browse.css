@@ -1,0 +1,8 @@
+.browse-aside { position: absolute; left: 420px; top: 0; width: 1500px; height: 846px; background: linear-gradient(to right, ink(bg), ink(bg, .86) 20%, ink(bg, .34) 46%, ink(bg, 0) 68%); }
+.browse-melt { position: absolute; left: 0; top: 200px; width: 100%; height: 646px; background: linear-gradient(to top, ink(bg), ink(bg, .9) 26%, ink(bg, .32) 62%, ink(bg, 0)); }
+.browse-head { position: absolute; left: 184px; top: 132px; color: ink(label); }
+.browse-title { margin: 0 0 20px -3px; font-size: 76px; font-weight: 700; line-height: 84px; letter-spacing: -.03em; white-space: nowrap; }
+.browse-title.long { width: 860px; margin: 0 0 26px -2px; font-size: 56px; line-height: 64px; white-space: normal; -webkit-line-clamp: 2; }
+.browse-head .facts { margin-bottom: 20px; }
+.browse-text { width: 800px; -webkit-line-clamp: 3; }
+.browse-side { top: 520px; height: 560px; }

@@ -1,0 +1,5 @@
+.subtitles { position: absolute; left: 210px; bottom: 104px; width: 1500px; color: #fff; font-size: 44px; font-weight: 600; line-height: 58px; text-align: center; transition: transform .2s cubic-bezier(.215, .61, .355, 1); }
+.subtitles.up { transform: translateY(-260px); }
+.subtitles.beside { transform: translateX(-326px); }
+.subtitles.beside > div { margin: 0 200px; }
+.subtitles span { display: inline-block; padding: 4px 18px; border-radius: 10px; background: rgba(0, 0, 0, .62); }

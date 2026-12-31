@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    // The syntax is turned into ES5 by the build (tools/televisions.ts). What the language offers is not: ES5 and what
+    // every television of the list has besides, nothing newer (`lib`), a few things apart (src/old.ts).
+    "target": "ES2022",
+    "lib": ["ES5", "ES2015.Collection", "ES2015.Iterable", "ES2015.Promise", "ES2015.Symbol", "ES2015.Symbol.WellKnown", "DOM"],
+    "types": ["vite/client"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src", "tests"],
+  "exclude": ["tests/tools"]
+}

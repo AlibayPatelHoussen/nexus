@@ -1,0 +1,16 @@
+.title { position: absolute; left: 0; top: 0; width: 100%; height: 1661px; transition: transform .32s cubic-bezier(.215, .61, .355, 1); }
+.title-aside, .title-melt { position: absolute; left: 0; top: 0; width: 100%; height: 1080px; }
+.title-aside { background: linear-gradient(to right, ink(bg) 22%, ink(bg, .9) 34%, ink(bg, .46) 52%, ink(bg, 0) 72%); }
+.title-melt { background: linear-gradient(to top, ink(bg) 25%, ink(bg, .9) 34%, ink(bg, .34) 48%, ink(bg, 0) 62%); }
+.title-top { transition: opacity .32s; }
+.risen .title-top { opacity: 0; }
+.title-side { top: 0; height: 100%; opacity: 0; }
+.title-side.on { opacity: 1; }
+
+.title-head { position: absolute; left: 184px; top: 0; width: 900px; height: 476px; display: flex; flex-direction: column; justify-content: flex-end; color: ink(label); }
+.title-head > * { -webkit-flex: none; flex: none; }
+.title-logo { width: 808px; height: 206px; margin: 0 0 18px -7px; object-fit: contain; object-position: 0 50%; }
+.title-name { margin: 0 0 20px -3px; font-size: 76px; font-weight: 700; line-height: 84px; letter-spacing: -.03em; white-space: nowrap; }
+.title-name.long { width: 860px; margin-left: -2px; font-size: 56px; line-height: 64px; white-space: normal; -webkit-line-clamp: 3; }
+.title-text { width: 820px; margin-top: 18px; -webkit-line-clamp: 3; }
+.title-buttons { position: absolute; left: 187px; top: 502px; }

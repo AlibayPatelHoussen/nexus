@@ -1,0 +1,6 @@
+.unseen > .backdrop { opacity: .6; }
+.unseen.dim > .backdrop { opacity: .25; }
+.unseen > .backdrop > div { background: #000; }
+.player-over { position: absolute; left: 96px; top: 748px; width: 1500px; color: #fff; opacity: .88; font-size: 28px; font-weight: 500; line-height: 36px; }
+.player-title { position: absolute; left: 95px; top: 788px; width: 1500px; color: #fff; font-size: 46px; font-weight: 700; line-height: 56px; letter-spacing: -.02em; }
+.player-buttons { position: absolute; left: 96px; top: 954px; }
