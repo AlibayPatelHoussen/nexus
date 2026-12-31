@@ -35,3 +35,15 @@ export async function holdCatalogue(): Promise<() => Promise<void>> {
   await client.query('SELECT pg_advisory_lock(7420)')
   return async () => { await client.query('SELECT pg_advisory_unlock(7420)'); client.release() }
 }
+
+/**
+ * « Is its file still there? » (each scan, « Nettoyer ») looks at the whole library: here, at the titles of `dir` only.
+ * The files of tests run side by side on one database, and one that scans would forget the titles that the others made up
+ * without a file. Undone by jest.restoreAllMocks().
+ */
+export async function onlyTitlesIn(dir: string): Promise<void> {
+  const db = await import('../src/config/database')
+  const { query } = db
+  jest.spyOn(db, 'query').mockImplementation(((sql: string, params?: unknown[]) =>
+    query(sql.startsWith('SELECT id, file_path FROM media_items WHERE type') ? `${sql} AND starts_with(file_path, '${dir}')` : sql, params)) as never)
+}
