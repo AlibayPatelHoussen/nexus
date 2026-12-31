@@ -47,6 +47,29 @@ describe('the app put on an Android TV', () => {
   })
 })
 
+describe('an LG or a Samsung', () => {
+  const typed = (sheet: Awaited<ReturnType<typeof open>>) => within(sheet.getByRole('list', { name: 'Installer l’app sur la télévision' }))
+
+  it('the address to type on it, at home the closer one too, then the code', async () => {
+    vi.spyOn(tvService, 'webAddresses').mockResolvedValue({ public: 'nexus.exemple.fr', home: '192.168.1.20:3001' })
+    const sheet = await open('user', [])
+    fireEvent.click(sheet.getByRole('radio', { name: 'LG/Samsung TV' }))
+    expect(await typed(sheet).findByText('nexus.exemple.fr')).toBeTruthy()
+    expect(typed(sheet).getByText('192.168.1.20:3001')).toBeTruthy()
+    expect(typed(sheet).getByText(/^cadenas/)).toBeTruthy()
+    fireEvent.click(button('Suivant'))
+    expect(await sheet.findByLabelText('Code affiché par la télévision')).toBeTruthy()
+  })
+
+  it('a Nexus that is not on the internet: its address at home, no padlock', async () => {
+    vi.spyOn(tvService, 'webAddresses').mockResolvedValue({ public: null, home: '192.168.1.20:3001' })
+    const sheet = await open('user', [])
+    fireEvent.click(sheet.getByRole('radio', { name: 'LG/Samsung TV' }))
+    expect(await typed(sheet).findByText('192.168.1.20:3001')).toBeTruthy()
+    expect(typed(sheet).queryByText(/cadenas/)).toBeNull()
+  })
+})
+
 describe('the app put on a Roku', () => {
   it('a television to prepare: its steps, then the password by itself once ready, then the code', async () => {
     const sheet = await open('admin', [{ ...ROKU, state: 'off' }])

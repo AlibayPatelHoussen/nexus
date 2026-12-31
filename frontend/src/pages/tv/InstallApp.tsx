@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Check, House, Tv, type LucideIcon } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Check, House, Lock, Tv, type LucideIcon } from 'lucide-react'
 import type { Roku } from '@/services/tvService'
 import { tvService } from '@/services/tvService'
 import { useStreamToken } from '@/hooks/useStreamToken'
@@ -134,6 +134,13 @@ export function InstallByHand() {
   )
 }
 
+/** An address, to type on the television (cut before a « / » when it is too long for the line) */
+const Typed = ({ address }: { address: string }) => (
+  <p className="self-start max-w-full rounded-control bg-fill px-3 py-2 text-headline tabular select-text break-words">
+    {address.split('/').flatMap((part, n) => (n ? [<wbr key={n} />, `/${part}`] : part))}
+  </p>
+)
+
 /** Android TV and Google TV: the television takes the app itself, at an address typed on it. */
 export function InstallAndroid() {
   // A new one each time the sheet opens; not ready yet (GitHub is still building it): asked again
@@ -148,13 +155,42 @@ export function InstallAndroid() {
         <Step n={1}><p>Sur la télévision, installe «&nbsp;Downloader&nbsp;» depuis le Play&nbsp;Store, puis ouvre-la.</p></Step>
         <Step n={2}>
           <p>Tape cette adresse, puis «&nbsp;Go&nbsp;»&nbsp;:</p>
-          {address ? <p className="self-start max-w-full rounded-control bg-fill px-3 py-2 text-headline tabular select-text break-words">{address.split('/').flatMap((part, n) => (n ? [<wbr key={n} />, `/${part}`] : part))}</p>
+          {address ? <Typed address={address} />
             : error ? <p role="alert" className="text-subhead text-danger-text">{serverError(error)}</p>
               : <Skeleton className="h-9 w-60 max-w-full" />}
         </Step>
         <Step n={3}><p>Choisis «&nbsp;Installer&nbsp;». La première fois, la télévision t’envoie dans ses paramètres&nbsp;: active «&nbsp;Downloader&nbsp;», puis reviens.</p></Step>
       </ol>
       <p className="text-subhead text-label2 text-balance">L’adresse sert pendant une heure. Ensuite, l’app se met à jour sans repasser par là.</p>
+    </div>
+  )
+}
+
+/** LG and Samsung: « Media Station X », a free app of their stores, opens Nexus once its address is typed there. */
+export function InstallWeb() {
+  const { data, error } = useQuery({ queryKey: ['tv-web-addresses'], queryFn: tvService.webAddresses, staleTime: Infinity, retry: false })
+  const outside = data?.public, home = data?.home
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-callout text-label2">Pour les télévisions LG (2016 et après) et Samsung (2018 et après).</p>
+      <ol className="flex flex-col gap-3.5 list-none rounded-group bg-fill2 px-4 py-3.5" aria-label="Installer l’app sur la télévision">
+        <Step n={1}><p>Sur la télévision, installe «&nbsp;Media&nbsp;Station&nbsp;X&nbsp;» depuis son magasin d’applications, puis <span className="whitespace-nowrap">ouvre-la.</span></p></Step>
+        <Step n={2}><p>Choisis «&nbsp;Settings&nbsp;», «&nbsp;Start Parameter&nbsp;», «&nbsp;Setup&nbsp;», puis «&nbsp;Continue&nbsp;».</p></Step>
+        <Step n={3}>
+          <p>Tape cette adresse{outside ? <>, puis appuie sur le <span className="whitespace-nowrap">cadenas <Lock className="inline align-[-2px]" size={15} strokeWidth={2} aria-hidden="true" />&nbsp;:</span></> : '\u00a0:'}</p>
+          {data ? <Typed address={outside ?? home ?? window.location.host} />
+            : error ? <p role="alert" className="text-subhead text-danger-text">{serverError(error)}</p>
+              : <Skeleton className="h-9 w-48 max-w-full" />}
+          {outside && home && <>
+            <p className="text-subhead text-label2 text-balance">Télévision sur le même réseau que le serveur&nbsp;? Celle-ci est plus rapide, sans le cadenas&nbsp;:</p>
+            <Typed address={home} />
+          </>}
+        </Step>
+        <Step n={4}><p>Valide avec la <span className="whitespace-nowrap">coche <Check className="inline align-[-2px]" size={16} strokeWidth={2.25} aria-hidden="true" />,</span> puis «&nbsp;Yes&nbsp;»&nbsp;: Nexus s’ouvre.</p></Step>
+      </ol>
+      <p className="text-subhead text-label2 text-balance">
+        Ensuite, Nexus s’ouvre dès que tu lances Media&nbsp;Station&nbsp;X. Si le magasin de ta télévision ne l’a pas, ouvre la même adresse dans le navigateur Internet de la télévision.
+      </p>
     </div>
   )
 }

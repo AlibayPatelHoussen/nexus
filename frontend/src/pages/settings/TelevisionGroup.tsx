@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
 import { ArrowDownToLine, Plus, Tv } from 'lucide-react'
-import { tvService, type Television } from '@/services/tvService'
+import { tvService, type Television, type TvPlatform } from '@/services/tvService'
 import { useAuthStore } from '@/stores/authStore'
 import { useShell } from '@/components/shell/shellContext'
 import { Group, ListRow } from '@/components/ui/GroupedList'
@@ -12,14 +12,15 @@ import Button from '@/components/ui/Button'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import EmptyState from '@/components/ui/EmptyState'
 import { useConfirm } from '@/components/ui/useConfirm'
-import InstallApp, { InstallAndroid, InstallByHand } from '@/pages/tv/InstallApp'
+import InstallApp, { InstallAndroid, InstallByHand, InstallWeb } from '@/pages/tv/InstallApp'
 import TvConnect from '@/pages/tv/TvConnect'
 import { useInstallApp } from '@/pages/tv/useInstallApp'
 import { TVS_KEY, useTvConnect } from '@/pages/tv/useTvConnect'
 import { serverError } from '@/utils/errorToast'
 import { formatWhen } from '@/utils'
 
-const PLATFORM = { roku: 'Roku', android: 'Android TV' } as const
+const PLATFORM: Record<TvPlatform, string> = { roku: 'Roku', android: 'Android TV', web: 'LG/Samsung TV' }
+const PLATFORMS = (['roku', 'android', 'web'] as const).map((value) => ({ value, label: PLATFORM[value] }))
 
 /** Réglages › Télévision: the televisions of this account, one more connected with the code it shows, the app put on one. */
 export default function TelevisionGroup() {
@@ -79,12 +80,12 @@ function TvRow({ tv }: { tv: Television }) {
   )
 }
 
-/** A television's code; before it, « Installer l'app »: on a Roku by Nexus itself (admins) or by hand, on an Android TV by the television. */
+/** A television's code; before it, « Installer l'app »: on a Roku by Nexus itself (admins) or by hand, on the others by the television. */
 function TvSheet({ install, open, onClose }: { install: boolean; open: boolean; onClose: () => void }) {
   const flow = useTvConnect()
   const phone = useShell().device === 'phone'
   const admin = useAuthStore((s) => s.user?.role === 'admin')
-  const [on, setOn] = useState<'roku' | 'android'>('roku')
+  const [on, setOn] = useState<TvPlatform>('roku')
   const [hand, setHand] = useState(install && !admin)
   const [step, setStep] = useState<'install' | 'code'>(install ? 'install' : 'code')
   const byNexus = on === 'roku' && !hand
@@ -121,8 +122,8 @@ function TvSheet({ install, open, onClose }: { install: boolean; open: boolean; 
     >
       {step === 'install' ? (
         <div className="flex flex-col gap-4">
-          {!app.busy && <SegmentedControl full label="Télévision" value={on} onChange={setOn} options={[{ value: 'roku', label: 'Roku' }, { value: 'android', label: 'Android TV' }]} />}
-          {on === 'android' ? <InstallAndroid /> : hand ? <InstallByHand /> : <InstallApp flow={app} formId={formId} onHand={() => setHand(true)} />}
+          {!app.busy && <SegmentedControl full dense={phone} label="Télévision" value={on} onChange={setOn} options={PLATFORMS} />}
+          {on === 'android' ? <InstallAndroid /> : on === 'web' ? <InstallWeb /> : hand ? <InstallByHand /> : <InstallApp flow={app} formId={formId} onHand={() => setHand(true)} />}
         </div>
       ) : (
         <div className="py-2">
