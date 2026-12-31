@@ -41,6 +41,7 @@ import clientErrorsRoutes from './routes/clientErrors'
 import imagesRoutes   from './routes/images'
 import castRoutes     from './routes/cast'
 import tvRoutes, { tvLinkRoutes } from './routes/tv'
+import { msxRoutes, teleRoutes, toTele } from './routes/tvWeb'
 import iptvRoutes     from './routes/iptv'
 import jarvisRoutes   from './routes/jarvis'
 import usersRoutes    from './routes/users'
@@ -53,6 +54,7 @@ import { groupEpisodeVersions } from './services/episodeVersions'
 import { withTransaction } from './config/database'
 import { iptvPublicUrl, startIptvWorker } from './services/iptv'
 import { registerSocketHandlers } from './socket'
+import { cameInClear } from './utils/device'
 
 const STARTED_AT = new Date().toISOString()
 const BUILD_INFO: { commit: string; builtAt: string | null } = (() => {
@@ -64,6 +66,7 @@ const BUILD_INFO: { commit: string; builtAt: string | null } = (() => {
 })()
 
 const app    = express()
+app.disable('x-powered-by')
 // Query strings read as before Express 5 (« a[]=1&a[]=2 », « a[b]=1 »)
 app.set('query parser', 'extended')
 // Only the Cloudflare tunnel (cloudflared, on this machine) may say who the visitor is:
@@ -76,12 +79,12 @@ const io     = new SocketServer(server, {
 
 const PORT = parseInt(process.env.PORT || '3001', 10)
 
+// What « Media Station X » reads on an LG or a Samsung (app-tv/web): from its own site, over http too
+app.use('/msx', msxRoutes)
 // HTTPS everywhere: a visitor who reached Cloudflare over http is sent to https (the local
 // network keeps http, for TVs and casting). Browsers then stay on https (HSTS below).
 app.use((req, res, next) => {
-  if (req.get('x-forwarded-proto') === 'http' && req.get('cf-ray')
-    && req.socket.remoteAddress && /^(127\.|::1$|::ffff:127\.)/.test(req.socket.remoteAddress)
-    && (req.method === 'GET' || req.method === 'HEAD') && req.get('host')) {
+  if (cameInClear(req) && (req.method === 'GET' || req.method === 'HEAD') && req.get('host')) {
     res.redirect(308, `https://${req.get('host')}${req.originalUrl}`)
     return
   }
@@ -169,6 +172,9 @@ registerSocketHandlers(io)
 
 // The Android app's short address, typed on a television
 app.use('/tv', tvLinkRoutes)
+// The app of the LG and Samsung televisions, a page of its own
+app.use('/tele', teleRoutes)
+app.get(['/', '/login'], toTele)
 
 // Serve frontend — __dirname is dist/ in production
 const frontendDist = path.resolve(__dirname, '../../frontend/dist')

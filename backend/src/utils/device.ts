@@ -92,6 +92,9 @@ function fromTunnel(req: Request): boolean {
   return LOOPBACK.test(req.socket?.remoteAddress ?? '')
 }
 
+/** Someone who reached Cloudflare over http (the local network keeps http, for televisions and casting). */
+export const cameInClear = (req: Request): boolean => fromTunnel(req) && req.get('x-forwarded-proto') === 'http' && !!req.get('cf-ray')
+
 /**
  * Node reads header bytes as latin1: a UTF-8 place name (« Auvergne-Rhône-Alpes ») arrives as
  * « Auvergne-RhÃ´ne-Alpes ». Read again as UTF-8 when that is what it is; %-encoded values too.
@@ -152,7 +155,8 @@ export function clientInfo(req: Request): ClientInfo {
 }
 
 // ─── Televisions (app-tv/): they say themselves what they are ─────────────────
-export type TvPlatform = 'roku' | 'android'
+/** `web`: the app as a page, for the televisions of LG and Samsung (app-tv/web) */
+export type TvPlatform = 'roku' | 'android' | 'web'
 export interface TvInfo {
   platform: TvPlatform
   /** The name its owner gave it: « Salon » */
@@ -161,7 +165,8 @@ export interface TvInfo {
   model:    string | null
   app:      string | null
 }
-const TV_PLATFORMS: Record<TvPlatform, string> = { roku: 'Roku', android: 'Android TV' }
+const TV_PLATFORMS: Record<TvPlatform, string> = { roku: 'Roku', android: 'Android TV', web: 'LG/Samsung TV' }
+export const asTvPlatform = (v: unknown): TvPlatform => (typeof v === 'string' && Object.hasOwn(TV_PLATFORMS, v) ? v as TvPlatform : 'android')
 
 /** « Salon · Roku Express 4K », « Chromecast », « Roku »: a television in the lists and the notifications. */
 export const tvLabel = (tv: Pick<TvInfo, 'platform' | 'name' | 'model'>) =>

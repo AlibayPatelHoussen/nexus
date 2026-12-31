@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import { query } from '../../config/database'
 import { AppError, NotFoundError } from '../../utils/errors'
-import { isLocalIp, networkOf, tvLabel, type ClientInfo, type TvInfo, type TvPlatform } from '../../utils/device'
+import { asTvPlatform, isLocalIp, networkOf, tvLabel, type ClientInfo, type TvInfo, type TvPlatform } from '../../utils/device'
 import { AuthService } from '../auth'
 import { forgetSessions } from '../sessions'
 import { qrPicture } from './qr'
@@ -69,7 +69,7 @@ const text = (v: unknown, max: number): string | null => {
 
 /** What a television says of itself (shown on the phone, then in the list of devices). */
 export function readTv(raw: { platform?: unknown; name?: unknown; model?: unknown; app?: unknown } | undefined): TvInfo {
-  const platform: TvPlatform = raw?.platform === 'roku' ? 'roku' : 'android'
+  const platform = asTvPlatform(raw?.platform)
   const model = text(raw?.model, 60)
   const name = text(raw?.name, 60)
   return {

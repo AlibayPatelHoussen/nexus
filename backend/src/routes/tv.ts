@@ -20,6 +20,7 @@ import { listOf, menuOf, needOf, pageOf, searchPage } from '../services/tv/pages
 import { previewPicture } from '../services/tv/pictures'
 import { play, previewsOf, readPlay } from '../services/tv/play'
 import { chooseVersion, season, titlePage } from '../services/tv/title'
+import { webAddresses } from '../services/tv/web'
 import { contentDisposition } from '../utils/contentDisposition'
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 
@@ -114,6 +115,9 @@ router.post('/app/link', asyncHandler(async (req: Request, res: Response) => {
   // (« https:// » is not typed: Nexus sends http to it)
   res.json({ success: true, data: { address: `${at.replace(/^https?:\/\//, '')}/tv/${code}`, expiresIn } })
 }))
+
+/** « LG/Samsung TV »: what to type once in « Media Station X », which then opens the app at each start */
+router.get('/app/web', (req: Request, res: Response) => { res.json({ success: true, data: webAddresses(req) }) })
 
 // ─── What to watch ───────────────────────────────────────────────────────────
 router.get('/page/:id', (req: Request, res: Response, next: NextFunction) => need(needOf(req.params.id))(req, res, next),
