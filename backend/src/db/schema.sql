@@ -21,7 +21,7 @@ $fold$;
 CREATE TABLE IF NOT EXISTS users (
   id          UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   username    VARCHAR(50)  UNIQUE NOT NULL,
-  email       VARCHAR(255) UNIQUE NOT NULL,
+  email       VARCHAR(255) UNIQUE,  -- NULL: made without one, the account signs in with its name
   password    VARCHAR(255) NOT NULL,
   role        VARCHAR(20)  NOT NULL DEFAULT 'user' CHECK (role IN ('admin', 'user')),
   avatar_url  VARCHAR(500),

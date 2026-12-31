@@ -1751,8 +1751,15 @@ test('accounts: an admin creates an account for 1 year, sees its device and plac
   await page.click('text=Ajouter un utilisateur…')
   const sheet = page.locator('[role="dialog"]')
   await sheet.locator('input[maxlength="50"]').fill('invite')
-  await sheet.locator('input[type="email"]').fill('invite@example.com')
-  await sheet.locator('input[autocomplete="new-password"]').fill('Invite123')
+  // No e-mail: its name is enough. The eye shows the password, then hides it again
+  const password = sheet.locator('input[autocomplete="new-password"]')
+  await password.fill('Invite123')
+  eq(await password.getAttribute('type'), 'password', 'hidden at first')
+  await sheet.locator('button[aria-label="Afficher le mot de passe"]').click()
+  eq(await password.getAttribute('type'), 'text', 'shown')
+  assert(await password.evaluate((el) => el === document.activeElement), 'the cursor stays in the field')
+  await sheet.locator('button[aria-label="Masquer le mot de passe"]').click()
+  eq(await password.getAttribute('type'), 'password', 'hidden again')
   // A date of your choice: until 30 June next year
   const lastDay = `${new Date().getFullYear() + 1}-06-30`
   await page.click('[role="dialog"] button:has-text("Choisir une date…")')
@@ -1762,7 +1769,7 @@ test('accounts: an admin creates an account for 1 year, sees its device and plac
   await page.waitForSelector('text=Compte « invite » créé')
   const end = sql(`SELECT to_char(expires_at, 'YYYY-MM-DD HH24:MI') FROM users WHERE username = 'invite'`)
   eq(end, `${lastDay} 23:59`, 'the chosen day, to its end')
-  eq(sql(`SELECT role FROM users WHERE username = 'invite'`), 'user', 'a user account')
+  eq(sql(`SELECT role || ',' || COALESCE(email, 'none') FROM users WHERE username = 'invite'`), 'user,none', 'a user account, without an e-mail')
 
   // The new account signs in from an iPhone in Lyon (through Cloudflare)
   const r = await fetch(`${B}/api/auth/login`, {

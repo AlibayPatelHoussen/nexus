@@ -4,6 +4,13 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — A new account: no e-mail needed, a password that can be seen
+- *Réglages › Utilisateurs › Ajouter un utilisateur…*: the e-mail is optional, the name and the password are enough to sign in. As many accounts as wanted can do without one
+- An eye in the password field shows what is typed, like on the sign-in page (where an iPhone no longer puts a capital first while the password is shown)
+
+### Fixed — Signing in with an e-mail
+- The address is kept as it was typed: a Gmail address lost its dots and what follows a « + » when the account was made, and then no longer opened it. Capitals no longer matter
+
 ### Fixed — Nexus started again by itself (memory)
 - pm2 starts Nexus again above 500 MB, which cuts the films being watched. Each comics album opened (`.cbz`, 200 MB and more) stayed whole in memory, three of them at once: only the page asked for is read now, whatever the size of the album
 - The memory used to convert pictures goes back to the system at once, and Node knows how much it has (`ecosystem.config.cjs`); the TV catalogue and the guide are read one channel at a time. The same evening (four albums, one kept offline, pictures for the televisions, the TV catalogue twice) holds in 270 MB instead of 1,071

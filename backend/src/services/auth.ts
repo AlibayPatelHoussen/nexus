@@ -52,7 +52,8 @@ const JOURNAL_DAYS = 180
 interface User {
   id: string
   username: string
-  email: string
+  /** None: the account signs in with its name only */
+  email: string | null
   password: string
   role: 'admin' | 'user'
   theme: 'dark' | 'light'
@@ -166,7 +167,8 @@ export class AuthService {
    */
   static async login(username: string, password: string, client: ClientInfo = NO_CLIENT, code?: string) {
     const result = await query<User>(
-      'SELECT * FROM users WHERE username = $1 OR email = $1',
+      `SELECT * FROM users WHERE username = $1 OR LOWER(email) = LOWER($1)
+        ORDER BY (username = $1 OR email = $1) DESC NULLS LAST LIMIT 1`,
       [username],
     )
 
@@ -306,15 +308,16 @@ export class AuthService {
   // ─── Register (admin only): « user » accounts; admins are made in the terminal ─
   static async register(data: {
     username: string
-    email: string
+    email?: string | null
     password: string
     expiresAt?: Date | null
     /** What the account opens (default: media and IPTV) */
     access?: Access
   }) {
+    const email = data.email || null
     const existing = await query(
       'SELECT id FROM users WHERE LOWER(username) = LOWER($1) OR LOWER(email) = LOWER($2) OR LOWER(email) = LOWER($1) OR LOWER(username) = LOWER($2)',
-      [data.username, data.email],
+      [data.username, email],
     )
 
     if (existing.rows.length > 0) {
@@ -328,7 +331,7 @@ export class AuthService {
       `INSERT INTO users (username, email, password, role, expires_at, can_media, can_iptv)
        VALUES ($1, $2, $3, 'user', $4, $5, $6)
        RETURNING id, username, email, role, theme, expires_at, can_media, can_iptv`,
-      [data.username, data.email, hashed, data.expiresAt ?? null, access.media, access.iptv],
+      [data.username, email, hashed, data.expiresAt ?? null, access.media, access.iptv],
     )
 
     return result.rows[0]

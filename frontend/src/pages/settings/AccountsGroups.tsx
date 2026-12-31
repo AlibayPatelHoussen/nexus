@@ -14,6 +14,7 @@ import { Group, ListRow } from '@/components/ui/GroupedList'
 import Sheet from '@/components/ui/Sheet'
 import Button from '@/components/ui/Button'
 import TextField from '@/components/ui/TextField'
+import PasswordField from '@/components/ui/PasswordField'
 import SegmentedControl from '@/components/ui/SegmentedControl'
 import { SkeletonRows } from '@/components/ui/Skeleton'
 import EmptyState from '@/components/ui/EmptyState'
@@ -98,6 +99,8 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
   const first = useRef<HTMLInputElement>(null)
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
+  // An address left unfinished is told once the field is left, not while it is typed
+  const [emailLeft, setEmailLeft] = useState(false)
   const [password, setPassword] = useState('')
   // A ready-made duration, or « Autre » : the end day of your choice
   const [duration, setDuration] = useState<Duration | 'date'>('1y')
@@ -112,26 +115,28 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
   // 8 to 72 characters (the server's rule: bcrypt reads 72 bytes)
   const passOk = password.length >= 8 && new TextEncoder().encode(password).length <= 72
     && /[a-z]/.test(password) && /[A-Z]/.test(password) && /\d/.test(password)
-  const valid = nameOk && /^\S+@\S+\.\S+$/.test(email.trim()) && passOk && (duration !== 'date' || !!expiresAt)
+  // Optional: the name is enough to sign in
+  const emailOk = !email.trim() || /^\S+@\S+\.\S+$/.test(email.trim())
+  const valid = nameOk && emailOk && passOk && (duration !== 'date' || !!expiresAt)
 
   function close() {
     if (saving) return
     onClose()
-    setUsername(''); setEmail(''); setPassword(''); setDuration('1y'); setDay(''); setAccess('all'); setError(null)
+    setUsername(''); setEmail(''); setEmailLeft(false); setPassword(''); setDuration('1y'); setDay(''); setAccess('all'); setError(null)
   }
 
   async function submit() {
     if (!valid || saving) return
     setSaving(true); setError(null)
     try {
-      await usersService.create({ username: username.trim(), email: email.trim(), password, expiresAt, access })
+      await usersService.create({ username: username.trim(), email: email.trim() || null, password, expiresAt, access })
       await qc.invalidateQueries({ queryKey: ['accounts'] })
       toast.success(`Compte « ${username.trim()} » créé`)
       setSaving(false)
       close()
     } catch (err) {
       const status = isAxiosError(err) ? err.response?.status : undefined
-      setError(status === 409 ? 'Ce nom ou cet e-mail est déjà utilisé.' : errorOf(err, 'Impossible de créer le compte.'))
+      setError(status === 409 ? (email.trim() ? 'Ce nom ou cet e-mail est déjà utilisé.' : 'Ce nom est déjà utilisé.') : errorOf(err, 'Impossible de créer le compte.'))
       setSaving(false)
     }
   }
@@ -156,9 +161,12 @@ function NewUserSheet({ open, onClose }: { open: boolean; onClose: () => void })
           autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={50}
           hint="Sert à se connecter : lettres, chiffres, _ et -"
           error={username && !nameOk ? '3 à 50 caractères : lettres, chiffres, _ et - (sans espace ni accent).' : undefined} />
-        <TextField label="E-mail" type="email" inputMode="email" value={email} onChange={(e) => { setEmail(e.target.value); setError(null) }}
-          autoComplete="off" autoCapitalize="none" spellCheck={false} />
-        <TextField label="Mot de passe" type="password" value={password} onChange={(e) => { setPassword(e.target.value); setError(null) }}
+        <TextField label="E-mail (facultatif)" type="email" inputMode="email" value={email}
+          onChange={(e) => { setEmail(e.target.value); setEmailLeft(false); setError(null) }} onBlur={() => setEmailLeft(true)}
+          autoComplete="off" autoCapitalize="none" spellCheck={false}
+          hint="Permet aussi de se connecter"
+          error={emailLeft && !emailOk ? 'Adresse incomplète : corrige-la, ou laisse vide.' : undefined} />
+        <PasswordField label="Mot de passe" value={password} onChange={(e) => { setPassword(e.target.value); setError(null) }}
           autoComplete="new-password"
           hint="Au moins 8 caractères, avec une majuscule, une minuscule et un chiffre"
           error={password && !passOk ? '8 à 72 caractères, avec une majuscule, une minuscule et un chiffre.' : undefined} />
@@ -301,7 +309,7 @@ function AccountSheet({ account, onClose }: { account: Account | null; onClose: 
       footer={<Button variant="primary" onClick={onClose} className="max-md:hidden">OK</Button>}>
       <div className="flex flex-col gap-6">
         <Group>
-          <ListRow title="E-mail" detail={a.email} />
+          {a.email && <ListRow title="E-mail" detail={a.email} />}
           <ListRow title="Type de compte" detail={roleLabel(a)} />
           {!isUser && <ListRow title="Accès" detail="Tout" />}
           <ListRow title="Créé le" detail={formatDay(a.createdAt)} />

@@ -1,7 +1,7 @@
 import { forwardRef, useId } from 'react'
 import { cn } from '@/utils'
 
-interface TextFieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
+export interface TextFieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label?:    string
   /** Visually hide the label (still read by screen readers) */
   hideLabel?: boolean
@@ -35,7 +35,7 @@ const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function TextFiel
             'focus:border-accent focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--accent)_35%,transparent)]',
             'max-md:text-[17px] max-md:min-h-[44px] max-md:rounded-pill max-md:px-4',
             error && 'border-danger',
-            trailing ? 'pr-9' : '',
+            trailing ? 'pr-10 max-md:pr-12' : '',
           )}
           {...rest}
         />

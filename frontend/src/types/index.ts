@@ -2,7 +2,8 @@
 export interface User {
   id:       string
   username: string
-  email:    string
+  /** None: the account was made without one */
+  email:    string | null
   role:     'admin' | 'user'
   theme:    'dark' | 'light'
   /** Account opened for a limited time: its end (ISO), null for no limit */

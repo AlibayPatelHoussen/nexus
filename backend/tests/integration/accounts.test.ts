@@ -98,9 +98,10 @@ describe('Sign-in journal and devices', () => {
   it('records refused sign-ins too (wrong password, unknown name)', async () => {
     expect((await login('lucas', WINDOWS, 'Mauvais123')).status).toBe(401)
     expect((await login('personne-inconnue', WINDOWS)).status).toBe(401)
-    const journal = (await request(app).get('/api/users/logins').set(admin).query({ limit: 5 })).body.data
-    expect(journal[0]).toMatchObject({ username: 'personne-inconnue', success: false, reason: 'unknown', userId: null })
-    expect(journal[1]).toMatchObject({ username: 'lucas', success: false, reason: 'password', device: 'Windows · Chrome' })
+    // (the other test files, running beside this one, write in the same journal)
+    const journal = (await request(app).get('/api/users/logins').set(admin).query({ limit: 100 })).body.data as { username: string }[]
+    expect(journal.find((e) => e.username === 'personne-inconnue')).toMatchObject({ success: false, reason: 'unknown', userId: null })
+    expect(journal.find((e) => e.username === 'lucas')).toMatchObject({ success: false, reason: 'password', device: 'Windows · Chrome' })
   })
 
   it('lists the signed-in devices; « Déconnecter » ends that device at once (and its notifications)', async () => {
@@ -186,6 +187,42 @@ describe('Accounts (admins)', () => {
     expect((await request(app).post('/api/auth/register').set(asUser).send({ username: 'pirate', email: 'p@accounts.test', password: PASSWORD })).status).toBe(403)
   })
 
+  it('an account without an e-mail: as many as wanted, each signs in with its name', async () => {
+    const made: string[] = []
+    try {
+      for (const [username, email] of [['sansmail1', undefined], ['sansmail2', null], ['sansmail3', ''], ['sansmail4', '  ']] as const) {
+        const res = await request(app).post('/api/users').set(admin).send({ username, email, password: PASSWORD })
+        expect(res.status).toBe(201)
+        expect(res.body.data).toMatchObject({ username, email: null, role: 'user' })
+        made.push(res.body.data.id)
+      }
+      const listed = (await request(app).get('/api/users').set(admin)).body.data as { id: string; email: string | null }[]
+      expect(listed.filter((u) => made.includes(u.id)).map((u) => u.email)).toEqual([null, null, null, null])
+      const signedIn = await login('sansmail1')
+      expect(signedIn.status).toBe(200)
+      expect(signedIn.body.data.user).toMatchObject({ username: 'sansmail1', email: null })
+      // Its name is still its own
+      expect((await request(app).post('/api/users').set(admin).send({ username: 'SansMail1', password: PASSWORD })).status).toBe(409)
+      // An address that is not one stays refused
+      for (const email of ['pas-une-adresse', ['a@accounts.test'], 5]) {
+        expect((await request(app).post('/api/users').set(admin).send({ username: 'sansmail5', email, password: PASSWORD })).status).toBe(422)
+      }
+    } finally { await query('DELETE FROM users WHERE id = ANY($1::uuid[])', [made]) }
+  })
+
+  it('the e-mail is kept as it was typed: it signs in, capitals or not, a Gmail address with its dots', async () => {
+    const res = await request(app).post('/api/users').set(admin).send({ username: 'jeandup', email: ' Jean.Dupont+nexus@gmail.com ', password: PASSWORD })
+    try {
+      expect(res.body.data.email).toBe('jean.dupont+nexus@gmail.com')
+      for (const typed of ['Jean.Dupont+nexus@gmail.com', 'jean.dupont+nexus@gmail.com', 'jeandup']) expect((await login(typed)).status).toBe(200)
+      // Another spelling is another address: each would have its own count of wrong passwords
+      // (sent from elsewhere: this file's own address is close to its limit of refused sign-ins)
+      expect((await request(app).post('/api/auth/login').set('X-Forwarded-For', '203.0.113.99')
+        .send({ username: 'jeandupont@gmail.com', password: PASSWORD })).status).toBe(401)
+      expect((await request(app).post('/api/users').set(admin).send({ username: 'autre', email: 'JEAN.DUPONT+nexus@gmail.com', password: PASSWORD })).status).toBe(409)
+    } finally { await query('DELETE FROM users WHERE id = $1', [res.body.data.id]) }
+  })
+
   it('an account for a limited time: refused once its date has passed, can be extended', async () => {
     const inAYear = new Date(Date.now() + 365 * 86400_000).toISOString()
     expect((await request(app).post('/api/users').set(admin)
@@ -259,8 +296,10 @@ describe('Sign-in journal: removing entries (admins)', () => {
 
     // Everything; the devices stay signed in
     const s = (await login('lucas')).body.data
+    const kept = async () => ((await request(app).get('/api/users/logins').set(admin)).body.data as { id: string }[]).map((e) => e.id)
+    const before = await kept()
     await request(app).delete('/api/users/logins').set(admin).expect(200)
-    expect((await request(app).get('/api/users/logins').set(admin)).body.data).toHaveLength(0)
+    expect((await kept()).filter((id) => before.includes(id))).toEqual([])
     expect((await request(app).get('/api/auth/me').set(bearer(s.accessToken))).status).toBe(200)
   })
 })
