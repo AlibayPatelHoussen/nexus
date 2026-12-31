@@ -51,12 +51,15 @@ export const ink = (): Plugin => ({
   },
 })
 
-/** The styles are written in pixels of the 1920 × 1080 page; `rem` follows the television's own size (ui/stage.ts). */
+/**
+ * The styles are written in pixels of the 1920 × 1080 page; `rem` follows the television's own size (ui/stage.ts).
+ * A line of 1 px stays one of the television: on a smaller page, the older ones make nothing of it.
+ */
 export const rem = (): Plugin => ({
   postcssPlugin: 'rem',
   OnceExit(root) {
     root.walkDecls((part) => {
-      part.value = part.value.replace(/(-?\d*\.?\d+)px\b/g, (_, n: string) => `${Math.round(Number(n) * 1000) / 100_000}rem`)
+      part.value = part.value.replace(/(-?\d*\.?\d+)px\b/g, (given, n: string) => (n === '1' ? given : `${Math.round(Number(n) * 1000) / 100_000}rem`))
     })
   },
 })

@@ -13,6 +13,10 @@ it('writes once what is the same in both', async () => {
   expect(await made('.a { width: 5px; margin: -540px 0 0 .5px; }')).toBe('.a { width: 0.05rem; margin: -5.4rem 0 0 0.005rem; }')
 })
 
+it('leaves a line of one pixel to the television', async () => {
+  expect(await made('.a { height: 1px; border-top: 1px solid ink(sep); }')).toBe('.a { height: 1px; border-top: 1px solid rgba(255, 255, 255, .1); }.clair .a { border-top: 1px solid rgba(60, 60, 67, .16); }')
+})
+
 it('knows its colours', async () => {
   await expect(made('.a { color: ink(nothing); }')).rejects.toThrow('no such colour')
   await expect(made('.a { color: ink(fill, .5); }')).rejects.toThrow('only a plain colour')

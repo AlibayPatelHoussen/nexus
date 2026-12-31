@@ -1,6 +1,7 @@
 import type Hls from 'hls.js'
 import hlsFile from 'hls.js/dist/hls.min.js?url'
 import type { Sound } from '../net/model'
+import { old } from '../old'
 import { awake, television } from '../television'
 import { redraw } from '../ui/redraw'
 
@@ -175,6 +176,7 @@ export class Video {
   private read(player: Player) {
     const hls = this.hls = new player({
       startPosition: this.from ?? -1,
+      enableWorker: !old,
       // A television has little room for what comes next, and a good connection
       maxBufferLength: 12, maxMaxBufferLength: 40, maxBufferSize: 40_000_000, backBufferLength: 8, abrEwmaDefaultEstimate: 5_000_000,
       // Nexus holds the question for a part it is still converting
