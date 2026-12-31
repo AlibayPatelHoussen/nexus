@@ -19,7 +19,7 @@
 - **Names for Jellyfin** — new downloads renamed as they finish (`Titre (Année) [tmdbid-N]/Season 01/Titre S01E01.mkv`), the library already there after a preview, undo; Nexus keeps progress and favourites
 - **Transferts** — *Aperçu › Transferts* (admins): send a file from the iPhone, download it on the computer (and back); it arrives live with a notification, erased after 7 days. *Fichiers*: upload progress with « Annuler », drag & drop, folders and selections downloaded as a .zip
 - **Backups** — every night and before each update that changes the database (database + settings), optionally sent encrypted to your Google Drive (`sudo bash scripts/backup.sh drive`); and a copy of the **whole server** every night to rebuild it on a new machine (`sudo bash scripts/backup.sh serveur`, `scripts/restaurer-serveur.sh`)
-- **On television** — an app for Roku TV and one for Google TV / Android TV ([`app-tv/`](app-tv/README.md)): the media and the IPTV, made for a remote control. From *Réglages › Télévision › Installer l'app sur une télévision…*: Nexus puts it on a Roku itself; a Google TV takes it at a short address. New versions with one button on the television. A television signs in with a code accepted on the phone (*Réglages › Télévision*, or its QR code), never with a password, and opens nothing else of Nexus
+- **On television** — an app for Roku TV, one for Google TV / Android TV and one for LG / Samsung ([`app-tv/`](app-tv/README.md)): the media and the IPTV, made for a remote control. From *Réglages › Télévision › Installer l'app sur une télévision…*: Nexus puts it on a Roku itself; a Google TV takes it at a short address; an LG or a Samsung opens it in « Media Station X », a free app of their stores. New versions with one button on the television, or by themselves on an LG and a Samsung. A television signs in with a code accepted on the phone (*Réglages › Télévision*, or its QR code), never with a password, and opens nothing else of Nexus
 - **Dark/Light theme**
 - **JWT authentication** with bcrypt hashing
 - **Accounts** — admins have everything; « user » accounts get the media, manga, their own downloads (automatic ones too), their settings and the storage (no Jarvis, services, files, terminal). Admins create user accounts in *Réglages › Utilisateurs*, optionally for a limited time (1 month, 6 months, 1 year or any date); admin accounts are only made and deleted in the terminal (`bash scripts/create-admin.sh`, `bash scripts/delete-account.sh`)
@@ -104,7 +104,7 @@ nexus/
 │       ├── db/             # schema.sql, migrations/, migrate.ts
 │       └── utils/          # Logger, helpers
 │
-├── app-tv/                 # Nexus on television (Roku, Google TV / Android TV): design, API, apps
+├── app-tv/                 # Nexus on television: design, API, the apps (roku/, android/, web/ for LG and Samsung)
 │
 └── .github/
     └── workflows/
@@ -114,13 +114,13 @@ nexus/
 ## CI/CD
 
 Every pull request and every push to `main` (`.github/workflows/ci.yml`):
-1. **Lint & typecheck** — ESLint and TypeScript (strict) on both workspaces
-2. **Tests** — Jest (backend, with PostgreSQL) + the Python downloaders' tests, Vitest (frontend)
+1. **Lint & typecheck** — ESLint and TypeScript (strict) on the three workspaces (`backend`, `frontend`, `app-tv/web`)
+2. **Tests** — Jest (backend, with PostgreSQL) + the Python downloaders' tests, Vitest (frontend, the LG / Samsung app)
 3. **E2E** — `npm run e2e`: the production build on a throw-away database, real media files and fake
    metadata servers, driven by Playwright
 4. **Google TV app** — when its files changed: its checks, its tests, then the app on a virtual Android TV against a real
    Nexus; on `main` it is kept in the release `tv-android`, where the servers take it
-5. **Build** — both workspaces
+5. **Build** — the three workspaces
 
 No deploy job: the server deploys itself once the CI of `main` is green (`scripts/auto-deploy.sh`, below).
 

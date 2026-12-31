@@ -63,7 +63,7 @@ describe('Media Station X', () => {
     await request(app).post('/msx/stay').expect(204)
     const back = (await request(app).get('/msx/nexus.json')).body
     expect(back.action).toBeUndefined()
-    expect(back.pages[0].items[0].label).toBe('Ouvrir Nexus')
+    expect(back.pages[0].items.map((i: { label?: string }) => i.label)).toEqual(['Ouvrir Nexus', 'Changer d’adresse', undefined])
     expect((await request(app).get('/msx/nexus.json')).body.action).toContain('/tele/')
   })
 })

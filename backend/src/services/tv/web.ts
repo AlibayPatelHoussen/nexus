@@ -59,8 +59,9 @@ export function msxScreen(req: Request) {
     ...(!stays && { action: `[settings:validate_links:0|${open}]` }),
     pages: [{
       items: [
-        { type: 'button', layout: '0,0,12,1', label: 'Ouvrir Nexus', action: open },
-        { type: 'space', layout: '0,1,12,2', text: 'Pour changer l’adresse de Nexus : touche Menu, puis « Settings », « Start Parameter ».' },
+        { type: 'button', layout: '0,0,6,1', label: 'Ouvrir Nexus', action: open },
+        { type: 'button', layout: '6,0,6,1', label: 'Changer d’adresse', action: 'settings:start' },
+        { type: 'space', layout: '0,1,12,2', text: 'Changer d’adresse : « Setup », puis « Continue ». L’adresse est dans Nexus sur ton téléphone : Réglages › Télévision › Installer l’app sur une télévision… › LG/Samsung TV.' },
       ],
     }],
   }

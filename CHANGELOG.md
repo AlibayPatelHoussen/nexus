@@ -4,6 +4,18 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — Nexus on television: LG and Samsung (`app-tv/web/`)
+- The same screens as on Roku and Android TV, on an LG (2016 and after) or a Samsung (2018 and after): films, séries, animes, YouTube, « Ma liste », the search and the IPTV, with the remote control or LG's pointer
+- *Réglages › Télévision › Installer l'app sur une télévision… › LG/Samsung TV*: « Media Station X », a free app of their stores, where the address of Nexus is typed once; it then opens Nexus at each start. The television's own browser does too
+- Nothing to update on the television: it is always the version of the server
+- Films in MKV, 4K HEVC and Dolby sound are sent as they are, the rest converted; the language asked too when the television cannot choose it in the file
+
+### Changed — TV apps: the search field says what the account can look for
+- « Film, série, chaîne… », « Film, série, anime… » for an account without the IPTV, « Nom de la chaîne… » for one that only has the IPTV (it was the first one for everybody)
+
+### Security — npm packages
+- ws, glob, minimatch and js-yaml in the versions that fix what was found in them since: `npm audit` at 0
+
 ### Added — Nexus on television: Google TV and Android TV (`app-tv/android/`)
 - The same app as on Roku, from Android 7: the same screens prepared by Nexus, videos with Google's player (each file as it is when the television has the chip for it, the Dolby / DTS sound straight to a sound bar), search by voice where the television listens
 - *Réglages › Télévision › Installer l'app sur une télévision… › Android TV*: a short address to type on the television (« Downloader »), good for an hour; new versions with « Mettre à jour » on the television

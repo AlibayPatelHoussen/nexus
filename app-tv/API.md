@@ -2,7 +2,7 @@
 
 Every answer is `{ success: true, data }` or `{ success: false, error, code? }`; `error` is a French sentence to show as it
 is. Code: `backend/src/routes/tvAuth.ts`, `backend/src/routes/tv.ts`, `backend/src/services/tv/`; tests:
-`backend/tests/integration/tv-login.test.ts`, `tv-app.test.ts`, `tv-live.test.ts`, `tv-install.test.ts`, `tv-android.test.ts`.
+`backend/tests/integration/tv-login.test.ts`, `tv-app.test.ts`, `tv-live.test.ts`, `tv-install.test.ts`, `tv-android.test.ts`, `tv-web.test.ts`.
 
 A television's session may only call `/api/tv…`, `/api/auth/(me|stream-token|refresh|logout)`,
 `/api/files/(stream|subtitle|trickplay/sheet)`, `/api/files/transcode/<id>…` and `/api/iptv/play/…` (`TV_PATHS`,
@@ -12,7 +12,7 @@ A television's session may only call `/api/tv…`, `/api/auth/(me|stream-token|r
 
 | | |
 |---|---|
-| `POST /api/auth/tv/code` `{ platform: 'roku'\|'android', name, model, app, address }` | 201 `{ code: '47K29P', deviceCode, expiresIn: 600, interval: 3, page, qr }`. `code` is shown as « 47K-29P »; `deviceCode` is the television's secret, never shown; `qr` is a PNG (base64) of `page`, on its white plate with round corners; `address` is the one typed on the television (used when the server does not know its public one) |
+| `POST /api/auth/tv/code` `{ platform: 'roku'\|'android'\|'web', name, model, app, address }` (`web`: LG and Samsung) | 201 `{ code: '47K29P', deviceCode, expiresIn: 600, interval: 3, page, qr }`. `code` is shown as « 47K-29P »; `deviceCode` is the television's secret, never shown; `qr` is a PNG (base64) of `page`, on its white plate with round corners; `address` is the one typed on the television (used when the server does not know its public one) |
 | `POST /api/auth/tv/poll` `{ deviceCode }`, every `interval` seconds | `{ status: 'waiting' }`, `'refused'` or `'expired'` (ask another code), or `{ status: 'ok', accessToken, refreshToken, user }`, once. The secret also in the header `X-Nexus-Device`: enough by itself. `expired` says `why`: `unknown`, or `missing` when the question held no secret |
 | `POST /api/auth/refresh` `{ refreshToken }` | `{ accessToken }`: 15 minutes; the refresh token stays the same. A 401 means signed out: back to the code. Any other failure (no network, 429, 5xx) does not |
 | `POST /api/auth/logout` `{ refreshToken }` | « Se déconnecter » |
@@ -29,11 +29,11 @@ Requests carry `Authorization: Bearer <accessToken>`. On a 401 the app refreshes
 ## Screens
 
 `POST /api/tv/start` `{ app, build, caps }` when the app opens →
-`{ user: { name, initial }, menu: [{ id, label }], home, addresses, update }` (`addresses`, `build`, `update`: « The app
-itself » below). `caps` says what the television plays:
-`{ containers, video, audio, height, tsHevc }`, out of `mp4 mkv webm ts avi` · `h264 hevc hevc10 vp8 vp9 vp910 av1 av110 mpeg2
+`{ user: { name, initial }, menu: [{ id, label }], home, search, addresses, update }` (`addresses`, `build`, `update`: « The app
+itself » below; `search`: what the search field says while it is empty, what this account can look for). `caps` says what the
+television plays: `{ containers, video, audio, height, tsHevc, tracks }`, out of `mp4 mkv webm ts avi` · `h264 hevc hevc10 vp8 vp9 vp910 av1 av110 mpeg2
 mpeg4` · `aac aac6 mp3 mp2 ac3 eac3 dts truehd opus vorbis flac pcm`. Every television plays at least mp4, h264, aac, mp3
-in 1080p. Menu: `recherche accueil films series animes youtube liste iptv reglages`, only what the account has and is not empty.
+in 1080p. `tracks: false`: it cannot choose among the sound tracks of a file, Nexus then sends the right one alone. Menu: `recherche accueil films series animes youtube liste iptv reglages`, only what the account has and is not empty.
 
 `GET /api/tv/page/<accueil|films|series|animes|youtube|liste|iptv>` →
 `{ style: 'home'|'browse'|'iptv', title, hero: [card], shelves, filters, empty }`
@@ -103,9 +103,12 @@ The Android one is the .apk built by GitHub from `android/`, plus the same `asse
 | `GET /api/tv/app/rokus` (admins) | the Rokus of the server's network: `[{ id, name, model, state: 'ready'\|'off'\|'away', app: 'current'\|'old'\|null }]`; `off`: its developer mode is not on; `app`: what Nexus put there |
 | `POST /api/tv/app/install` `{ id }` or `{ host }`, `password?` (admins) | Nexus sends it to the television's own installer → `{ name }`. The password chosen on the television is kept (sealed): asked once |
 | `POST /api/tv/app/update` `{ ip }` (the television itself) | the same, for the one that asks; its app closes and opens again |
-
 | `GET /api/tv/app/android` (the television itself, or `?token=`) | the .apk, which the app puts in place of itself |
 | `POST /api/tv/app/link` (the phone) | `{ address: 'nexus.exemple.fr/tv/482915', expiresIn: 3600 }`: typed on a television without the app, it gives the .apk, without a session |
+| `GET /api/tv/app/web` (the phone) | `{ public: 'nexus.exemple.fr' \| null, home: '192.168.1.20:3001' \| null }`: what is typed in « Media Station X » on an LG or a Samsung |
+
+The app of the LG and Samsung is a page, `/tele/`, opened by « Media Station X » which reads `/msx/start.json`, then
+`/msx/nexus.json` at each start (`web/README.md`). Its `build` is written in the page; `update: true`: it loads itself again, once.
 
 Errors are 422: `ANDROID_NOT_READY` (GitHub is still building this version), `ROKU_PASSWORD`, `ROKU_OFF` (developer mode), `ROKU_CHECK` (it wants to check its own updates first),
 `ROKU_UNREACHABLE`, `ROKU_REFUSED`, `ROKU_UNKNOWN` (no Roku there).
