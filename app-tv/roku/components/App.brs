@@ -6,7 +6,7 @@ sub init()
   m.top.setHttpAgent(agent)
   m.stack = []
   m.look = ""
-  m.global.addFields({ theme: themeOf(true), address: "", user: { name: "", initial: "" }, look: "", stale: 0, update: false })
+  m.global.addFields({ theme: themeOf(true), address: "", user: { name: "", initial: "" }, searched: "", look: "", stale: 0, update: false })
   m.global.addField("api", "node", false)
   m.screens = put(m.top, "Group")
   m.rail = put(m.top, "Rail", { visible: false })
@@ -60,6 +60,7 @@ sub onStart(event as object)
     root("Opening", { message: why })
   else
     m.global.user = answer.data.user
+    if answer.data.search <> invalid then m.global.searched = answer.data.search
     m.rail.setFields({ user: answer.data.user, items: answer.data.menu })
     m.global.update = answer.data.update = true
     openPage(answer.data.home)

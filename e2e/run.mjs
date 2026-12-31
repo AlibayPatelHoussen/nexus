@@ -2969,6 +2969,76 @@ test('Roku app (app-tv/roku) on a simulator: its code accepted, the pages, « Ma
   } finally { await tv.close() }
 })
 
+test('LG / Samsung app (app-tv/web), as Media Station X opens it: its code accepted, « Ma liste », a film as it is, one converted, a channel, signed out', async () => {
+  // The address typed in Media Station X: what it reads there, what that says to read at each start, and the page it then opens
+  const start = (await api('/msx/start.json')).json
+  const screen = (await api(start.parameter.replace(`content:${B}`, ''))).json
+  const link = /\|link:(.+)\]$/.exec(screen.action)?.[1]
+  assert(link?.startsWith(`${B}/tele/`), `Media Station X: ${JSON.stringify([start, screen])}`)
+  sql(`DELETE FROM refresh_tokens WHERE id IN (SELECT session_id FROM tv_devices); DELETE FROM watch_history WHERE user_id = (SELECT id FROM users WHERE username = 'alice')`)
+
+  const { television } = await import('../app-tv/web/dev/television.mjs')
+  const tv = await television({ nexus: B, path: link.slice(B.length), chromiumPath: process.env.E2E_CHROMIUM })
+  const home = () => tv.until(() => document.querySelectorAll('.home .card').length > 3)
+  /** A film typed in the search, up to its page */
+  const search = async (title) => {
+    await tv.keys('left,up*8,ok')
+    eq(await tv.page.textContent('.field'), 'Film, série, chaîne…', 'what this account can look for')
+    await tv.type(title)
+    await sleep(900); await tv.keys('right*7')
+    await tv.until((t) => document.querySelector('.spoken').textContent.endsWith(t), title)
+    await tv.keys('ok'); await tv.until((t) => document.querySelector('.spoken').textContent.startsWith(`${t}, `) && document.querySelectorAll('.button').length > 1, title)
+  }
+  try {
+    const code = await tv.code()
+    alice = await login('alice', 'User12345') // access tokens only live 40 s in this environment
+    eq((await api(`/api/auth/tv/code/${code}`, { method: 'POST', token: alice.accessToken, body: { accept: true } })).status, 200, 'accepted')
+    await home()
+    eq(sql("SELECT platform, name, model, caps->>'height', caps->'video' ? 'hevc' FROM tv_devices"), 'web|Télévision LG|LG (2023)|1080|t', 'what it is, what it plays')
+
+    // A film read as it is, its subtitles drawn by the page, kept in « Ma liste », left where it was
+    const film = (like) => sql(`SELECT id || '|' || title FROM media_items WHERE file_path LIKE '%${like}%'`).split('|')
+    const [id, title] = film('Marty Supreme')
+    const listed = () => sql(`SELECT count(*) FROM favorites f JOIN users u ON u.id = f.user_id WHERE u.username = 'alice' AND f.media_item_id = '${id}'`)
+    const before = listed()
+    await search(title)
+    await tv.keys('right,ok'); await sleep(300)
+    assert(listed() !== before, '« Ma liste » changed')
+    await tv.keys('left,ok'); await tv.playing()
+    await tv.until(() => /Première réplique/.test(document.querySelector('.subtitles')?.textContent))
+    assert(tv.asked.some((q) => q === 'GET /api/files/stream'), 'the file itself')
+    await tv.keys('back*2'); await sleep(500) // (the first hides the controls)
+    eq(sql(`SELECT count(*) FROM watch_history WHERE media_item_id = '${id}' AND user_id = (SELECT id FROM users WHERE username = 'alice')`), '1', 'where the film was left')
+
+    // Opened again: still signed in
+    await tv.page.reload(); await home()
+    eq(tv.asked.filter((q) => q === 'POST /api/auth/tv/code').length, 1, 'one code was enough')
+
+    // A film that an LG reads, not this browser: it says so, Nexus converts it, also further on
+    await search(film('Hevc Test')[1])
+    await tv.keys('ok'); await tv.playing()
+    await tv.keys('right*3'); await tv.playing(25)
+    assert(tv.asked.some((q) => q.startsWith('GET /api/files/transcode/')), 'converted')
+    await tv.shot(`${SHOTS}/tele.png`)
+    await tv.keys('back*2'); await sleep(300)
+
+    // A channel
+    await tv.keys('left*9,down*9,up,ok'); await tv.until(() => document.querySelector('.iptv-top') && document.querySelector('.card'))
+    await tv.keys('ok'); await tv.playing()
+    await tv.keys('back*2')
+
+    // Réglages › « Se déconnecter »: the session is gone, another code on the screen
+    await tv.keys('left*9,down*9,ok,down,right*2'); eq(await tv.said(), 'Se déconnecter', 'Réglages')
+    await tv.keys('ok'); assert((await tv.code()) !== code, 'another code')
+    eq(sql('SELECT count(*) FROM tv_devices'), '0', 'the session is gone')
+    eq(tv.errors, [], 'nothing broke on the page')
+  } catch (e) {
+    await tv.shot(`${SHOTS}/tele-failed.png`).catch(() => {})
+    e.message += ` (${SHOTS}/tele-failed.png)\n${await tv.said().catch(() => '')}\n${tv.asked.slice(-8).join('\n')}\n${tv.errors.join('\n')}`
+    throw e
+  } finally { await tv.close() }
+})
+
 test('UI: logout', async () => {
   const page = await newPage(admin, { width: 1280, height: 800 })
   await page.goto(`${B}/dashboard`, { waitUntil: 'networkidle' })
@@ -2984,7 +3054,7 @@ browser = await chromium.launch({ executablePath: process.env.E2E_CHROMIUM || un
 for (const t of tests) {
   if (filter && !t.name.toLowerCase().includes(filter.toLowerCase()) && !t.name.startsWith('login')) continue
   const start = Date.now()
-  const limit = /expiry|Roku app/.test(t.name) ? 120_000 : 60_000
+  const limit = /expiry|Roku app|Samsung app/.test(t.name) ? 120_000 : 60_000
   let timer
   try {
     await Promise.race([t.fn(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`timeout after ${limit / 1000}s`)), limit) })])

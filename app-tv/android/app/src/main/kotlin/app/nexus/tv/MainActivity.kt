@@ -121,10 +121,10 @@ class MainActivity : ComponentActivity(), Host {
 
     override val listen: (((String) -> Unit) -> Unit)? by lazy {
         val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR").putExtra(RecognizerIntent.EXTRA_PROMPT, "Film, série, chaîne…")
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
         if (ask.resolveActivity(packageManager) == null) null else { to ->
             said = to
-            speech.launch(ask)
+            speech.launch(ask.putExtra(RecognizerIntent.EXTRA_PROMPT, app.searched))
         }
     }
 

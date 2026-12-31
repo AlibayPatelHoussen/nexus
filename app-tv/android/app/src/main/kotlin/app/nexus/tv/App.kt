@@ -96,6 +96,9 @@ class App(val context: Context, val http: OkHttpClient, val host: Host) {
 
     var user by mutableStateOf(User())
         private set
+    /** What the search field says while nothing is typed */
+    var searched = ""
+        private set
     /** Nexus has another version of this app */
     var update by mutableStateOf(false)
         private set
@@ -141,6 +144,7 @@ class App(val context: Context, val http: OkHttpClient, val host: Host) {
                 user = said.user
                 rail.user = said.user
                 rail.items = said.menu
+                searched = said.search
                 update = said.update
                 openPage(said.home)
                 if (!update) updating = false else if (updating) goOn() else say("Nouvelle version de l’app : Réglages › Mettre à jour")

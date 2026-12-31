@@ -38,6 +38,8 @@ export class App {
   readonly rail = new Rail((id) => this.onMenu(id))
   private stack: Screen[] = []
   user: User = { name: '', initial: '' }
+  /** What the search field says while nothing is typed */
+  searched = ''
   /** « clair », « sombre », else by the hour */
   look = kept.look
   /** Moves with everything watched or kept: a page shown again then reads its own again */
@@ -75,6 +77,7 @@ export class App {
         if (data.update) this.host.update()
         this.user = this.rail.user = data.user
         this.rail.items = data.menu
+        this.searched = data.search
         this.openPage(data.home)
       } else if (status === 401 || status === 403) {
         this.signedOut()

@@ -9,7 +9,7 @@ import { Screen } from '../screen'
 import './search.css'
 
 export class Search extends Screen {
-  private keyboard = new Keyboard('Film, série, chaîne…', () => this.typed())
+  private keyboard = new Keyboard(this.app.searched, () => this.typed())
   private shelves = new Shelves((shelf, card) => this.app.open(card, shelf.id), 60, 1130, {
     poster: { ...POSTER, w: 230, h: 345, space: 32, title: -4, row: 464 }, channel: { ...CHANNEL, space: 32, title: 8 },
   })

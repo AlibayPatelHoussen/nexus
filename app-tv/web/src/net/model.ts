@@ -65,7 +65,7 @@ export interface NewCode { code: string; deviceCode: string; expiresIn: number; 
 export interface Poll { status: 'waiting' | 'ok' | 'refused' | 'expired'; accessToken?: string; refreshToken?: string }
 export interface User { name: string; initial: string }
 export interface MenuItem { id: string; label: string }
-export interface Started { user: User; menu: MenuItem[]; home: string; update: boolean }
+export interface Started { user: User; menu: MenuItem[]; home: string; /** In the search field while nothing is typed: what this account finds */ search: string; update: boolean }
 
 /** What a television plays (the words of API.md) */
 export interface Caps { containers: string[]; video: string[]; audio: string[]; height: number; tsHevc: boolean; tracks: boolean }
