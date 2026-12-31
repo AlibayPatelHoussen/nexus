@@ -1756,6 +1756,8 @@ test('accounts: an admin creates an account for 1 year, sees its device and plac
   await page.goto(`${B}/settings`, { waitUntil: 'networkidle' })
   await page.click('text=Ajouter un utilisateur…')
   const sheet = page.locator('[role="dialog"]')
+  // The sheet gives its first field the cursor just after it opens: before that, it would take it back
+  await sheet.locator('input[maxlength="50"]:focus').waitFor()
   await sheet.locator('input[maxlength="50"]').fill('invite')
   // No e-mail: its name is enough. The eye shows the password, then hides it again
   const password = sheet.locator('input[autocomplete="new-password"]')
