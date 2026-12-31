@@ -901,6 +901,8 @@ test('UI: terminal — login shell, clean env, session survives leaving the page
   const long = 'https://accounts.google.com/o/oauth2/auth?client_id=x&scope=https%3A%2F%2Fwww.googleapis.com%2Fauth' + '&p=' + 'a'.repeat(180) + '&state=end42'
   await run(`echo '${long}'`)
   await page.waitForSelector('[data-testid="terminal-link"] a:has-text("Ouvrir accounts.google.com")', { timeout: 10000 })
+  // (read again as the text arrives)
+  await page.waitForFunction((l) => document.querySelector('[data-testid="terminal-link"] a')?.getAttribute('href') === l, long, { timeout: 5000 }).catch(() => {})
   eq(await page.getAttribute('[data-testid="terminal-link"] a', 'href'), long, 'the whole link')
   await page.click('[data-testid="terminal-link"] button[aria-label="Masquer"]')
   await page.waitForSelector('[data-testid="terminal-link"]', { state: 'detached' })
@@ -1049,6 +1051,9 @@ test('UI: terminal on a phone — one finger scrolls, a long press selects, a ha
   await run('seq 1 400 | less\n', ':')
   await page.waitForFunction(() => document.querySelector('.xterm-rows > div').textContent.trim() === '1', null, { timeout: 10000 })
   await slide(200, 500, 200, 500 - 12 * h)
+  // (each row goes to the program and comes back: a while on a busy computer)
+  await page.waitForFunction(() => Number(document.querySelector('.xterm-rows > div').textContent) >= 12, null, { timeout: 10000 }).catch(() => {})
+  await still()
   const less = await first()
   assert(less === 12 || less === 13, `less: 12 rows of finger from line 1 to line ${less}`)
   await run('q', '^C')
@@ -1080,6 +1085,12 @@ test('UI: diagnostics — outdated backend is reported, never a blank player', a
   assert(/backend pas à jour/.test(await page.textContent('body')), 'explains the outdated backend')
   await page.goto(`${B}/dashboard`, { waitUntil: 'networkidle' })
   await page.waitForSelector('text=Le serveur n’est pas à jour', { timeout: 10000 })
+  // The pages as tall as the screen leave the banner its room: they never scroll under the tab bar
+  for (const at of ['/terminal', '/jarvis']) {
+    await page.goto(B + at, { waitUntil: 'networkidle' })
+    await page.waitForSelector('text=Le serveur n’est pas à jour', { timeout: 10000 })
+    await page.waitForFunction(() => document.documentElement.scrollHeight <= innerHeight, null, { timeout: 5000 }).catch(() => assert(false, `${at}: taller than the screen`))
+  }
   await page.context().close()
 })
 

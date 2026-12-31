@@ -417,7 +417,7 @@ export default function JarvisPage() {
 
   return (
     <div className="flex flex-col"
-      style={{ height: !phone ? '100%' : typing ? '100dvh' : 'calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom, 0px))' }}>
+      style={{ height: !phone ? 'calc(100% - var(--banner-h))' : `calc(100dvh - var(--banner-h)${typing ? '' : ' - var(--tabbar-h) - env(safe-area-inset-bottom, 0px)'})` }}>
       <Page title="Jarvis" subtitle={subtitle} actions={actions} bleed largeTitle={false}>
         <div className="flex flex-col h-full min-h-0">
           <div ref={scroller} className="flex-1 min-h-0 overflow-y-auto px-4">{body}</div>

@@ -131,6 +131,7 @@
   --sidebar-w:  240px;    /* kit: macOS 26 sidebar */
   --sidebar-inset: 8px;   /* the sidebar floats 8 px inside the window */
   --tabbar-h:   62px;     /* kit: iOS 26 floating tab bar (54 tabs + 4 inset) */
+  --banner-h:   0px;      /* « Le serveur n'est pas à jour », above the page while it shows (VersionBanner) */
   --tabbar-bottom: max(calc(env(safe-area-inset-bottom, 0px) - 8px), 14px);
   --navbar-h:   44px;
   --hit:        28px;     /* minimum pointer target (44px on touch) */
