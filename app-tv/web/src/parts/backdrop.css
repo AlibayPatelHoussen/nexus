@@ -1,0 +1,3 @@
+.backdrop { position: absolute; }
+.backdrop > * { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; animation: come .45s; }
+.backdrop > div { background: ink(bg); }

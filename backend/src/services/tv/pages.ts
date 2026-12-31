@@ -163,6 +163,12 @@ export async function menuOf(user: JwtPayload): Promise<{ id: string; label: str
   return out
 }
 
+/** In the search field while nothing is typed: what this account finds there (`searchPage`). */
+export function searchHint(user: JwtPayload): string {
+  const can = accessOf(user)
+  return !can.media ? 'Nom de la chaîne…' : can.iptv ? 'Film, série, chaîne…' : 'Film, série, anime…'
+}
+
 // ─── Pages ────────────────────────────────────────────────────────────────────
 export interface TvFilter { id: 'category' | 'country'; label: string; options: { label: string; note: string; flag?: string; more: string }[] }
 export interface TvPage {

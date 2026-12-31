@@ -1,0 +1,7 @@
+.tabs { position: absolute; }
+.tabs-in { transition: transform .2s cubic-bezier(.215, .61, .355, 1); }
+.tab { position: absolute; top: 0; height: 56px; border-radius: 28px; color: ink(label2); font-size: 26px; font-weight: 600; line-height: 56px; text-align: center; white-space: nowrap; transition: transform .14s cubic-bezier(.215, .61, .355, 1), opacity .14s; }
+.tab.on { background: ink(pill); color: ink(label); }
+.tab.lit { transform: scale(1.06); background: ink(focus); color: ink(front); }
+/* Under the menu */
+.tab.gone { opacity: 0; }

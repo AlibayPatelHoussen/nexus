@@ -1233,7 +1233,7 @@ class OneFilePerFilm(unittest.TestCase):
         self.assertEqual(sc["_iso3"]("en"), "eng")
         self.assertIsNone(sc["_iso3"]("und"))
 
-    def flow(self, existing, info, lang, streams=(BASE,), files=None, subs_site=None):
+    def flow(self, existing, info, lang, streams=(BASE,), files=None, subs_site=None, free=100 * 10 ** 9):
         calls = []
         formats = self.formats = []
 
@@ -1260,8 +1260,10 @@ class OneFilePerFilm(unittest.TestCase):
         sc = movix(vodix_streams=streams_of, nexus_cli=Cli, probe_film=lambda p: info, step=lambda *a: None,
                    site_subtitles=lambda *a, **k: wing.append((a, k)) or subs_site)
         fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
-        out = asyncio.run(sc["add_language"]("https://movix.ninja/watch/movie/155", existing, lang, "en",
-                                             (155, None, None), "The Dark Knight (2008)", fetch))
+        # (`free`: not the disk of this computer, MASTER's film weighs 35 GB)
+        with mock.patch.object(shutil, "disk_usage", return_value=types.SimpleNamespace(free=free)):
+            out = asyncio.run(sc["add_language"]("https://movix.ninja/watch/movie/155", existing, lang, "en",
+                                                 (155, None, None), "The Dark Knight (2008)", fetch))
         return out, calls, wing
 
     def test_vf_joins_the_vodix_vo_there_only_its_sound_downloaded(self):
@@ -1294,6 +1296,15 @@ class OneFilePerFilm(unittest.TestCase):
         with open(film.replace(".mp4", ".fr.srt"), encoding="utf-8") as f:
             self.assertIn("Réplique 30", f.read())
         self.assertEqual(wing, [])
+
+    def test_a_disk_without_room_leaves_the_film_there(self):
+        film = self.touch("VF/the_dark_knight_2008.mp4", b"vf")
+        other = {"duration": 9120.0, "codec": "h264", "width": 1920, "height": 800, "audio": [None]}
+        (path, why), calls, _ = self.flow(film, other, "VOSTFR", free=35 * 10 ** 9)
+        self.assertEqual((path, why), (None, "Pas assez de place sur le disque pour reprendre le film avec les deux langues"))
+        self.assertEqual(calls, [])
+        with open(film, "rb") as f:
+            self.assertEqual(f.read(), b"vf")
 
     def test_an_mkv_stays_an_mkv(self):
         # An OxTorrent VF (.mkv), VOSTFR asked: the film from Vodix keeps its name (same film in Nexus, progress kept)

@@ -1,0 +1,23 @@
+/* Glass without a live blur (a television is too slow for it): a fill, a thin bright edge, more light at the top */
+.rail { position: absolute; left: 44px; width: 88px; padding: 12px; border-radius: 44px; background: ink(rail); box-shadow: inset 0 0 0 1px ink(rail-rim), inset 0 1.5px 0 ink(rail-top); transition: opacity .18s; }
+.rail.off { opacity: 0; }
+.rail-icon { width: 64px; height: 64px; margin-bottom: 6px; padding: 16.5px; border-radius: 50%; color: ink(icon); }
+.rail-icon.on { background: ink(on); color: ink(label); }
+
+/* Gone: nothing of it is drawn */
+.menu-veil, .menu { position: absolute; opacity: 0; visibility: hidden; transition: opacity .18s, visibility 0s .18s, transform 0s .18s; }
+.menu-veil { left: 0; top: 0; width: 100%; height: 100%; background: linear-gradient(to right, rgba(0, 0, 0, .72), rgba(0, 0, 0, .5) 40%, rgba(0, 0, 0, .4)); }
+.menu { left: 44px; top: 54px; width: 392px; height: 972px; border-radius: 44px; background: ink(panel); box-shadow: inset 0 0 0 1px ink(panel-rim), inset 0 1.5px 0 ink(panel-top), 0 30px 90px ink(lift); transform: translateX(-30px); }
+.menu-veil.on, .menu.on { opacity: 1; visibility: visible; transition: opacity .22s, transform .22s cubic-bezier(.215, .61, .355, 1); }
+.menu.on { transform: none; }
+
+.menu-name { position: absolute; left: 110px; top: 32px; color: ink(label); font-size: 36px; font-weight: 700; line-height: 56px; letter-spacing: -.02em; }
+.menu-line { position: absolute; left: 20px; width: 352px; height: 72px; padding: 20.5px 24px; border-radius: 36px; color: ink(label); font-size: 29px; font-weight: 500; line-height: 72px; transition: transform .14s cubic-bezier(.215, .61, .355, 1); }
+.menu-line .icon { position: relative; }
+.menu-line .line { position: absolute; left: 77px; top: 0; width: 250px; }
+.menu-line.on { background: ink(on); font-weight: 600; }
+.menu-line::before { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: inherit; background: ink(focus); box-shadow: 0 18px 34px rgba(0, 0, 0, .45); opacity: 0; transition: opacity .14s; }
+.menu-line.lit { transform: scale(1.04); color: ink(front); font-weight: 600; }
+.menu-line.lit::before { opacity: 1; }
+.menu-user { position: absolute; left: 20px; top: 873px; width: 352px; height: 88px; border-top: 1px solid ink(sep); color: ink(label); font-size: 27px; font-weight: 500; line-height: 52px; }
+.menu-user .line { position: absolute; left: 88px; top: 18px; width: 250px; }

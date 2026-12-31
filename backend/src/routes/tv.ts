@@ -16,10 +16,11 @@ import { trackCues } from '../services/tv/cues'
 import { capsOf, noteTrouble, startTv } from '../services/tv/device'
 import { installRoku, rokus, updateRoku } from '../services/tv/install'
 import { live, readLive } from '../services/tv/live'
-import { listOf, menuOf, needOf, pageOf, searchPage } from '../services/tv/pages'
+import { listOf, menuOf, needOf, pageOf, searchHint, searchPage } from '../services/tv/pages'
 import { previewPicture } from '../services/tv/pictures'
 import { play, previewsOf, readPlay } from '../services/tv/play'
 import { chooseVersion, season, titlePage } from '../services/tv/title'
+import { webAddresses } from '../services/tv/web'
 import { contentDisposition } from '../utils/contentDisposition'
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 
@@ -89,7 +90,7 @@ router.post('/start', asyncHandler(async (req: Request, res: Response) => {
   const { update } = await startTv(user.sid, req.body)
   const menu = await menuOf(user)
   const home = ['accueil', 'iptv'].find((id) => menu.some((m) => m.id === id)) ?? 'reglages'
-  res.json({ success: true, data: { user: { name: user.username, initial: (user.username[0] ?? '?').toUpperCase() }, menu, home, addresses: addressesFor(req), update } })
+  res.json({ success: true, data: { user: { name: user.username, initial: (user.username[0] ?? '?').toUpperCase() }, menu, home, search: searchHint(user), addresses: addressesFor(req), update } })
 }))
 
 // ─── The app itself: put on a Roku by Nexus, from the phone, then renewed from the television ────
@@ -114,6 +115,9 @@ router.post('/app/link', asyncHandler(async (req: Request, res: Response) => {
   // (« https:// » is not typed: Nexus sends http to it)
   res.json({ success: true, data: { address: `${at.replace(/^https?:\/\//, '')}/tv/${code}`, expiresIn } })
 }))
+
+/** « LG/Samsung TV »: what to type once in « Media Station X », which then opens the app at each start */
+router.get('/app/web', (req: Request, res: Response) => { res.json({ success: true, data: webAddresses(req) }) })
 
 // ─── What to watch ───────────────────────────────────────────────────────────
 router.get('/page/:id', (req: Request, res: Response, next: NextFunction) => need(needOf(req.params.id))(req, res, next),

@@ -3,9 +3,12 @@ import { withStreamToken } from './streamToken'
 
 /** Réglages › Télévision: the televisions of this account, and those asking for it with a code (app-tv/). */
 
+/** `web`: an LG or a Samsung, which opens Nexus' own page for them */
+export type TvPlatform = 'roku' | 'android' | 'web'
+
 export interface Television {
   id: string
-  platform: 'roku' | 'android'
+  platform: TvPlatform
   /** « Salon », else the television's model */
   name: string
   model: string | null
@@ -19,7 +22,7 @@ export interface Television {
 export interface AskingTv {
   /** « 47K29P » */
   code: string
-  platform: 'roku' | 'android'
+  platform: TvPlatform
   name: string
   location: string | null
   /** On this device's network, or the server's */
@@ -52,4 +55,6 @@ export const tvService = {
   fileUrl: (token: string) => withStreamToken('/api/tv/app/roku', token),
   /** Android TV: where the app is for an hour, typed on the television (« nexus.exemple.fr/tv/482915 ») */
   androidAddress: async () => (await api.post<{ data: { address: string } }>('/tv/app/link')).data.data.address,
+  /** LG and Samsung: Nexus' address typed once on the television: on the internet, and on the server's own network */
+  webAddresses: async () => (await api.get<{ data: { public: string | null; home: string | null } }>('/tv/app/web')).data.data,
 }

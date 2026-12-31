@@ -47,6 +47,15 @@ describe('what a television can play', () => {
     expect(decideTv(film(null), '/a.mp3', small)!.mode).toBe('direct')
   })
 
+  it('a television that only plays the first sound of a file gets another one made for it', () => {
+    const lg = readCaps({ containers: ['mkv'], video: ['h264'], audio: ['ac3'], tracks: false })
+    const two = film(h264, [{ codec_name: 'aac', channels: 2 }, { codec_name: 'ac3', channels: 6 }])
+    expect([readCaps({}).tracks, lg.tracks]).toEqual([true, false])
+    expect(decideTv(two, '/a.mkv', lg)!.mode).toBe('direct')
+    expect(decideTv(two, '/a.mkv', lg, 1)).toMatchObject({ mode: 'remux', audioCopy: true })
+    expect(decideTv(two, '/a.mkv', small, 1)!.mode).toBe('direct')
+  })
+
   it('the same picture in a stream when only the sound or the container is in the way', () => {
     // DTS: made again as AAC, the picture copied
     expect(decideTv(film(h264, [{ codec_name: 'dts', channels: 6 }]), '/a.mkv', small)).toMatchObject({ mode: 'remux', audioCopy: false })

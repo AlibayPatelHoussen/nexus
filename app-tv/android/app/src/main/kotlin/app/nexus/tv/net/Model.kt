@@ -99,7 +99,7 @@ data class User(val name: String = "", val initial: String = "")
 data class MenuItem(val id: String = "", val label: String = "")
 
 @Serializable
-data class Started(val user: User = User(), val menu: List<MenuItem> = emptyList(), val home: String = "accueil", val addresses: List<String> = emptyList(), val update: Boolean = false)
+data class Started(val user: User = User(), val menu: List<MenuItem> = emptyList(), val home: String = "accueil", val search: String = "", val addresses: List<String> = emptyList(), val update: Boolean = false)
 
 /** What a television plays (the words of API.md) */
 @Serializable

@@ -1,0 +1,25 @@
+.home { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.hero { position: absolute; left: 0; top: 0; width: 100%; height: 100%; animation: come .35s; transition: transform .32s cubic-bezier(.215, .61, .355, 1), opacity .32s, visibility 0s; }
+.risen .hero { opacity: 0; visibility: hidden; transform: translateY(-420px); transition: transform .32s cubic-bezier(.215, .61, .355, 1), opacity .32s, visibility 0s .32s; }
+.home-shelves { position: absolute; left: 0; top: 118px; width: 100%; bottom: 0; transform: translateY(644px); transition: transform .32s cubic-bezier(.215, .61, .355, 1); }
+.risen .home-shelves { transform: none; }
+.home-side { top: 0; height: 100%; opacity: 0; }
+.risen .home-side { opacity: 1; }
+
+.hero-night { position: absolute; left: 0; top: 0; width: 100%; height: 890px; background: #1c1c1e; }
+.hero-shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: linear-gradient(to right, rgba(13, 16, 14, .9), rgba(13, 16, 14, .66) 27%, rgba(13, 16, 14, .18) 54%, rgba(13, 16, 14, 0) 68%); }
+/* The picture melts under the words; by day it stays whole behind them, which are white */
+.hero-melt { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; background: linear-gradient(to top, #1c1c1e 18%, rgba(28, 28, 30, .86) 26%, rgba(28, 28, 30, .3) 38%, rgba(28, 28, 30, 0) 50%); }
+.clair .hero-melt { height: 524px; background: linear-gradient(to top, #f5f5f7 53%, rgba(245, 245, 247, .86) 57.6%, rgba(245, 245, 247, .3) 64.5%, rgba(245, 245, 247, 0) 71.4%); }
+
+.hero-words { position: absolute; left: 184px; top: 0; width: 900px; height: 602px; display: flex; flex-direction: column; justify-content: flex-end; color: #fff; transition: opacity .3s; }
+.hero-words.gone { opacity: 0; transition: opacity .16s; }
+.hero-over { opacity: .84; font-size: 25px; font-weight: 600; line-height: 30px; }
+.hero-logo { width: 840px; height: 214px; margin: 14px 0 0 -8px; object-fit: contain; object-position: 0 50%; }
+.hero-title { -webkit-flex: none; flex: none; width: 860px; margin: 20px 0 0 -3px; font-size: 76px; font-weight: 700; line-height: 84px; letter-spacing: -.03em; -webkit-line-clamp: 2; }
+.hero-words .facts { -webkit-flex: none; flex: none; margin-top: 20px; opacity: .9; }
+.hero-text { -webkit-flex: none; flex: none; width: 820px; margin-top: 20px; opacity: .92; -webkit-line-clamp: 3; }
+.hero-buttons { position: absolute; left: 187px; top: 634px; }
+.hero-dots { position: absolute; right: 80px; top: 667px; display: flex; }
+.hero-dots i { width: 11px; height: 11px; border-radius: 5.5px; background: rgba(255, 255, 255, .45); }
+.hero-dots i.on { width: 34px; background: #fff; }

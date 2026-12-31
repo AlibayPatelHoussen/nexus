@@ -2,7 +2,7 @@ sub init()
   t = ink()
   m.top.menu = "recherche"
   m.top.clock = t.label
-  m.keyboard = put(m.top, "Keyboard", { translation: [184, 92], hint: "Film, série, chaîne…" })
+  m.keyboard = put(m.top, "Keyboard", { translation: [184, 92], hint: m.global.searched })
   m.keyboard.keys = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
   m.keyboard.low = [{ id: "space", label: "espace" }, { id: "erase", label: "effacer" }]
   m.keyboard.observeField("text", "onTyped")

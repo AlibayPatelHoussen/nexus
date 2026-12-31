@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 
 class Search(app: App) : Screen(app) {
     private val low = listOf("space" to "espace", "erase" to "effacer") + if (app.host.listen != null) listOf("speak" to "parler") else emptyList()
-    private val keyboard: Keyboard = Keyboard(LETTERS.map { it.toString() }, low, Lucide.Search, "Film, série, chaîne…", ::typed) { listen() }
+    private val keyboard: Keyboard = Keyboard(LETTERS.map { it.toString() }, low, Lucide.Search, app.searched, ::typed) { listen() }
     private val shelves = Shelves(
         left = 60, wide = 1130,
         looks = mapOf("poster" to Poster.copy(w = 230, h = 345, space = 32, title = -4, row = 464), "channel" to Channel.copy(space = 32, title = 8)),

@@ -5,13 +5,14 @@
   "private": true,
   "workspaces": [
     "frontend",
-    "backend"
+    "backend",
+    "app-tv/web"
   ],
   "scripts": {
     "dev": "concurrently \"npm run dev --workspace=backend\" \"npm run dev --workspace=frontend\"",
-    "build": "npm run build --workspace=backend && npm run build --workspace=frontend",
-    "test": "npm run test --workspace=backend && npm run test --workspace=frontend",
-    "lint": "npm run lint --workspace=backend && npm run lint --workspace=frontend",
+    "build": "npm run build --workspace=backend && npm run build --workspace=frontend && npm run build --workspace=app-tv/web",
+    "test": "npm run test --workspace=backend && npm run test --workspace=frontend && npm run test --workspace=app-tv/web",
+    "lint": "npm run lint --workspace=backend && npm run lint --workspace=frontend && npm run lint --workspace=app-tv/web",
     "e2e": "bash e2e/setup.sh && node e2e/run.mjs",
     "e2e:stop": "bash e2e/setup.sh stop"
   },
@@ -26,20 +27,21 @@
   "overrides": {
     "qs": "^6.16.2",
     "engine.io-client": {
-      "ws": "^8.23.1"
+      "ws": "^8.23.4"
     },
     "@jest/reporters": {
-      "glob": "^15.0.0"
+      "glob": "^15.0.20"
     },
     "jest-config": {
-      "glob": "^15.0.0"
+      "glob": "^15.0.20"
     },
     "jest-runtime": {
-      "glob": "^15.0.0"
+      "glob": "^15.0.20"
     },
     "test-exclude": {
-      "glob": "^15.0.0"
+      "glob": "^15.0.20",
+      "minimatch": "^11.0.31"
     },
-    "minimatch@>=7.0.0 <11.0.8": "^11.0.10"
+    "minimatch@>=7.0.0 <11.0.8": "^11.0.31"
   }
 }

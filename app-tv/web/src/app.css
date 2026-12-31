@@ -1,0 +1,22 @@
+#stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; margin: -540px 0 0 -960px; overflow: hidden; }
+#video, #video video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.page, .shown { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.page { background: ink(bg); color: ink(label); }
+/* The video stands under the page */
+.video > .page { background: transparent; }
+.shown.come { animation: come .18s; }
+
+.clock { position: absolute; left: 1540px; top: 47px; width: 300px; font-size: 30px; font-weight: 500; line-height: 48px; text-align: right; }
+.clock.label { color: ink(label); }
+.clock.white { color: #fff; }
+
+.toast { position: absolute; left: 0; top: 24px; width: 100%; height: 88px; text-align: center; opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s, transform .3s; }
+.toast.on { opacity: 1; visibility: visible; transform: translateY(20px); transition: opacity .2s, transform .2s cubic-bezier(.215, .61, .355, 1); }
+.toast span { display: inline-block; height: 88px; padding: 0 44px; border-radius: 44px; background: ink(panel); box-shadow: inset 0 0 0 1px ink(panel-rim), inset 0 1.5px 0 ink(panel-top), 0 18px 34px ink(lift); color: ink(label); font-size: 28px; font-weight: 600; line-height: 88px; white-space: nowrap; }
+
+/* For those who listen to their television */
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; white-space: nowrap; }
+
+/* The page under the menu at the left, once something goes by there */
+.side { position: absolute; left: 0; width: 164px; background: linear-gradient(to right, ink(bg) 70%, ink(bg, 0)); transition: opacity .32s; }
+.big { position: absolute; color: ink(label); font-size: 60px; font-weight: 700; line-height: 72px; letter-spacing: -.03em; white-space: nowrap; }

@@ -1,0 +1,35 @@
+@font-face { font-family: 'Inter Display'; font-weight: 400; src: url('../fonts/InterDisplay-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'Inter Display'; font-weight: 500; src: url('../fonts/InterDisplay-Medium.woff2') format('woff2'); }
+@font-face { font-family: 'Inter Display'; font-weight: 600; src: url('../fonts/InterDisplay-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'Inter Display'; font-weight: 700; src: url('../fonts/InterDisplay-Bold.woff2') format('woff2'); }
+
+/* Everything stands where it says, over what comes before it */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+body { font: 400 28px/39px 'Inter Display', Inter, 'LG Smart UI', 'SamsungOne', sans-serif; cursor: none; -webkit-user-select: none; user-select: none; }
+body.pointed { cursor: default; }
+* { box-sizing: border-box; }
+
+/* One line, cut there with « … »; `.lines`: several */
+.line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.lines { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; }
+
+.icon { display: block; -webkit-flex: none; flex: none; overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.icon.filled { fill: currentColor; }
+.logo { position: absolute; }
+.logo rect { fill: #0071e3; }
+.logo path { fill: none; stroke: #fff; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+.face { position: absolute; border-radius: 50%; background: #5856d6; color: #fff; font-weight: 600; text-align: center; }
+.picture { opacity: 0; transition: opacity .12s; }
+.picture.there { opacity: 1; }
+
+.facts { display: flex; align-items: center; height: 36px; font-size: 27px; font-weight: 500; line-height: 36px; white-space: nowrap; }
+.facts .rating { display: flex; align-items: center; margin-left: 14px; }
+.facts .rating:first-child { margin-left: 0; }
+.facts .rating .icon { margin-right: 8px; }
+
+/* What comes at once shows nothing of this */
+.waiting { opacity: 0; animation: slow 0s .3s forwards; }
+.waiting > div { position: absolute; border-radius: 22px; background: ink(fill); animation: breath .9s ease-in-out infinite alternate; }
+@keyframes slow { to { opacity: 1; } }
+@keyframes breath { to { opacity: .5; } }
+@keyframes come { from { opacity: 0; } }

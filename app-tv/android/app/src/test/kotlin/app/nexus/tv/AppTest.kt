@@ -59,7 +59,7 @@ class AppTest {
         fun channel(id: String, title: String) = """{"id":"$id","act":"channel","type":"channel","title":"$title","sub":"France","status":"online","favorite":false}"""
         val menu = listOf("recherche", "accueil", "films", "iptv", "reglages").joinToString { """{"id":"$it","label":"${it.replaceFirstChar(Char::uppercase)}"}""" }
         nexus.says["POST /api/auth/refresh"] = { """{"accessToken":"a"}""" }
-        nexus.says["POST /api/tv/start"] = { """{"user":{"name":"Alice","initial":"A"},"menu":[$menu],"home":"accueil","addresses":["${nexus.address}"],"update":$update}""" }
+        nexus.says["POST /api/tv/start"] = { """{"user":{"name":"Alice","initial":"A"},"menu":[$menu],"home":"accueil","search":"Film, série, anime…","addresses":["${nexus.address}"],"update":$update}""" }
         nexus.says["GET /api/tv/page/accueil"] = {
             """{"title":"Accueil","hero":[${card("f1", "Dune", ""","favorite":false,"facts":"2024 · 2 h 46"""")},${card("f2", "Arrival")}],
             "shelves":[{"id":"suite","title":"Reprendre","style":"wide","items":[{"id":"s1","act":"play","title":"Frieren","sub":"S1, É4","episodeId":"e4","progress":0.4}]},
@@ -357,6 +357,7 @@ class AppTest {
         opened()
         app.openPage("recherche")
         assertTrue(app.screen is Search)
+        assertEquals("Film, série, anime…", app.searched)
         press(Key.Ok)
         app.type('N')
         until("the question") { nexus.asked("GET /api/tv/search?q=an").isNotEmpty() }

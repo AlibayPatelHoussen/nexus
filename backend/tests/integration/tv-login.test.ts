@@ -247,7 +247,9 @@ describe('codes and names', () => {
     expect(readTv({ platform: 'fridge', name: 'BRAVIA', model: 'bravia', app: '<script>' }))
       .toEqual({ platform: 'android', name: null, model: 'bravia', app: null })
     expect(readTv({ name: 'x'.repeat(500) }).name).toHaveLength(60)
+    expect(readTv({ platform: 'web', model: 'LG 55UM7100' })).toMatchObject({ platform: 'web', model: 'LG 55UM7100' })
     expect(tvLabel({ platform: 'android', name: null, model: null })).toBe('Android TV')
+    expect(tvLabel({ platform: 'web', name: null, model: null })).toBe('LG/Samsung TV')
   })
 
   it('knows the network of an address', () => {

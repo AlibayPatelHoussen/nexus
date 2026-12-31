@@ -102,7 +102,7 @@ describe('the app opens', () => {
   it('its menu holds what the account has, and what it can play is kept with its session', async () => {
     const start = await data(post('/api/tv/start', { app: '1.2.0', caps: ROKU }))
     expect(start.menu.map((m: { id: string }) => m.id)).toEqual(expect.arrayContaining(['recherche', 'accueil', 'films', 'series', 'youtube', 'liste', 'iptv', 'reglages']))
-    expect(start).toMatchObject({ home: 'accueil', user: { name: 'tv-alice', initial: 'T' } })
+    expect(start).toMatchObject({ home: 'accueil', user: { name: 'tv-alice', initial: 'T' }, search: 'Film, série, chaîne…' })
     const { rows } = await query(`SELECT t.app_version, t.caps FROM tv_devices t JOIN refresh_tokens r ON r.id = t.session_id WHERE r.user_id = $1`, [me])
     expect(rows[0]).toMatchObject({ app_version: '1.2.0', caps: { containers: ['mp4', 'mkv'], video: ['h264'], audio: ['aac', 'mp3', 'ac3'], height: 1080 } })
   })
@@ -113,13 +113,25 @@ describe('the app opens', () => {
       const t = await television(other)
       const start = await data(post('/api/tv/start', {}, t))
       expect(start.menu.map((m: { id: string }) => m.id)).toEqual(['recherche', 'iptv', 'reglages'])
-      expect(start.home).toBe('iptv')
+      expect(start).toMatchObject({ home: 'iptv', search: 'Nom de la chaîne…' })
       expect((await get('/api/tv/page/films', t)).status).toBe(403)
       expect((await get(`/api/tv/title/${id.film}`, t)).status).toBe(403)
       expect((await post('/api/tv/play', { id: id.film }, t)).status).toBe(403)
       expect((await post('/api/tv/favorite', { id: id.film, on: true }, t)).status).toBe(403)
       expect(await data(get('/api/tv/search?q=rivage', t))).toMatchObject({ shelves: [], empty: 'Aucun résultat pour « rivage »' })
     } finally { await query('UPDATE users SET can_media = TRUE WHERE id = $1', [other]); forgetSessions() }
+  })
+
+  it('« Médias »: everything but the IPTV', async () => {
+    await query('UPDATE users SET can_iptv = FALSE WHERE id = $1', [other])
+    try {
+      const t = await television(other)
+      const start = await data(post('/api/tv/start', {}, t))
+      expect(start.menu.map((m: { id: string }) => m.id)).not.toContain('iptv')
+      expect(start).toMatchObject({ home: 'accueil', search: 'Film, série, anime…' })
+      expect((await get('/api/tv/page/iptv', t)).status).toBe(403)
+      expect((await data(get('/api/tv/search?q=rivage', t))).shelves).toHaveLength(1)
+    } finally { await query('UPDATE users SET can_iptv = TRUE WHERE id = $1', [other]); forgetSessions() }
   })
 
   it('without a session, nothing', async () => {

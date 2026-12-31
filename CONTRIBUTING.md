@@ -46,6 +46,9 @@ npm test --workspace=backend
 # Frontend only
 npm test --workspace=frontend
 
+# The page of the LG and Samsung televisions only
+npm test --workspace=app-tv/web
+
 # Watch mode
 npm run test:watch --workspace=frontend
 ```

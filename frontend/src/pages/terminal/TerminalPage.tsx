@@ -393,7 +393,7 @@ export default function TerminalPage() {
   return (
     <>
       {/* The room AppShell leaves above the tab bar, to the pixel: only the terminal scrolls, never the page */}
-      <div ref={frame} style={{ height: phone ? 'calc(100dvh - var(--tabbar-h) - var(--tabbar-bottom) - 16px)' : '100%' }}>
+      <div ref={frame} style={{ height: phone ? 'calc(100dvh - var(--banner-h) - var(--tabbar-h) - var(--tabbar-bottom) - 16px)' : 'calc(100% - var(--banner-h))' }}>
         <div className="relative flex flex-col" style={room && !fullscreen ? { top: room.top, height: room.height } : { height: '100%' }}>
           <Page
             title="Terminal"

@@ -200,10 +200,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   browser (host only). Their logo, when none is given: the same channel (name without HD/FHD, same country) in the
   catalogue, else in iptv-org's whole database (`logo_index`, kept in `iptv_meta('logos')` at each refresh).
 - **TV apps** (`app-tv/`: `README.md` plan, `DESIGN.md` the look approved by the owner, `API.md` the contract; Roku in BrightScript, Google TV /
-  Android TV in Kotlin): only the media that can be watched, the IPTV and a small settings screen. The server prepares the screens, French texts
+  Android TV in Kotlin, LG / Samsung a page in TypeScript): only the media that can be watched, the IPTV and a small settings screen. The server prepares the screens, French texts
   included (`routes/tv.ts`, `services/tv/`: `pages.ts` shelves, `title.ts`, `play.ts` — the file as it is when the television reads it, its `caps` sent at
   `/api/tv/start` and kept in `tv_devices.caps`, else remux / transcode —, `live.ts`, `cues.ts` subtitles drawn by the apps, `pictures.ts` pictures cut and rounded,
-  `choices.ts` language per account in `tv_choices`): a change there reaches both apps without a new version of them, so an answer keeps the shape
+  `choices.ts` language per account in `tv_choices`): a change there reaches the three apps without a new version of them, so an answer keeps the shape
   of `API.md`. Sign-in by a code (`services/tv/login.ts`, `routes/tvAuth.ts`, migration 035; the phone's side `pages/tv/`, « Réglages › Télévision »): a device
   session of its own (`tv_devices`, 180 days sliding) which only reaches `TV_PATHS` (`middleware/auth.ts`) and never has an admin's rights.
   Roku app (`app-tv/roku/`, its README: what a Roku does its own way): given by `services/tv/app.ts` as a .zip with `nexus.json` (`addresses`, home first;
@@ -216,6 +216,11 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   version (`dist/build-info.json` `tvAndroid`, `services/tv/android.ts`), given with its addresses inside and signed there (`apk.ts`, APK signature v2, key sealed in
   `app_settings('tv_android')`: lost = the televisions install it again); `versionCode` never moves. A new television takes it at a short address (`POST /api/tv/app/link` →
   `/tv/<6 digits>`, an hour). Checks: `./gradlew lintRelease testDebugUnitTest assembleRelease` (Android SDK), then `dev/television.mjs` on a virtual Android TV (the CI's; without KVM it runs too, slowly: `SLOW=2`). On no store, never (the owner's choice).
+  LG / Samsung app (`app-tv/web/`, workspace `@nexus/tv-web`, its README; Preact, hls.js): a page given at `/tele/` (`services/tv/web.ts`, `routes/tvWeb.ts`, its own CSP:
+  http at home), opened by « Media Station X », an app of their stores where the address is typed once (`/msx/start.json`, then `/msx/nexus.json` at each start; `POST /msx/stay`:
+  back there without Nexus opening again), or by the television's own browser (`toTele`; `/?web` = the usual interface). Built by `deploy.sh`; `data-build` = its version, an older page
+  loads itself again. Written for browsers that never change (Chromium 38, LG of 2016): no `var()` / `grid` / `gap`, colours `ink(…)`, what a language lacks in `src/old.ts`;
+  what each year plays: `src/player/caps.ts`. `npm run lint|typecheck|test --workspace=app-tv/web`, every screen in pictures `node app-tv/web/dev/television.mjs`, « LG / Samsung app » in `e2e/run.mjs`.
 - **Transfers** (Aperçu › Transferts, admins): `services/transfers.ts` + `routes/transfers.ts` keep files sent from one
   device in `TRANSFERS_DIR` (default `transfers/` of the installation, out of Git and backups) under their id, 7 days
   (`TRANSFERS_KEEP_DAYS`); socket namespace `/transfers` (`transfer:added` / `transfer:removed`, the sending page knows

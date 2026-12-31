@@ -65,7 +65,7 @@ CREATE INDEX IF NOT EXISTS idx_refresh_user ON refresh_tokens(user_id);
 -- others, plus this row (it only opens the media and the IPTV, whatever the account)
 CREATE TABLE IF NOT EXISTS tv_devices (
   session_id  UUID PRIMARY KEY REFERENCES refresh_tokens(id) ON DELETE CASCADE,
-  platform    VARCHAR(20) NOT NULL,    -- roku, android
+  platform    VARCHAR(20) NOT NULL,    -- roku, android, web (LG and Samsung)
   name        VARCHAR(60),             -- « Salon »
   model       VARCHAR(60),             -- « Roku Express 4K »
   app_version VARCHAR(20),

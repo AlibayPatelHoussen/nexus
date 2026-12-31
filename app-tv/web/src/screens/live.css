@@ -1,0 +1,24 @@
+/* Before the picture */
+.unseen { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; }
+.live-logo { position: absolute; left: 768px; top: 262px; width: 384px; height: 186px; object-fit: contain; }
+.live-word { position: absolute; left: 460px; top: 486px; width: 1000px; color: rgba(255, 255, 255, .76); font-size: 29px; line-height: 42px; text-align: center; -webkit-line-clamp: 3; }
+
+/* Over a video: gone after a while, the pointer brings them back */
+.wakes, .controls { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.controls { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
+.controls.on { opacity: 1; visibility: visible; transition: opacity .2s; }
+.controls { pointer-events: none; }
+.controls .button, .controls .card, .controls .bar-hand { pointer-events: auto; }
+
+.live-night { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: linear-gradient(to top, rgba(0, 0, 0, .92), rgba(0, 0, 0, .76) 26%, rgba(0, 0, 0, .3) 48%, rgba(0, 0, 0, 0) 64%); }
+.live-head { position: absolute; left: 96px; top: 638px; color: #fff; }
+.live-head.on-air { top: 598px; }
+.live-sub { position: relative; top: 4px; margin-left: 18px; opacity: .88; font-size: 26px; font-weight: 500; line-height: 34px; white-space: nowrap; }
+.pill { display: inline-block; height: 42px; padding: 0 18px; border-radius: 21px; background: rgba(255, 255, 255, .18); color: #fff; font-size: 23px; font-weight: 700; line-height: 42px; vertical-align: top; white-space: nowrap; }
+.pill.live { background: #d70015; letter-spacing: .02em; }
+.pill i { display: inline-block; width: 11px; height: 11px; margin: 0 10px 2px 0; border-radius: 50%; background: #fff; }
+.live-title { position: absolute; left: -1px; top: 56px; width: 1230px; font-size: 64px; font-weight: 700; line-height: 74px; letter-spacing: -.03em; }
+.live-now, .live-label { position: absolute; left: 96px; color: #fff; opacity: .88; font-size: 26px; }
+.live-now { top: 734px; width: 1230px; font-weight: 500; line-height: 34px; }
+.live-label { top: 796px; width: 1400px; font-weight: 600; line-height: 32px; }
+.live-buttons { position: absolute; right: 96px; top: 688px; }

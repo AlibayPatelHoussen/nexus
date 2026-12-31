@@ -21,6 +21,8 @@ export interface TvCaps {
   height: number
   /** HEVC inside a converted stream (HLS in MPEG-TS): Android's player, not Roku's */
   tsHevc: boolean
+  /** It turns on the sound track asked in a file with several (an LG or a Samsung before 2020 plays the first one) */
+  tracks: boolean
 }
 
 const words = (raw: unknown, known: string[], least: string[]): Set<string> => {
@@ -38,6 +40,7 @@ export function readCaps(raw: unknown): TvCaps {
     audio: words(c.audio, AUDIO, ['aac', 'mp3']),
     height: Number.isFinite(height) ? Math.min(Math.max(height, 480), 4320) : 1080,
     tsHevc: c.tsHevc === true,
+    tracks: c.tracks !== false,
   }
 }
 
@@ -95,6 +98,7 @@ export function decideTv(p: ProbeResult, file: string, caps: TvCaps, audio = 0, 
   const v = p.streams.find((s) => s.codec_type === 'video')
   const audios = p.streams.filter((s) => s.codec_type === 'audio')
   const a = audios[audio] ?? audios[0]
+  const heard = caps.tracks || !a || a === audios[0]
   const seconds = Number(p.format.duration)
   const container = containerOf(p, file)
   const sound = a ? audioWord(a) : null
@@ -107,7 +111,7 @@ export function decideTv(p: ProbeResult, file: string, caps: TvCaps, audio = 0, 
   // (a little above: 1088 lines, a 2.39 film slightly wider than the screen)
   const seen = !!word && caps.video.has(word) && base.height <= caps.height * 1.05
   const can: Record<TvMode, boolean> = {
-    direct: caps.containers.has(container) && (!v || seen) && (!sound || caps.audio.has(sound)),
+    direct: caps.containers.has(container) && (!v || seen) && (!sound || caps.audio.has(sound)) && heard,
     remux: seen && (word === 'h264' || (caps.tsHevc && (word === 'hevc' || word === 'hevc10'))),
     transcode: !!v,
   }

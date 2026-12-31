@@ -1,0 +1,9 @@
+.keyboard { position: absolute; }
+.field { position: absolute; left: 0; top: 0; width: 586px; height: 84px; padding-left: 32px; border-radius: 42px; display: flex; align-items: center; background: ink(fill); color: ink(label2); font-size: 30px; font-weight: 500; line-height: 84px; white-space: nowrap; }
+.field .icon { margin-right: 20px; }
+.field .typed { color: ink(label); font-size: 32px; font-weight: 600; }
+.field .caret { width: 3px; height: 38px; margin-right: -3px; background: #0091ff; }
+.key { position: absolute; height: 80px; border-radius: 24px; background: ink(fill); color: ink(label); font-size: 33px; font-weight: 600; line-height: 80px; text-align: center; transition: transform .1s cubic-bezier(.215, .61, .355, 1); }
+.key.wide { font-size: 27px; }
+.key.lit { z-index: 1; transform: scale(1.12); background: ink(focus); box-shadow: 0 18px 34px rgba(0, 0, 0, .45); color: ink(front); }
+.key.wide.lit { transform: scale(1.05); }

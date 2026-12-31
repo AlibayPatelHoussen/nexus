@@ -1,7 +1,7 @@
 # Nexus on television: the design
 
 Drawn on 1920 × 1080, seen from three metres. The look is the web app's (iOS 26 / macOS 26 « Liquid Glass », Apple TV)
-with what a Roku and an Android TV can both draw: still pictures, gradients, round shapes, translucent capsules with a
+with what a Roku, an Android TV and the old browser of an LG can all draw: still pictures, gradients, round shapes, translucent capsules with a
 bright edge. **No live blur**, and a panel that opens is opaque.
 
 Font: Inter (SIL Open Font License). Icons: Lucide (ISC). Sizes below are pixels at 1920 × 1080, texts as
@@ -35,6 +35,9 @@ One element has the focus and there is no doubt which: it grows, gets the 5 px r
 light on its top left corner too). A row keeps its place when it is left; a shelf slides under the focus. Back closes
 the panel, the player, the title, then leads to the menu; from the menu it leaves the app.
 
+With a pointer (LG's remote control, the browser of a Samsung), what is pointed at has the focus and a click presses it; the
+page only moves with the wheel or the arrows.
+
 ## Pieces
 
 | | |
@@ -62,8 +65,8 @@ the panel, the player, the title, then leads to the menu; from the menu it leave
 | [Langue](maquettes/06-langue.webp) | panel right 54, 620 wide, options 72 high; « Gardé pour tous les épisodes de la série. » The bar and the titles leave meanwhile; the subtitles stay, next to it (326 to the left) |
 | [IPTV](maquettes/07-iptv.webp) | title 34, « Catégories », « Pays »; shelves 144 / 506 / 854; « Récemment regardées », « Favoris », one per priority country with its flag |
 | [Direct](maquettes/08-direct.webp) | « EN DIRECT », line, name 64/74, the next channels in a row (256 × 144) to go from one to the next without leaving, heart, « Toutes les chaînes » |
-| [Recherche](maquettes/09-recherche.webp) | the app's own keyboard a–z 0–9 (keys 86 × 80, six a line), the remote's microphone too; « Films et séries », « Chaînes » as one types |
-| [Réglages](maquettes/10-reglages.webp) | Auto / Clair / Sombre (cards 440 × 248), the account, « Se déconnecter », version |
+| [Recherche](maquettes/09-recherche.webp) | the app's own keyboard a–z 0–9 (keys 86 × 80, six a line), the remote's microphone too; « Films et séries », « Chaînes » as one types; the empty field says what the account can look for |
+| [Réglages](maquettes/10-reglages.webp) | Auto / Clair / Sombre (cards 440 × 248), the account, « Se déconnecter », version; on an LG or a Samsung « Changer d'adresse » before it |
 | [Connexion](maquettes/11-connexion.webp) | the code (tiles 108 × 138), the QR code (420), « Changer d'adresse » |
 | [Clair](maquettes/12-clair.webp) | the same, light: blue ring and blue focused button |
 
