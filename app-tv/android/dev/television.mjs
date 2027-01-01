@@ -36,7 +36,7 @@ const alice = () => login('alice', 'User12345')
 // ── The television: what it shows, what it says ──────
 let n = 0
 const shot = (name) => fs.writeFileSync(`${OUT}/${String(++n).padStart(2, '0')}-${name}.png`, adb('exec-out', 'screencap', '-p'))
-const KEYS = { up: 19, down: 20, left: 21, right: 22, ok: 23, back: 4, play: 85 }
+const KEYS = { up: 19, down: 20, left: 21, right: 22, ok: 23, back: 4, pause: 127 }
 const keys = async (list, settle = 900) => {
   for (const one of list.split(',')) {
     const [name, times = 1] = one.split('*')
@@ -92,7 +92,7 @@ async function page(name) {
   if (on !== name) throw new Error(`the menu is on ${on}, not ${name}`)
   await keys('ok', 2500)
 }
-const ofAlice = (table, more = '') => Number(sql(`SELECT count(*) FROM ${table} t JOIN users u ON u.id = t.user_id WHERE u.username = 'alice' ${more}`))
+const ofAlice = (table, more = '', what = 'count(*)') => Number(sql(`SELECT ${what} FROM ${table} t JOIN users u ON u.id = t.user_id WHERE u.username = 'alice' ${more}`))
 
 const steps = {
   async library() {
@@ -164,10 +164,14 @@ const steps = {
     await keys('ok', 1000)
     await until('the channel', () => ofAlice('iptv_history') > 0, 60)
     await sleep(3000 * SLOW); shot('channel')
-    // Its controls gone, an arrow shows the channels around, and nothing more
-    await sleep(4000 * SLOW); await keys('up', 1500); shot('around')
-    if (ofAlice('iptv_history') !== 1) throw new Error('another channel without « OK »')
-    return 'a channel played'
+    // Paused (nothing can be heard here while it plays), its controls put away: an arrow shows the channels around, and nothing more
+    const around = /EN PAUSE.*Érable TV\. /, heard = async () => (await said()).join(' | ')
+    const asked = () => ofAlice('iptv_history', '', 'sum(plays)'), once = asked()
+    await until('the channel, paused', async () => { await keys('pause'); return around.test(await heard()) })
+    await keys('back'); await until('the channel alone', async () => !around.test(await heard()))
+    await keys('up'); await hears(around); shot('around')
+    if (asked() !== once) throw new Error('a channel asked without « OK »')
+    return 'a channel played, the ones around shown with an arrow'
   },
 
   /** Another version on the server: the television says so, sends the person to where it is allowed, then goes on by itself */
