@@ -6,5 +6,6 @@
 .bar-hand { position: absolute; left: 96px; top: 852px; width: 1728px; height: 48px; }
 .bar-time, .bar-right { position: absolute; top: 904px; color: #fff; white-space: nowrap; }
 .bar-time { font-size: 28px; font-weight: 600; line-height: 36px; }
+.bar-time span { margin-left: 18px; opacity: .9; font-size: 26px; font-weight: 500; }
 .bar-right { right: 96px; opacity: .9; font-size: 26px; font-weight: 500; line-height: 34px; }
 .moment { position: absolute; border-radius: 20px; box-shadow: 0 0 0 4px #fff, 0 30px 90px rgba(0, 0, 0, .55); }

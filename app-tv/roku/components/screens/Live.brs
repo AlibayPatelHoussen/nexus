@@ -31,7 +31,7 @@ end sub
 
 sub enter(first as dynamic)
   if first <> true then return
-  tune(m.top.params.card, 0)
+  tune(m.top.params.card)
 end sub
 
 sub leave(_last as dynamic)
@@ -42,8 +42,8 @@ end sub
 
 ' ── A channel ───────────────────────────────────────────
 
-' Its name shows at once; `wait`: seconds before Nexus is asked (several channels passed one after the other)
-sub tune(card as object, wait as float)
+' (its name shows at once)
+sub tune(card as object)
   halt()
   m.card = card
   m.stumbles = 0
@@ -54,11 +54,11 @@ sub tune(card as object, wait as float)
   programme(invalid, invalid)
   toRow()
   wake()
-  if wait > 0 then later("load", wait, "load") else load()
+  look([])
 end sub
 
 sub halt()
-  for each timer in ["load", "silence", "stall", "programme"]
+  for each timer in ["silence", "stall", "programme"]
     never(timer)
   end for
   m.asked = invalid
@@ -71,10 +71,6 @@ sub halt()
   m.wait.visible = true
   m.word.text = "Connexion à la chaîne…"
   status()
-end sub
-
-sub load()
-  look([])
 end sub
 
 ' tried: the streams that did not play
@@ -271,7 +267,7 @@ end sub
 sub onChannel()
   card = m.row.chosen.card
   if card.id <> m.card.id or m.down then
-    tune(card, 0)
+    tune(card)
   else if m.started then
     hide()
   end if
@@ -282,7 +278,7 @@ sub onButton()
   if id = "all" then
     m.top.go = { page: "iptv" }
   else if id = "retry" then
-    tune(m.card, 0)
+    tune(m.card)
   else if id = "heart" then
     m.favorite = not m.favorite
     dressButtons()
@@ -290,15 +286,6 @@ sub onButton()
     if m.favorite then m.top.go = { say: "Ajoutée aux favoris" } else m.top.go = { say: "Retirée des favoris" }
   end if
   if id = "heart" then wake()
-end sub
-
-' Up and down without the controls: the channel before, the one after
-sub zap(by as integer)
-  place = placeInRow()
-  if place < 0 then return
-  row = m.row.rows.getChild(0)
-  n = row.getChildCount()
-  tune(row.getChild((place + by + n) mod n).card, 0.5)
 end sub
 
 ' A pause of a live: from the same picture if it was short, from now on otherwise
@@ -311,7 +298,7 @@ sub toggle()
   else if nowSeconds() - m.since < 20 then
     m.video.control = "resume"
   else
-    tune(m.card, 0)
+    tune(m.card)
     return
   end if
   status()
@@ -325,11 +312,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
     hide()
   else if key = "play" then
     toggle()
-  else if not m.awake and key = "up" then
-    zap(-1)
-  else if not m.awake and key = "down" then
-    zap(1)
   else
+    ' Hidden, they come back first, whatever the key: on the channels around, « OK » to change
     if m.awake and key = "up" then m.zone = "buttons"
     if m.awake and key = "down" then m.zone = "row"
     wake()

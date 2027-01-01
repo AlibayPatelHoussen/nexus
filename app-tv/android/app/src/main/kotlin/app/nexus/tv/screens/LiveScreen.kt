@@ -270,7 +270,7 @@ class LiveScreen(app: App, first: Card, private val from: String?) : Screen(app)
         awake = false
     }
 
-    /** Up and down without the controls: the channel before, the one after */
+    /** The keys made for it: the channel before, the one after */
     private fun zap(by: Int) {
         val place = near.indexOfFirst { it.id == card.id }
         if (place < 0) wake() else tune(near[(place + by + near.size) % near.size], 500)
@@ -294,9 +294,7 @@ class LiveScreen(app: App, first: Card, private val from: String?) : Screen(app)
             key == Key.Stop -> app.close()
             key == Key.ChannelUp || key == Key.Previous -> zap(-1)
             key == Key.ChannelDown || key == Key.Next -> zap(1)
-            !awake && key == Key.Up -> zap(-1)
-            !awake && key == Key.Down -> zap(1)
-            !awake -> wake()
+            !awake -> wake() // (any arrow: on the channels around, « OK » to change)
             if (onButtons) buttons.press(key) else row.press(key) -> if (awake) wake()
             else -> {
                 if (key == Key.Up) onButtons = true

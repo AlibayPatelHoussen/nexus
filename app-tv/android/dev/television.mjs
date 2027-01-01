@@ -147,9 +147,16 @@ const steps = {
     await hears(/Films et séries/, 20)
     await keys('right*6', 600); shot('search')
     await keys('ok', 2500); await keys('ok', 3000); shot('converting')
-    await until('the converted film', () => ofAlice('watch_history', `AND t.media_item_id = '${id}' AND t.progress > 5`) > 0, 90)
+    const at = (where) => ofAlice('watch_history', `AND t.media_item_id = '${id}' AND t.progress ${where}`) > 0
+    await until('the converted film', () => at('> 5'), 90)
     shot('converted')
-    return `« ${title} »: ${what} converted while it played`
+    // Paused, its start chosen with an arrow: « OK » goes there
+    await keys('ok', 300); await keys('left*4', 300)
+    await hears(/0:00, OK pour y aller/); shot('choosing')
+    if (!at('> 5')) throw new Error('gone back without « OK »')
+    await keys('ok*2', 300) // (the second one a pause, which keeps its moment)
+    await until('the film again from its start', () => at('< 9'))
+    return `« ${title} »: ${what} converted while it played, its start chosen with an arrow then « OK »`
   },
 
   async channel() {
@@ -157,6 +164,9 @@ const steps = {
     await keys('ok', 1000)
     await until('the channel', () => ofAlice('iptv_history') > 0, 60)
     await sleep(3000 * SLOW); shot('channel')
+    // Its controls gone, an arrow shows the channels around, and nothing more
+    await sleep(4000 * SLOW); await keys('up', 1500); shot('around')
+    if (ofAlice('iptv_history') !== 1) throw new Error('another channel without « OK »')
     return 'a channel played'
   },
 

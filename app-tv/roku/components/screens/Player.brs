@@ -30,6 +30,7 @@ sub init()
   m.playing = false ' a video was given to the television, and did not fail
   m.paused = false
   m.jump = invalid ' the moment being chosen
+  m.replaying = false ' by the key that goes back by itself
   m.landing = invalid ' the moment asked of the video, not there yet
   m.at = 0.0
   m.total = 0.0
@@ -167,7 +168,6 @@ sub start()
 end sub
 
 sub stopVideo()
-  never("land")
   never("prepare")
   never("previews")
   m.waited = invalid
@@ -398,7 +398,9 @@ sub wake()
   end if
   showSubs()
   toZone(m.zone)
-  later("hide", 4, "hideLater")
+  wait = 4
+  if m.jump <> invalid then wait = 10 ' (the time to look at the pictures)
+  later("hide", wait, "hideLater")
 end sub
 
 sub showSubs()
@@ -406,11 +408,12 @@ sub showSubs()
 end sub
 
 sub hideLater()
-  if m.started and not m.paused and m.jump = invalid and not m.bar.waiting and not m.panel.open and not m.episodes.open then hide()
+  if m.started and not m.paused and not m.bar.waiting and not m.panel.open and not m.episodes.open then hide()
 end sub
 
 sub hide()
   never("hide")
+  forget()
   m.awake = false
   m.zone = "bar"
   m.bar.lit = true
@@ -420,6 +423,7 @@ sub hide()
 end sub
 
 sub toZone(zone as string)
+  if zone = "buttons" then forget()
   m.zone = zone
   m.bar.lit = zone = "bar"
   if m.panel.open or m.episodes.open then return
@@ -443,6 +447,7 @@ end sub
 
 sub openPanel()
   if m.play = invalid or m.play.panel.count() = 0 then return
+  forget()
   m.panel.setFields({ sections: m.play.panel, hint: some(m.play.hint) })
   m.panel.open = true
   m.awake = false
@@ -450,9 +455,18 @@ sub openPanel()
   glide("over", 0.2, [[m.over, "opacity", 0.0]])
 end sub
 
+' « OK »: to the moment chosen, and on from there; else a pause, or its end
+sub ok()
+  if m.jump = invalid then
+    toggle()
+  else
+    land()
+    if m.paused then toggle()
+  end if
+end sub
+
 sub toggle()
   if not m.started then return
-  if m.jump <> invalid then land()
   m.paused = not m.paused
   m.bar.paused = m.paused
   if m.paused then
@@ -466,31 +480,47 @@ end sub
 
 ' ── Jumps ───────────────────────────────────────────────
 
+' A moment is chosen, and nothing more: « OK » goes there. Left (Back, another button, ten seconds without a key), it is forgotten
 sub hop(seconds as float)
+  never("land")
+  m.replaying = false
   if not m.started or m.total <= 0 then return
   if m.jump = invalid then m.jump = m.at
   m.jump = clamp(m.jump + seconds, 0, m.total - 2)
   m.bar.setFields({ at: m.jump, jumping: true })
+  m.zone = "bar"
   showSubs() ' (the picture of the moment stands there)
   wake()
-  later("land", 0.8, "land")
+end sub
+
+' « Instant replay »: on a Roku, this key goes back by itself (three times in a row: 30 s, once)
+sub replay()
+  alone = m.jump = invalid or m.replaying
+  hop(-10)
+  m.replaying = alone
+  if alone then later("land", 0.8, "land")
+end sub
+
+sub forget()
+  never("land")
+  if m.jump = invalid then return
+  m.jump = invalid
+  m.bar.setFields({ jumping: false, at: m.at })
+  showSubs()
 end sub
 
 sub land()
-  never("land")
   if m.jump = invalid then return
   target = m.jump
-  m.jump = invalid
-  m.bar.jumping = false
-  showSubs()
+  m.at = target
+  forget()
+  wake()
   spot = target - m.play.offset
   if m.play.conversion <> invalid and (spot < 0 or (m.video.duration > 0 and spot > m.video.duration)) then
     ' Outside of what is converted so far: converted again from there
-    m.at = target
     begin({ position: target, version: m.play.version })
   else
     m.landing = target
-    m.at = target
     m.video.seek = spot
     later("landed", 6, "onLanded")
   end if
@@ -528,19 +558,15 @@ function onKeyEvent(key as string, press as boolean) as boolean
     wake() ' (the last button of its side)
   else if key = "back" then
     if m.jump <> invalid then
-      never("land")
-      m.jump = invalid
-      showSubs()
-      m.bar.setFields({ jumping: false, at: m.at })
+      forget()
+      wake()
     else if m.awake and m.started then
       hide()
     else
       return false ' leaves the video
     end if
-  else if key = "play" then
-    toggle()
-  else if key = "OK" then
-    if m.jump <> invalid and not m.paused then land() else toggle()
+  else if key = "OK" or key = "play" then
+    ok()
   else if key = "left" then
     hold(key, -10)
   else if key = "right" then
@@ -550,7 +576,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
   else if key = "fastforward" then
     hold(key, 30)
   else if key = "replay" then
-    hop(-10)
+    replay()
   else if key = "options" then
     openPanel()
   else if key = "down" then

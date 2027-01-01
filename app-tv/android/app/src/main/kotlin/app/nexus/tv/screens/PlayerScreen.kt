@@ -105,7 +105,6 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
     private var words: Job? = null
     private var pictures: Job? = null
     private var watch: Job? = null
-    private var landingSoon: Job? = null
     private var landed: Job? = null
     private var stalled: Job? = null
     private var hiding: Job? = null
@@ -115,7 +114,7 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
         panel.open -> panel.spoken
         episodes.open -> episodes.spoken
         awake && onButtons -> buttons.spoken
-        else -> if (bar.paused) "En pause" else ""
+        else -> bar.spoken
     }
 
     override fun enter(first: Boolean) {
@@ -253,7 +252,7 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
     }
 
     private fun stopVideo() {
-        for (job in listOf(landingSoon, landed, preparing, pictures, watch, stalled)) job?.cancel()
+        for (job in listOf(landed, preparing, pictures, watch, stalled)) job?.cancel()
         playing = false
         started = false
         jump = null
@@ -399,8 +398,8 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
         }
         hiding?.cancel()
         hiding = scope.launch {
-            delay(4000)
-            if (started && !paused && jump == null && !bar.waiting && !panel.open && !episodes.open) hide()
+            delay(if (jump == null) 4000 else 10_000) // (the time to look at the pictures)
+            if (started && !paused && !bar.waiting && !panel.open && !episodes.open) hide()
         }
     }
 
@@ -408,6 +407,7 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
         hiding?.cancel()
         awake = false
         onButtons = false
+        forget()
     }
 
     private fun press(button: String) {
@@ -423,12 +423,13 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
 
     private fun openPanel() {
         val said = play ?: return
-        if (said.panel.isNotEmpty()) panel.show(said.panel, said.hint)
+        if (said.panel.isEmpty()) return
+        forget()
+        panel.show(said.panel, said.hint)
     }
 
-    private fun toggle(to: Boolean = !paused) {
+    private fun toggle(to: Boolean) {
         if (!started) return
-        if (jump != null) land()
         if (to != paused) {
             paused = to
             bar.paused = to
@@ -440,27 +441,30 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
 
     // ── Jumps ───────────────────────────────────────────
 
+    /** A moment is chosen, and nothing more: « OK » goes there. Left (Back, the buttons, ten seconds without a key), it is forgotten */
     private fun hop(seconds: Int) {
         if (!started || total <= 0) return
         val to = ((jump ?: at) + seconds).coerceIn(0.0, maxOf(0.0, total - 2))
         jump = to
         bar.at = to
         bar.jumping = true
+        onButtons = false
         wake()
-        landingSoon?.cancel()
-        landingSoon = scope.launch {
-            delay(800)
-            land()
-        }
     }
 
-    private fun land() {
-        landingSoon?.cancel()
-        val target = jump ?: return
-        val said = play ?: return
+    private fun forget() {
+        if (jump == null) return
         jump = null
         bar.jumping = false
+        bar.at = at
+    }
+
+    /** To the moment chosen; false: none was */
+    private fun land(): Boolean {
+        val target = jump ?: return false
+        val said = play ?: return false
         at = target
+        forget()
         val spot = target - said.offset
         if (said.conversion != null && (spot < 0 || (video.duration > 0 && spot > video.duration))) {
             // Outside of what is converted so far: converted again from there
@@ -474,6 +478,7 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
                 landing = null
             }
         }
+        return true
     }
 
     override fun press(key: Key, held: Int): Boolean {
@@ -485,16 +490,22 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
             Key.Left, Key.Right -> if (awake && onButtons) wake() else hop((if (key == Key.Left) -10 else 10) * faster(held))
             Key.Rewind -> hop(-30 * faster(held))
             Key.Forward -> hop(30 * faster(held))
-            Key.Toggle -> toggle()
-            Key.Play -> toggle(false)
+            // To the moment chosen, and on from there; else a pause, or its end
+            Key.Ok, Key.Toggle -> toggle(!land() && !paused)
+            Key.Play -> {
+                land()
+                toggle(false)
+            }
             Key.Pause -> toggle(true)
             Key.Stop -> app.close()
-            Key.Ok -> if (jump != null && !paused) land() else toggle()
             Key.Next -> play?.next?.let { toEpisode(it.episodeId) } ?: wake()
             Key.Previous -> hop(-total.toInt())
             Key.Panel, Key.Menu -> openPanel()
             Key.Down -> {
-                if (awake && buttons.items.isNotEmpty()) onButtons = true
+                if (awake && buttons.items.isNotEmpty()) {
+                    onButtons = true
+                    forget()
+                }
                 wake()
             }
             Key.Up -> if (awake && !onButtons && started && !paused) {
@@ -514,10 +525,8 @@ class PlayerScreen(app: App, private val id: String, private var episode: String
             panel.open -> panel.leave()
             episodes.open -> episodes.leave()
             jump != null -> {
-                landingSoon?.cancel()
-                jump = null
-                bar.jumping = false
-                bar.at = at
+                forget()
+                wake()
             }
             awake && started -> hide()
             else -> return false

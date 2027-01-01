@@ -2991,6 +2991,11 @@ test('Roku app (app-tv/roku) on a simulator: its code accepted, the pages, « Ma
     await tv.keys('left,ok'); await asks('POST /api/tv/play', 200)
     await asks(/^GET \/api\/files\/(stream|hls|transcode)/, 0)
     await tv.page.waitForFunction(() => document.querySelector('video')?.currentTime > 1, null, { timeout: 12_000 })
+    // Back to the start: chosen with an arrow, and nothing moves before « OK »
+    await tv.keys('left'); await sleep(1000)
+    const reached = await tv.page.evaluate(() => document.querySelector('video').currentTime)
+    assert(reached > 1.5, `gone back without « OK »: ${reached}`)
+    await tv.keys('ok'); await tv.page.waitForFunction((was) => { const now = document.querySelector('video').currentTime; return now > 1 && now < was }, reached, { timeout: 12_000 })
     await tv.keys('back*2'); await asks('POST /api/tv/progress', 500) // (the first hides the controls)
     eq(sql(`SELECT count(*) FROM watch_history w JOIN users u ON u.id = w.user_id WHERE u.username = 'alice' AND w.media_item_id = '${id}'`), '1', 'where the film was left')
 
@@ -3058,7 +3063,10 @@ test('LG / Samsung app (app-tv/web), as Media Station X opens it: its code accep
     // A film that an LG reads, not this browser: it says so, Nexus converts it, also further on
     await search(film('Hevc Test')[1])
     await tv.keys('ok'); await tv.playing()
-    await tv.keys('right*3'); await tv.playing(25)
+    await tv.keys('right*3'); await sleep(1500)
+    const [said, now] = [await tv.said(), await tv.page.evaluate(() => document.querySelector('video').currentTime)]
+    assert(/^0:3\d, OK pour y aller$/.test(said) && now < 15, `only chosen: « ${said} », the film at ${now}`)
+    await tv.keys('ok'); await tv.playing(25)
     assert(tv.asked.some((q) => q.startsWith('GET /api/files/transcode/')), 'converted')
     await tv.shot(`${SHOTS}/tele.png`)
     await tv.keys('back*2'); await sleep(300)
@@ -3066,6 +3074,10 @@ test('LG / Samsung app (app-tv/web), as Media Station X opens it: its code accep
     // A channel
     await tv.keys('left*9,down*9,up,ok'); await tv.until(() => document.querySelector('.iptv-top') && document.querySelector('.card'))
     await tv.keys('ok'); await tv.playing()
+    const tuned = () => tv.asked.filter((q) => q === 'POST /api/tv/live').length, once = tuned()
+    await tv.keys('back'); eq(await tv.said(), '', 'its controls hidden')
+    await tv.keys('up'); await sleep(900)
+    assert(await tv.said(), 'the channels around, with any arrow'); eq(tuned(), once, 'and nothing more')
     await tv.keys('back*2')
 
     // Réglages › « Se déconnecter »: the session is gone, another code on the screen

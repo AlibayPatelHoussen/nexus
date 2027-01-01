@@ -1,5 +1,5 @@
 import type { App } from '../app'
-import { nowSeconds } from '../hours'
+import { nowSeconds, stamp } from '../hours'
 import type { Job } from '../job'
 import type { Key } from '../key'
 import { kept } from '../net/kept'
@@ -9,7 +9,7 @@ import { Buttons, type Button } from '../parts/buttons'
 import { Episodes } from '../parts/episodes'
 import { Notice } from '../parts/notice'
 import { Panel } from '../parts/panel'
-import { PlayBar } from '../parts/playbar'
+import { GO, PlayBar } from '../parts/playbar'
 import { Subtitles } from '../parts/subtitles'
 import { Video, type Told } from '../player/video'
 import { Screen } from '../screen'
@@ -79,7 +79,6 @@ export class PlayerScreen extends Screen {
   private words?: Job
   private pictures?: Job
   private silence?: Job
-  private landingSoon?: Job
   private landed?: Job
   private stalled?: Job
   private hiding?: Job
@@ -99,6 +98,7 @@ export class PlayerScreen extends Screen {
     if (this.notice.shown) return this.notice.spoken
     if (this.panel.opened) return this.panel.spoken
     if (this.episodes.opened) return this.episodes.spoken
+    if (this.jump !== null) return `${stamp(this.jump)}, ${GO}`
     return this.awake && this.onButtons ? this.buttons.spoken : this.paused ? 'En pause' : ''
   }
 
@@ -235,7 +235,7 @@ export class PlayerScreen extends Screen {
   }
 
   private stopVideo() {
-    for (const job of [this.landingSoon, this.landed, this.preparing, this.pictures, this.stalled, this.silence]) job?.cancel()
+    for (const job of [this.landed, this.preparing, this.pictures, this.stalled, this.silence]) job?.cancel()
     clearInterval(this.watch)
     this.playing = this.started = false
     this.jump = this.landing = null
@@ -394,14 +394,20 @@ export class PlayerScreen extends Screen {
     }
     this.hiding?.cancel()
     this.hiding = this.scope.run(async (job) => {
-      await job.wait(4000)
-      if (this.started && !this.paused && this.jump === null && !this.bar.waiting && !this.panel.opened && !this.episodes.opened) this.hide()
+      await job.wait(this.jump === null ? 4000 : 10_000) // (the time to look at the pictures)
+      if (this.started && !this.paused && !this.bar.waiting && !this.panel.opened && !this.episodes.opened) this.hide()
     })
   }
 
   private hide() {
     this.hiding?.cancel()
     this.awake = this.onButtons = false
+    this.forget()
+  }
+
+  private toButtons() {
+    this.onButtons = true
+    this.forget()
   }
 
   private pressed(button: string) {
@@ -414,12 +420,16 @@ export class PlayerScreen extends Screen {
 
   private openPanel() {
     const said = this.play
-    if (said?.panel.length) this.panel.show(said.panel, said.hint)
+    if (!said?.panel.length) return
+    this.forget()
+    this.panel.show(said.panel, said.hint)
   }
 
-  private toggle(to = !this.paused) {
+  /** « OK »: to the moment chosen, and on from there; else a pause, or its end */
+  private ok() { this.toggle(!this.land() && !this.paused) }
+
+  private toggle(to: boolean) {
     if (!this.started) return
-    if (this.jump !== null) this.land()
     if (to !== this.paused) {
       this.paused = this.bar.paused = to
       this.video.paused = to
@@ -432,35 +442,42 @@ export class PlayerScreen extends Screen {
 
   private hop(seconds: number) { this.aim((this.jump ?? this.at) + seconds) }
 
-  private aim(to: number, wait = 800) {
+  /** A moment is chosen, and nothing more: « OK » goes there. Left (Back, a button, ten seconds without a key), it is forgotten */
+  private aim(to: number) {
     if (!this.started || this.total <= 0) return
     this.jump = this.bar.at = Math.max(0, Math.min(to, this.total - 2))
     this.bar.jumping = true
+    this.onButtons = false
     this.wake()
-    this.landingSoon?.cancel()
-    this.landingSoon = this.scope.run(async (job) => {
-      await job.wait(wait)
-      this.land()
-    })
   }
 
-  private land() {
-    this.landingSoon?.cancel()
-    const { jump: target, play: said, video } = this
-    if (target === null || !said) return
+  private forget() {
+    if (this.jump === null) return
     this.jump = null
     this.bar.jumping = false
+    this.bar.at = this.at
+  }
+
+  /** To the moment chosen; false: none was */
+  private land(): boolean {
+    const { jump: target, play: said, video } = this
+    if (target === null || !said) return false
     this.at = target
+    this.forget()
     const spot = target - said.offset
-    // Outside of what is converted so far: converted again from there
-    if (said.conversion && (spot < 0 || (video.duration > 0 && spot > video.duration))) return this.begin({ position: target, version: said.version })
-    this.landing = target
-    video.seek(spot)
-    this.landed?.cancel()
-    this.landed = this.scope.run(async (job) => {
-      await job.wait(6000)
-      this.landing = null
-    })
+    if (said.conversion && (spot < 0 || (video.duration > 0 && spot > video.duration))) {
+      // Outside of what is converted so far: converted again from there
+      this.begin({ position: target, version: said.version })
+    } else {
+      this.landing = target
+      video.seek(spot)
+      this.landed?.cancel()
+      this.landed = this.scope.run(async (job) => {
+        await job.wait(6000)
+        this.landing = null
+      })
+    }
+    return true
   }
 
   press(key: Key, held: number): boolean {
@@ -485,14 +502,13 @@ export class PlayerScreen extends Screen {
         break
       case 'Rewind': this.hop(-30 * faster(held)); break
       case 'Forward': this.hop(30 * faster(held)); break
-      case 'Toggle': this.toggle(); break
-      case 'Play': this.toggle(false); break
+      case 'Ok': case 'Toggle': this.ok(); break
+      case 'Play':
+        this.land()
+        this.toggle(false)
+        break
       case 'Pause': this.toggle(true); break
       case 'Stop': this.app.close(); break
-      case 'Ok':
-        if (this.jump !== null && !this.paused) this.land()
-        else this.toggle()
-        break
       case 'Next':
         if (this.play?.next) this.toEpisode(this.play.next.episodeId)
         else this.wake()
@@ -500,7 +516,7 @@ export class PlayerScreen extends Screen {
       case 'Previous': this.hop(-this.total); break
       case 'Panel': case 'Menu': this.openPanel(); break
       case 'Down':
-        if (this.awake && buttons.items.length) this.onButtons = true
+        if (this.awake && buttons.items.length) this.toButtons()
         this.wake()
         break
       case 'Up':
@@ -521,10 +537,8 @@ export class PlayerScreen extends Screen {
     if (this.panel.opened) this.panel.leave()
     else if (this.episodes.opened) this.episodes.leave()
     else if (this.jump !== null) {
-      this.landingSoon?.cancel()
-      this.jump = null
-      this.bar.jumping = false
-      this.bar.at = this.at
+      this.forget()
+      this.wake()
     } else if (this.awake && this.started) this.hide()
     else return false
     return true
@@ -537,13 +551,13 @@ export class PlayerScreen extends Screen {
     const shown = this.awake && !episodes.opened && !panel.opened && !notice.shown
     return [
       !this.video.seen && <div class={notice.shown ? 'unseen dim' : 'unseen'}><Backdrop of={this.backdrop} x={0} y={0} w={1920} h={1080} /></div>,
-      <div class="wakes" {...overVideo(() => this.wake(), () => (shown ? this.toggle() : this.wake()))} />,
+      <div class="wakes" {...overVideo(() => this.wake(), () => (shown ? this.ok() : this.wake()))} />,
       <div class={shown ? 'controls on' : 'controls'}>
         <div class="night" />
         <div class="player-over line">{this.play?.over}</div>
         <div class="player-title line">{this.title}</div>
-        {bar.draw(!onButtons, (seconds) => this.aim(seconds, 0))}
-        <div class="player-buttons">{this.buttons.draw(shown && onButtons, () => { this.onButtons = true; this.wake() })}</div>
+        {bar.draw(!onButtons, (seconds) => { this.aim(seconds); this.land() })}
+        <div class="player-buttons">{this.buttons.draw(shown && onButtons, () => { this.toButtons(); this.wake() })}</div>
       </div>,
       // (the picture of the moment stands there while jumping)
       started && !bar.jumping && !episodes.opened && this.subtitles.draw(shown, panel.opened),
