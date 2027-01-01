@@ -2717,8 +2717,13 @@ test('downloads: one search over the six scripts, choose chapters, queue runs wi
   await page.fill('input[aria-label="Premier chapitre"]', '5'); await page.fill('input[aria-label="Dernier chapitre"]', '6')
   await page.click('button:has-text("Choisir")')
   await page.click('button:has-text("Télécharger 2 chapitres")')
-  await page.waitForSelector('text=Déjà téléchargé ou en file : 5')
+  await page.waitForSelector('[role=alertdialog] >> text=Déjà téléchargé ou en file : 5')
+  // Escape closes the window on top only: the alert, then the sheet under it
   await page.keyboard.press('Escape')
+  await page.waitForSelector('[role=alertdialog]', { state: 'detached' })
+  eq(await page.locator('[role=dialog]').count(), 1, 'the chapters are still there, to choose others')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('[role=dialog]', { state: 'detached' })
   // OxTorrent: one card per series, versions inside; preferred quality applies to the checked episodes
   await page.locator('button', { hasText: '2 épisodes · 1 pack' }).first().click()
   await page.waitForSelector('text=Qualité préférée')

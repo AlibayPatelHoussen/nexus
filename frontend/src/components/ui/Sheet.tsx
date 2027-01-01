@@ -71,7 +71,8 @@ export default function Sheet({
           role={role}
           aria-modal="true"
           aria-labelledby={title != null ? titleId : undefined}
-          className={cn('absolute inset-x-0 bottom-0 flex flex-col bg-surface rounded-t-sheet max-h-[92dvh]', className)}
+          tabIndex={-1}
+          className={cn('outline-hidden absolute inset-x-0 bottom-0 flex flex-col bg-surface rounded-t-sheet max-h-[92dvh]', className)}
           style={{
             boxShadow: 'var(--shadow-sheet)',
             paddingBottom: 'env(safe-area-inset-bottom, 0px)',
@@ -103,7 +104,8 @@ export default function Sheet({
             role={role}
             aria-modal="true"
             aria-labelledby={title != null ? titleId : undefined}
-            className={cn('pointer-events-auto w-full flex flex-col bg-surface rounded-sheet max-h-[calc(100dvh-var(--toolbar-h)-32px)]', WIDTH[size], className)}
+            tabIndex={-1}
+            className={cn('outline-hidden pointer-events-auto w-full flex flex-col bg-surface rounded-sheet max-h-[calc(100dvh-var(--toolbar-h)-32px)]', WIDTH[size], className)}
             style={{
               boxShadow: 'var(--shadow-sheet)',
               animation: closing ? 'nx-sheet-down 180ms var(--ease-out) reverse both' : 'nx-sheet-down 250ms var(--ease-sheet) both',
