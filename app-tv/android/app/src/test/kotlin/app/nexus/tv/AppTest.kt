@@ -254,16 +254,38 @@ class AppTest {
         video.plays()
         video.position = 111.0
         until("the moment kept") { nexus.asked("POST /api/tv/progress").any { it["position"] == "111" && it["episodeId"] == "e4" } }
-        // Two jumps land once, where they lead
+        // A moment is chosen, however long one looks: only « OK » goes there
         press(Key.Right, Key.Right)
+        hears("2:11, OK pour y aller")
+        pass(9000)
         assertEquals(111.0, video.position, 0.0)
-        pass(900)
+        press(Key.Ok)
         assertEquals(131.0, video.position, 0.5)
+        assertFalse(video.paused)
+        // Left by Back, for the buttons, or without a key for ten seconds: « OK » is a pause again
+        press(Key.Left)
+        app.back()
+        assertEquals("", said)
+        press(Key.Left, Key.Down)
+        hears("Langue et sous-titres")
+        press(Key.Up, Key.Left)
+        hears("2:01, OK pour y aller")
+        pass(10_100)
         press(Key.Ok)
+        assertEquals(131.0, video.position, 0.5)
         assertTrue(video.paused)
+        // Paused, the moment stays; chosen from a button too, « OK » goes there and the video goes on
+        press(Key.Down, Key.Forward)
+        pass(20_000)
+        hears("2:41, OK pour y aller")
         press(Key.Ok)
-        // The television stopped it: one press and it goes on
+        assertEquals(161.0, video.position, 0.5)
+        assertFalse(video.paused)
+        // The television stopped it, never an « OK »: one press and it goes on
+        press(Key.Right)
         video.told(Told.Paused, "")
+        app.back()
+        assertEquals(161.0, video.position, 0.5)
         hears("En pause")
         press(Key.Ok)
         assertFalse(video.paused)
@@ -337,14 +359,24 @@ class AppTest {
         assertNull(video.from)
         assertEquals("fr", nexus.asked("POST /api/tv/live").single()["from"])
         video.plays()
-        pass(5100)
-        assertEquals("", said) // (the controls are gone)
-        press(Key.Up)
-        until("the channel above") { video.url.endsWith("c1") }
+        // Any arrow shows the channels around, and nothing more: « OK » changes
+        for (key in listOf(Key.Up, Key.Down, Key.Left, Key.Right)) {
+            pass(5100)
+            assertEquals("", said) // (the controls are gone)
+            press(key)
+            hears("Arte")
+        }
+        assertEquals(1, nexus.asked("POST /api/tv/live").size)
+        press(Key.Left, Key.Ok)
+        until("the channel beside") { video.url.endsWith("c1") }
         // Silent for 25 seconds: Nexus is asked for the stream after it
         pass(25_100)
         until("another stream") { nexus.asked("POST /api/tv/live").last().body!!["tried"].toString() == """["c1-1"]""" }
         until("its video") { video.url.endsWith("c1") }
+        video.plays()
+        // The keys made for it, at once
+        press(Key.ChannelDown)
+        until("the channel after") { video.url.endsWith("c2") }
         video.plays()
         press(Key.Up, Key.Ok)
         until("the heart") { nexus.asked("POST /api/tv/favorite").lastOrNull()?.get("channel") == "true" }

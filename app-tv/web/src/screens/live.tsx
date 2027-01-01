@@ -235,7 +235,7 @@ export class LiveScreen extends Screen {
     this.awake = false
   }
 
-  /** Up and down without the controls: the channel before, the one after */
+  /** The keys made for it: the channel before, the one after */
   private zap(by: number) {
     const { near } = this
     const place = indexOf(near, this.card.id)
@@ -261,8 +261,7 @@ export class LiveScreen extends Screen {
     else if (key === 'Stop') this.app.close()
     else if (key === 'ChannelUp' || key === 'Previous') this.zap(-1)
     else if (key === 'ChannelDown' || key === 'Next') this.zap(1)
-    else if (!awake && key === 'Up') this.zap(-1)
-    else if (!awake && key === 'Down') this.zap(1)
+    // (any arrow: on the channels around, « OK » to change)
     else if (!awake) this.wake()
     else if (this.onButtons ? this.buttons.press(key) : this.row.press(key)) {
       // (one of them may have hidden the controls, or left the page)

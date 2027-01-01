@@ -207,7 +207,7 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   included (`routes/tv.ts`, `services/tv/`: `pages.ts` shelves, `title.ts`, `play.ts` — the file as it is when the television reads it, its `caps` sent at
   `/api/tv/start` and kept in `tv_devices.caps`, else remux / transcode —, `live.ts`, `cues.ts` subtitles drawn by the apps, `pictures.ts` pictures cut and rounded,
   `choices.ts` language per account in `tv_choices`): a change there reaches the three apps without a new version of them, so an answer keeps the shape
-  of `API.md`. Sign-in by a code (`services/tv/login.ts`, `routes/tvAuth.ts`, migration 035; the phone's side `pages/tv/`, « Réglages › Télévision »): a device
+  of `API.md`. The arrows only choose, « OK » does (a moment of a film, a channel around): the owner's rule. Sign-in by a code (`services/tv/login.ts`, `routes/tvAuth.ts`, migration 035; the phone's side `pages/tv/`, « Réglages › Télévision »): a device
   session of its own (`tv_devices`, 180 days sliding) which only reaches `TV_PATHS` (`middleware/auth.ts`) and never has an admin's rights.
   Roku app (`app-tv/roku/`, its README: what a Roku does its own way): given by `services/tv/app.ts` as a .zip with `nexus.json` (`addresses`, home first;
   `build` = hash of its files, another one = `update` at `start`), put on the Rokus of the network by `services/tv/install.ts` (their developer page: digest,

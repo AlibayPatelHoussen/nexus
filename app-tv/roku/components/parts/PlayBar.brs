@@ -8,6 +8,9 @@ sub init()
   m.pause = art(m.top, "pause", [0, 911, 24, 24])
   m.time = words(m.top, "", 28, "SemiBold", "0xFFFFFFFF", 96, 904, 36)
   m.left = words(m.top, "", 26, "Medium", "0xFFFFFFE6", 1824, 904, 34)
+  ' While a moment is being chosen (seen through the rest of the time: a hidden text may have no width)
+  m.hint = words(m.top, "OK pour y aller", 26, "Medium", "0xFFFFFFE6", 96, 905, 34)
+  m.hint.opacity = 0
   ' Two pictures: the last one stays until the next is there
   m.view = put(m.top, "Group", { visible: false })
   m.frame = shape(m.view, 24, [0, 0, 100, 100], "0xFFFFFFFF")
@@ -48,6 +51,12 @@ sub draw()
     m.left.translation = [1824 - wide, m.left.translation[1]]
     edge = 1824 - wide - 36
   end if
+  if m.top.jumping then
+    m.hint.opacity = 1
+    edge = edge - 18 - widthOf(m.hint)
+  else
+    m.hint.opacity = 0
+  end if
   spot = clamp(x - w / 2, 96, edge - w)
   m.pause.visible = m.top.paused and not m.top.jumping
   if m.pause.visible then
@@ -55,6 +64,7 @@ sub draw()
     m.pause.translation = [spot - 32, 910]
   end if
   m.time.translation = [spot, m.time.translation[1]]
+  m.hint.translation = [spot + w + 18, m.hint.translation[1]]
   preview(x, at)
 end sub
 
@@ -64,17 +74,19 @@ sub onLit()
   glide("knob", 0.16, [[m.knob, "scale", [size, size]]])
 end sub
 
+' (a moment can be chosen meanwhile)
 sub onWaiting()
-  m.knob.visible = not m.top.waiting
-  m.done.visible = not m.top.waiting
-  m.time.visible = not m.top.waiting
-  if m.top.waiting then
+  still = m.top.waiting and not m.top.jumping
+  m.knob.visible = not still
+  m.done.visible = not still
+  m.time.visible = not still
+  if still then
     m.breath.control = "start"
   else
     m.breath.control = "stop"
     m.track.opacity = 1
-    draw()
   end if
+  draw()
 end sub
 
 ' ── The picture of the moment ───────────────────────────

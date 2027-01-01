@@ -8,8 +8,8 @@
     <!-- Under the focus -->
     <field id="lit" type="boolean" value="true" onChange="onLit" />
     <field id="paused" type="boolean" value="false" onChange="draw" />
-    <!-- A moment being chosen: its picture stands above -->
-    <field id="jumping" type="boolean" value="false" onChange="draw" />
+    <!-- A moment being chosen: its picture stands above, « OK » goes there -->
+    <field id="jumping" type="boolean" value="false" onChange="onWaiting" />
     <!-- Nothing plays yet: the bar breathes, `note` says why it takes a while -->
     <field id="waiting" type="boolean" value="false" onChange="onWaiting" />
     <field id="note" type="string" onChange="draw" />

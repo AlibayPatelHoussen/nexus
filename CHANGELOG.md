@@ -4,6 +4,10 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Changed — TV apps: nothing moves before « OK »
+- A film, an episode: Left / Right (10 s) and ⏪ ⏩ (30 s) only choose the moment, its picture above the bar and « OK pour y aller » next to it; « OK » goes there. Back leaves it, 10 s without a key too, and the film goes on meanwhile. It went there by itself after a second. Only the ↺ of a Roku still goes back 10 s at once
+- A channel: Up / Down show the channels around, like Left / Right, and « OK » changes. They went to the channel before or after at once; CH + / CH − still do (Android TV, LG / Samsung)
+
 ### Changed — A new account: no e-mail needed, a password that can be seen
 - *Réglages › Utilisateurs › Ajouter un utilisateur…*: the e-mail is optional, the name and the password are enough to sign in. As many accounts as wanted can do without one
 - An eye in the password field shows what is typed, like on the sign-in page (where an iPhone no longer puts a capital first while the password is shown). The same eye wherever a password is asked: a new password in *Réglages* (the current one, the new one, the confirmation), a new name, the double authentication, a deletion that needs the server's password

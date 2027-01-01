@@ -45,6 +45,9 @@ import coil3.request.SuccessResult
 import kotlinx.coroutines.flow.conflate
 import kotlin.math.roundToInt
 
+/** What to press, next to the moment being chosen: it goes nowhere by itself */
+private const val GO = "OK pour y aller"
+
 /** The line of the time, the moment, what is left; while jumping, the picture of the moment chosen */
 class PlayBar {
     /** Seconds of the film */
@@ -57,9 +60,11 @@ class PlayBar {
     var note by mutableStateOf("")
     var pictures by mutableStateOf<Previews?>(null)
 
+    val spoken get() = if (jumping) "${stamp(at)}, $GO" else if (paused) "En pause" else ""
+
     @Composable
     fun Draw(lit: Boolean) {
-        if (waiting) {
+        if (waiting && !jumping) {
             val amount = breath(.4f)
             Spacer(Modifier.at(96, 876, 1728, 12).graphicsLayer { alpha = amount.value }.drawBehind { track() })
             if (note.isNotEmpty()) rightText(note)
@@ -86,9 +91,11 @@ class PlayBar {
         val time = stamp(at)
         val w = ruler(28, 36, FontWeight.SemiBold).width(time)
         val hold = paused && !jumping
-        val spot = (x - w / 2).coerceIn(if (hold) 128f else 96f, edge - w)
+        val more = if (jumping) 18 + ruler(26, 34, FontWeight.Medium).width(GO) else 0f
+        val spot = (x - w / 2).coerceIn(if (hold) 128f else 96f, edge - w - more)
         if (hold) Icon(Lucide.Pause, 24, Color.White, Modifier.at(spot - 32, 910), filled = true)
         Words(time, 28, 36, FontWeight.SemiBold, Color.White, Modifier.at(spot, 904))
+        if (jumping) Words(GO, 26, 34, FontWeight.Medium, Color.White.copy(alpha = .9f), Modifier.at(spot + w + 18, 906))
         pictures?.let { if (jumping && it.ready && it.count > 0) Moment(it, x) }
     }
 
