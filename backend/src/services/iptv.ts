@@ -1,6 +1,7 @@
 import fs from 'fs/promises'
 import os from 'os'
 import path from 'path'
+import type { PoolClient } from 'pg'
 import { query, db as pool } from '../config/database'
 import { logger } from '../utils/logger'
 import { AppError, NotFoundError, ValidationError } from '../utils/errors'
@@ -9,6 +10,7 @@ import { signedImage } from './images'
 import { sharedRun, slotLimiter } from '../utils/slots'
 import { setVpnEnabled } from './iptvVpn'
 import { refreshMine } from './iptvMyChannels'
+import { checkRun, checkSome, checkStreams, forgetOldChecks, seenWorking, settle, startCheckRun, statesOf, type CheckRun, type ToCheck } from './iptvChecks'
 import { searchSqlAt } from '../utils/search'
 import { jsonLines } from '../utils/jsonLines'
 
@@ -18,8 +20,8 @@ import { jsonLines } from '../utils/jsonLines'
  * The Python module downloaders/iptv builds the catalogue, checks streams and reads the guide;
  * this service stores it in PostgreSQL and serves it (per-user favourites and history).
  * Nothing is made up: countries, categories, languages come from iptv-org's database; a
- * channel is « online » / « offline » only after a real check; the guide only when an XMLTV
- * file was set; « popular » only from what was really watched on this server.
+ * channel is « online » / « offline » only after a real check (services/iptvChecks.ts); the guide
+ * only when an XMLTV file was set; « popular » only from what was really watched on this server.
  * What comes first (lists, checks): the countries chosen in the settings, then the channels of
  * the Free-TV playlist in its order, channels verified as working before the others.
  */
@@ -159,6 +161,43 @@ function keptStreams(streams: IptvStream[]): IptvStream[] {
   return [...streams.filter((s) => !isPage(s)).slice(0, 10 - pages.length), ...pages]
 }
 
+/**
+ * A favourite, and what was watched, follow the stream that was played when the sources give it to another channel: a
+ * channel cut into one version per country (« OnePiece.us » played from its French stream: « OnePiece.us@FR »), a
+ * stream without channel that gets a name. A channel that only leaves keeps them: it may come back.
+ * Before the import: where that stream is going. After it: they go there.
+ */
+async function findMoves(client: PoolClient) {
+  await client.query(
+    `CREATE TEMP TABLE iptv_moved ON COMMIT DROP AS SELECT was, goes FROM (
+       SELECT DISTINCT ON (c.id) c.id AS was, p.id AS goes FROM iptv_channels c
+       CROSS JOIN LATERAL jsonb_array_elements(c.streams) WITH ORDINALITY AS s(v, n)
+       JOIN (SELECT i.id, x.v->>'url' AS url FROM iptv_import i CROSS JOIN LATERAL jsonb_array_elements(i.streams) AS x(v)) p ON p.url = s.v->>'url'
+       WHERE c.mine_rank IS NULL
+         AND (EXISTS (SELECT 1 FROM iptv_favorites f WHERE f.channel_id = c.id) OR EXISTS (SELECT 1 FROM iptv_history h WHERE h.channel_id = c.id))
+         -- The stream the player started on; for a channel that is no more, any of its streams
+         AND (s.n - 1 = COALESCE(c.best_stream, 0) OR NOT EXISTS (SELECT 1 FROM iptv_import i WHERE i.id = c.id))
+       ORDER BY c.id, (s.n - 1 = COALESCE(c.best_stream, 0)) DESC, s.n, (p.id = c.id) DESC, p.id
+     ) t WHERE was <> goes`)
+}
+async function followMoves(client: PoolClient) {
+  const favs = await client.query(
+    `WITH gone AS (DELETE FROM iptv_favorites f USING iptv_moved m WHERE f.channel_id = m.was RETURNING f.user_id, m.goes, f.position, f.created_at)
+     SELECT user_id, goes, MIN(position) AS position, MIN(created_at) AS created_at FROM gone GROUP BY user_id, goes`)
+  await client.query(
+    `INSERT INTO iptv_favorites (user_id, channel_id, position, created_at)
+     SELECT x.user_id, x.goes, x.position, x.created_at FROM jsonb_to_recordset($1::jsonb) AS x(user_id uuid, goes text, position int, created_at timestamptz)
+     ON CONFLICT DO NOTHING`, [JSON.stringify(favs.rows)])
+  const seen = await client.query(
+    `WITH gone AS (DELETE FROM iptv_history h USING iptv_moved m WHERE h.channel_id = m.was RETURNING h.user_id, m.goes, h.watched_at, h.plays)
+     SELECT user_id, goes, MAX(watched_at) AS watched_at, SUM(plays)::int AS plays FROM gone GROUP BY user_id, goes`)
+  await client.query(
+    `INSERT INTO iptv_history (user_id, channel_id, watched_at, plays)
+     SELECT x.user_id, x.goes, x.watched_at, x.plays FROM jsonb_to_recordset($1::jsonb) AS x(user_id uuid, goes text, watched_at timestamptz, plays int)
+     ON CONFLICT (user_id, channel_id) DO UPDATE SET watched_at = GREATEST(iptv_history.watched_at, EXCLUDED.watched_at), plays = iptv_history.plays + EXCLUDED.plays`,
+    [JSON.stringify(seen.rows)])
+}
+
 /** Writes the catalogue built by the Python module into the database (one transaction), the channels as they are read. */
 export async function importCatalogue(data: CatalogueHead & { channels: Iterable<CatalogueChannel> | AsyncIterable<CatalogueChannel> }): Promise<number> {
   let imported = 0
@@ -199,7 +238,8 @@ export async function importCatalogue(data: CatalogueHead & { channels: Iterable
       if (part.push(c) === 1000) await save()
     }
     if (part.length) await save()
-    // A stream that changed address must be checked again
+    await findMoves(client)
+    // Other streams: what is known of them says how the channel is (`settle`, below), else it is checked again
     await client.query(
       `INSERT INTO iptv_channels (id, name, alt_names, country, categories, languages, logo, website, network, streams, labels, curated, updated_at)
        SELECT id, name, alt_names, country, categories, languages, logo, website, network, streams, labels, curated, NOW() FROM iptv_import
@@ -214,6 +254,8 @@ export async function importCatalogue(data: CatalogueHead & { channels: Iterable
     )
     // Channels no longer in the sources (withdrawn, blocked) leave the catalogue; « Mes chaînes » stay
     await client.query('DELETE FROM iptv_channels c WHERE c.mine_rank IS NULL AND NOT EXISTS (SELECT 1 FROM iptv_import i WHERE i.id = c.id)')
+    await followMoves(client)
+    await settle(null, (sql, params) => client.query(sql, params))
     await client.query(`INSERT INTO iptv_meta (key, value, updated_at) VALUES ('facets', $1, NOW())
                         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
     [JSON.stringify({ countries: data.countries ?? [], categories: data.categories ?? [], languages: data.languages ?? [] })])
@@ -243,11 +285,14 @@ export interface RefreshState {
   /** The sources the catalogue was built from: 'iptv-org', 'free-tv' */
   sources: string[]
 }
-type SavedRefresh = Omit<RefreshState, 'running'>
+/** How the module arranges what the sources give. Another number = the catalogue is made again as soon as Nexus starts,
+ *  not at its next daily refresh (2: each channel in the countries its streams are for). */
+const CATALOGUE_VERSION = 2
+type SavedRefresh = Omit<RefreshState, 'running'> & { version?: number }
 const NO_REFRESH: SavedRefresh = { at: null, ok: null, message: null, stats: null, notes: [], source: null, sources: [] }
 let refreshing: Promise<RefreshState> | null = null
 
-export async function refreshState(): Promise<RefreshState> {
+export async function refreshState(): Promise<RefreshState & { version?: number }> {
   const saved = await getMeta<SavedRefresh>('refresh', NO_REFRESH)
   return { ...NO_REFRESH, ...saved, running: !!refreshing }
 }
@@ -277,9 +322,10 @@ export function refreshCatalogue(): Promise<RefreshState> {
       const imported = await importFile(out)
       // « Mes chaînes » without a logo of their own take the one the catalogue now has
       await refreshMine().catch((err: Error) => logger.warn(`IPTV « Mes chaînes »: ${err.message}`))
+      await forgetOldChecks()
       const state: SavedRefresh = {
         at: new Date().toISOString(), ok: true, message: null, stats: { ...done.stats, imported }, notes: done.notes ?? [],
-        source: done.source, sources: Array.isArray(done.sources) ? done.sources.map(String) : [],
+        source: done.source, sources: Array.isArray(done.sources) ? done.sources.map(String) : [], version: CATALOGUE_VERSION,
       }
       await setMeta('refresh', state)
       logger.info(`IPTV catalogue: ${imported} channels in ${Math.round((Date.now() - started) / 1000)} s (${state.sources.join(' + ') || done.source})`)
@@ -343,14 +389,19 @@ const BY_NAME = `(CASE WHEN getdatabaseencoding() = 'UTF8'
  * verified as working, the Free-TV selection in its order (the usual channel numbers), the rest by name. */
 const TOP_IN_COUNTRY = `(c.status = 'offline'), (c.mine_rank IS NULL), c.mine_rank, (c.status <> 'online'), (c.curated IS NULL), c.curated, ${BY_NAME}, c.id`
 
+export const STATUSES = ['online', 'offline', 'unknown'] as const
 export interface ChannelFilters {
   q?: string; country?: string; category?: string; language?: string
+  /** What the last check said (« unknown »: never checked); 'all' (default): any, without the channels that are down when the settings hide them */
+  status?: (typeof STATUSES)[number] | 'all'
   /** 'top' (default): priority countries, working channels and the Free-TV selection first */
-  status?: 'online' | 'all'; sort?: 'top' | 'name' | '-name'; page?: number; limit?: number
+  sort?: 'top' | 'name' | '-name'; page?: number; limit?: number
 }
-export async function listChannels(userId: string, f: ChannelFilters) {
-  const where: string[] = []
-  const params: unknown[] = [userId]
+
+/** The channels the filters keep, whatever their state; then which states are asked for, and the order. */
+function filterSql(f: ChannelFilters, settings: IptvSettings) {
+  const where: string[] = ['TRUE']
+  const params: unknown[] = []
   const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('$?', `$${params.length}`)) }
   if (f.q?.trim()) {
     // Accents, case and punctuation aside (« tele quebec » finds « Télé-Québec »)
@@ -361,29 +412,56 @@ export async function listChannels(userId: string, f: ChannelFilters) {
   if (f.country) add('c.country = $?', f.country.toUpperCase().slice(0, 2))
   if (f.category) add('$? = ANY(c.categories)', f.category.slice(0, 40))
   if (f.language) add('$? = ANY(c.languages)', f.language.slice(0, 10))
+  const status = STATUSES.find((x) => x === f.status)
+  return {
+    where: where.join(' AND '), params,
+    state: status ? `c.status = '${status}'` : settings.hideOffline ? `c.status <> 'offline'` : 'TRUE',
+    /** `n`: where the priority countries are among the query's parameters */
+    order: (n: string) => (f.sort === '-name' ? `${BY_NAME} DESC, c.id` : f.sort === 'name' ? `${BY_NAME}, c.id`
+      : `(c.status = 'offline'), (CASE WHEN c.country = ANY(${n}) THEN 0 ELSE 1 END), (c.mine_rank IS NULL), c.mine_rank,
+         (c.status <> 'online'), (c.curated IS NULL), array_position(${n}, c.country), c.curated, ${BY_NAME}, c.id`),
+  }
+}
+
+export async function listChannels(userId: string, f: ChannelFilters) {
   const settings = await getSettings()
-  if (f.status === 'online') where.push(`c.status = 'online'`)
-  else if (settings.hideOffline) where.push(`c.status <> 'offline'`)
+  const { where, params, state, order } = filterSql(f, settings)
   const limit = Math.min(Math.max(Number(f.limit) || 60, 1), 200)
   const page = Math.max(Number(f.page) || 1, 1)
-  const listParams = [...params]
-  let order = f.sort === '-name' ? `${BY_NAME} DESC, c.id` : `${BY_NAME}, c.id`
-  if (f.sort !== 'name' && f.sort !== '-name') {
-    listParams.push(settings.priorityCountries)
-    const n = `$${listParams.length}::text[]`
-    order = `(c.status = 'offline'), (CASE WHEN c.country = ANY(${n}) THEN 0 ELSE 1 END), (c.mine_rank IS NULL), c.mine_rank,
-             (c.status <> 'online'), (c.curated IS NULL), array_position(${n}, c.country), c.curated, ${BY_NAME}, c.id`
-  }
-  const sqlWhere = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const [user, countries] = [`$${params.length + 1}::uuid`, `$${params.length + 2}::text[]`]
   const [{ rows }, count] = await Promise.all([
     query<ChannelRow>(
       `SELECT ${COLS}, (fav.channel_id IS NOT NULL) AS favorite FROM iptv_channels c
-       LEFT JOIN iptv_favorites fav ON fav.channel_id = c.id AND fav.user_id = $1
-       ${sqlWhere} ORDER BY ${order} LIMIT ${limit} OFFSET ${(page - 1) * limit}`, listParams),
-    // Same parameters ($1 = the user, unused by the count itself)
-    query<{ n: string }>(`SELECT COUNT(*) AS n FROM iptv_channels c WHERE $1::uuid IS NOT NULL ${where.length ? `AND ${where.join(' AND ')}` : ''}`, params),
+       LEFT JOIN iptv_favorites fav ON fav.channel_id = c.id AND fav.user_id = ${user}
+       -- (the countries are a parameter of every order: PostgreSQL wants each one used)
+       WHERE ${where} AND ${state} AND ${countries} IS NOT NULL
+       ORDER BY ${order(countries)} LIMIT ${limit} OFFSET ${(page - 1) * limit}`, [...params, userId, settings.priorityCountries]),
+    query<Record<'total' | 'known' | (typeof STATUSES)[number], string>>(
+      `SELECT COUNT(*) FILTER (WHERE ${state}) AS total, COUNT(*) AS known,
+              ${STATUSES.map((x) => `COUNT(*) FILTER (WHERE c.status = '${x}') AS ${x}`).join(', ')}
+       FROM iptv_channels c WHERE ${where}`, params),
   ])
-  return { items: rows.map(mapChannel), total: Number(count.rows[0]?.n ?? 0), page, limit }
+  const n = count.rows[0]
+  return {
+    items: rows.map(mapChannel), total: Number(n.total), page, limit,
+    /** What these filters hold, whatever the state asked for: how many work, are down, were never checked */
+    counts: {
+      all: Number(n.known) - (settings.hideOffline ? Number(n.offline) : 0),
+      online: Number(n.online), offline: Number(n.offline), unknown: Number(n.unknown),
+    },
+  }
+}
+
+/** Checks the channels of a list now (admins): those its filters keep, the ones hidden for being down too (they may
+ *  work again), without « Mes chaînes » (a provider counts each connection: many at once could get the account blocked). */
+export async function checkList(f: ChannelFilters): Promise<CheckRun> {
+  const settings = { ...await getSettings(), hideOffline: false }
+  const { where, params, state, order } = filterSql(f, settings)
+  const countries = `$${params.length + 1}::text[]`
+  const { rows } = await query<ToCheck>(
+    `SELECT c.id, c.streams, c.best_stream FROM iptv_channels c
+     WHERE ${where} AND ${state} AND ${countries} IS NOT NULL AND c.mine_rank IS NULL ORDER BY ${order(countries)}`, [...params, settings.priorityCountries])
+  return startCheckRun(rows)
 }
 
 export async function getChannel(userId: string, id: string) {
@@ -391,7 +469,9 @@ export async function getChannel(userId: string, id: string) {
     `SELECT ${COLS}, (fav.channel_id IS NOT NULL) AS favorite FROM iptv_channels c
      LEFT JOIN iptv_favorites fav ON fav.channel_id = c.id AND fav.user_id = $1 WHERE c.id = $2`, [userId, id])
   if (!rows[0]) throw new NotFoundError('Chaîne')
-  return { ...mapChannel(rows[0]), guide: await guideFor(id) }
+  const [states, guide] = await Promise.all([statesOf(rows[0].streams ?? []), guideFor(id)])
+  const channel = mapChannel(rows[0])
+  return { ...channel, streams: channel.streams.map((s, i) => ({ ...s, ...states[i] })), guide }
 }
 
 /** The stream to play (server side only). */
@@ -414,9 +494,10 @@ export async function facets(): Promise<Facets> {
 async function priorityShelves(userId: string, settings: IptvSettings, f: Facets) {
   const codes = settings.priorityCountries
   if (!codes.length) return []
-  const { rows } = await query<ChannelRow & { total: string }>(
+  const { rows } = await query<ChannelRow & { total: string; working: string }>(
     `SELECT * FROM (
        SELECT ${COLS}, (fav.channel_id IS NOT NULL) AS favorite, COUNT(*) OVER (PARTITION BY c.country) AS total,
+              COUNT(*) FILTER (WHERE c.status = 'online') OVER (PARTITION BY c.country) AS working,
               ROW_NUMBER() OVER (PARTITION BY c.country ORDER BY ${TOP_IN_COUNTRY}) AS rn
        FROM iptv_channels c LEFT JOIN iptv_favorites fav ON fav.channel_id = c.id AND fav.user_id = $1
        WHERE c.country = ANY($2::text[]) ${settings.hideOffline ? `AND c.status <> 'offline'` : ''}
@@ -424,7 +505,10 @@ async function priorityShelves(userId: string, settings: IptvSettings, f: Facets
   return codes.map((code) => {
     const mine = rows.filter((r) => r.country === code)
     const known = f.countries.find((c) => c.code === code)
-    return { code, name: known?.name ?? null, flag: known?.flag ?? null, count: Number(mine[0]?.total ?? 0), items: mine.map(mapChannel) }
+    return {
+      code, name: known?.name ?? null, flag: known?.flag ?? null, count: Number(mine[0]?.total ?? 0), online: Number(mine[0]?.working ?? 0),
+      items: mine.map(mapChannel),
+    }
   })
 }
 
@@ -436,10 +520,8 @@ async function channelsByIds(userId: string, sql: string, params: unknown[]) {
 export async function summary(userId: string) {
   const settings = await getSettings()
   const [counts, fav, recent, popular, f, refresh] = await Promise.all([
-    query<{ total: string; online: string; offline: string; checked: string }>(
-      `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'online') AS online,
-              COUNT(*) FILTER (WHERE status = 'offline') AS offline, COUNT(*) FILTER (WHERE checked_at IS NOT NULL) AS checked
-       FROM iptv_channels`),
+    query<{ total: string; online: string; offline: string }>(
+      `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'online') AS online, COUNT(*) FILTER (WHERE status = 'offline') AS offline FROM iptv_channels`),
     favorites(userId),
     recentChannels(userId, 12),
     // Most watched on this server (real plays, last 30 days): no made-up popularity
@@ -457,7 +539,7 @@ export async function summary(userId: string) {
   const place = (code: string) => { const i = settings.priorityCountries.indexOf(code); return i < 0 ? settings.priorityCountries.length : i }
   const countries = [...f.countries].sort((a, b) => place(a.code) - place(b.code))
   return {
-    total: Number(c.total), online: Number(c.online), offline: Number(c.offline), checked: Number(c.checked),
+    total: Number(c.total), online: Number(c.online), offline: Number(c.offline), checked: Number(c.online) + Number(c.offline),
     favorites: fav, recent, popular, refresh, priority: await priorityShelves(userId, settings, f),
     countries: countries.slice(0, 12), categories: f.categories, languages: f.languages.slice(0, 12),
   }
@@ -492,10 +574,15 @@ export async function reorderFavorites(userId: string, ids: unknown) {
     [userId, list, list.length + 1])
 }
 
-export async function recordWatch(userId: string, id: string) {
+/** A channel is being watched. `stream`: the one that plays (its index), which therefore works; `again`: another one of the
+ *  channel already being watched, not one more play. */
+export async function recordWatch(userId: string, id: string, { stream, again }: { stream?: number; again?: boolean } = {}) {
   await query(
     `INSERT INTO iptv_history (user_id, channel_id) SELECT $1, id FROM iptv_channels WHERE id = $2
-     ON CONFLICT (user_id, channel_id) DO UPDATE SET watched_at = NOW(), plays = iptv_history.plays + 1`, [userId, id])
+     ON CONFLICT (user_id, channel_id) DO UPDATE SET watched_at = NOW(), plays = iptv_history.plays + $3`, [userId, id, again ? 0 : 1])
+  if (stream === undefined) return
+  const { rows } = await query<{ url: string | null }>(`SELECT streams->$2::int->>'url' AS url FROM iptv_channels WHERE id = $1`, [id, stream])
+  if (rows[0]?.url) await seenWorking(id, rows[0].url)
 }
 export async function recentChannels(userId: string, limit = 30) {
   return channelsByIds(userId,
@@ -504,70 +591,15 @@ export async function recentChannels(userId: string, limit = 30) {
      WHERE h.user_id = $1 ORDER BY h.watched_at DESC LIMIT ${Math.min(limit, 100)}`, [userId])
 }
 
-// ─── Availability checks (Python module, few at a time) ─────────────────────
-interface CheckItem { id: string; url: string; index: number; kind?: 'page'; user_agent?: string | null; referrer?: string | null }
-interface CheckResult { status: 'online' | 'offline' | 'unknown'; reason: string | null; best: number | null }
-
-/** The streams of a channel worth a check: its first direct ones and its first web page. */
-function checkItems(id: string, streams: IptvStream[], direct: number): CheckItem[] {
-  const out: CheckItem[] = []
-  let d = 0, p = 0
-  streams.forEach((s, index) => {
-    if (isPage(s) ? p++ >= 1 : d++ >= direct) return
-    out.push({ id, url: s.url, index, ...(isPage(s) ? { kind: 'page' as const } : {}), user_agent: s.user_agent, referrer: s.referrer })
-  })
-  return out
-}
-
-async function runChecks(items: CheckItem[], workers = 4, timeoutMs = 5 * 60_000): Promise<Map<string, CheckResult>> {
-  const out = new Map<string, CheckResult>()
-  if (!items.length) return out
-  const file = path.join(os.tmpdir(), `nexus-iptv-check-${process.pid}-${Date.now()}.json`)
-  await fs.writeFile(file, JSON.stringify(items))
-  try {
-    const { events } = await collect('iptv', ['check', '--in', file, '--workers', String(workers)], timeoutMs)
-    // The module answers per stream (id + address): back to the place of the stream in its channel
-    const place = new Map(items.map((it) => [`${it.id}\n${it.url}`, it.index]))
-    const perChannel = new Map<string, { index: number; status: string; reason: string }[]>()
-    for (const e of events) {
-      if (e.type !== 'check' || typeof e.id !== 'string') continue
-      const index = place.get(`${e.id}\n${String(e.url)}`)
-      if (index === undefined) continue
-      const list = perChannel.get(e.id) ?? []
-      list.push({ index, status: String(e.status), reason: String(e.reason ?? '') })
-      perChannel.set(e.id, list)
-    }
-    for (const [id, list] of perChannel) {
-      list.sort((x, y) => x.index - y.index)
-      // A channel is online when one of its streams is: the first one that works is where the player starts
-      const online = list.find((r) => r.status === 'online')
-      // « unknown »: no stream could be judged (a web page without yt-dlp on the server) — not « offline »
-      const failed = list.find((r) => r.status !== 'unknown')
-      if (online) out.set(id, { status: 'online', reason: null, best: online.index })
-      else if (failed) out.set(id, { status: 'offline', reason: failed.reason || null, best: null })
-      else out.set(id, { status: 'unknown', reason: list[0].reason || null, best: null })
-    }
-    return out
-  } finally {
-    await fs.unlink(file).catch(() => {})
-  }
-}
-
-async function saveChecks(results: Map<string, CheckResult>) {
-  for (const [id, r] of results) {
-    await query(`UPDATE iptv_channels SET status = $2, status_reason = $3, best_stream = $4, checked_at = NOW() WHERE id = $1`,
-      [id, r.status, r.reason, r.best])
-  }
-}
-
-/** Checks one channel now (its first three streams and its web page), unless it was checked a few minutes ago. */
+// ─── Checks: whose turn it is (services/iptvChecks.ts asks the streams) ──────
+/** Checks every stream of a channel now, unless that was just done. */
 export async function checkChannel(userId: string, id: string) {
-  const { rows } = await query<{ streams: IptvStream[]; checked_at: Date | null }>('SELECT streams, checked_at FROM iptv_channels WHERE id = $1', [id])
+  const { rows } = await query<ToCheck>('SELECT id, streams FROM iptv_channels WHERE id = $1', [id])
   if (!rows[0]) throw new NotFoundError('Chaîne')
-  if (!rows[0].checked_at || Date.now() - rows[0].checked_at.getTime() > 5 * 60_000) {
+  const states = await statesOf(rows[0].streams)
+  if (!states.every((x) => x.checkedAt && Date.now() - Date.parse(x.checkedAt) < 60_000)) {
     // One check per channel at a time (others asking wait for it), two channels at once at most
-    const streams = rows[0].streams
-    await sharedRun(channelChecks, id, () => inCheckSlot(async () => saveChecks(await runChecks(checkItems(id, streams, 3)))))
+    await sharedRun(channelChecks, id, () => inCheckSlot(() => checkStreams(rows[0])))
   }
   return getChannel(userId, id)
 }
@@ -576,30 +608,42 @@ const channelChecks = new Map<string, Promise<void>>()
 const inCheckSlot = slotLimiter(2)
 
 /**
- * Background pass. Whose turn: favourites and recently watched channels (every 6 hours), then
- * the priority countries and the Free-TV selection (every day), then the rest (every 3 days);
- * in each group, never checked first.
+ * Whose turn it is in the background: favourites and recently watched channels (every 6 hours), then
+ * the priority countries ($1) and the Free-TV selection (every day), then the rest (every 3 days).
+ * « Mes chaînes » are only checked when someone asks: a provider counts each connection, and many
+ * checks at once could get the account blocked.
  */
-export async function checkDueChannels(limit = 60) {
-  const { priorityCountries } = await getSettings()
-  const { rows } = await query<{ id: string; streams: IptvStream[] }>(
-    `SELECT c.id, c.streams FROM iptv_channels c
+const DUE = `FROM iptv_channels c
      LEFT JOIN (SELECT channel_id FROM iptv_favorites UNION SELECT channel_id FROM iptv_history
                 WHERE watched_at > NOW() - INTERVAL '30 days') mine ON mine.channel_id = c.id
-     -- « Mes chaînes » are only checked when someone opens them: a provider counts each
-     -- connection, and many checks at once could get the account blocked
      WHERE c.mine_rank IS NULL AND (c.checked_at IS NULL OR c.checked_at < NOW() - (CASE
              WHEN mine.channel_id IS NOT NULL THEN INTERVAL '6 hours'
-             WHEN c.curated IS NOT NULL OR c.country = ANY($2::text[]) THEN INTERVAL '1 day'
-             ELSE INTERVAL '3 days' END))
+             WHEN c.curated IS NOT NULL OR c.country = ANY($1::text[]) THEN INTERVAL '1 day'
+             ELSE INTERVAL '3 days' END))`
+
+/** Background pass: the channels whose turn it is, in each group never checked first. Returns how many were checked. */
+export async function checkDueChannels(limit = 60) {
+  const { priorityCountries } = await getSettings()
+  const { rows } = await query<ToCheck>(
+    `SELECT c.id, c.streams, c.best_stream ${DUE}
      ORDER BY (CASE WHEN mine.channel_id IS NOT NULL THEN 0
-                    WHEN c.curated IS NOT NULL AND c.country = ANY($2::text[]) THEN 1
-                    WHEN c.country = ANY($2::text[]) THEN 2
+                    WHEN c.curated IS NOT NULL AND c.country = ANY($1::text[]) THEN 1
+                    WHEN c.country = ANY($1::text[]) THEN 2
                     WHEN c.curated IS NOT NULL THEN 3 ELSE 4 END),
-              c.checked_at NULLS FIRST, c.curated NULLS LAST, c.id LIMIT $1`, [limit, priorityCountries])
-  if (!rows.length) return 0
-  await saveChecks(await runChecks(rows.flatMap((r) => checkItems(r.id, r.streams, 2)), 6, 9 * 60_000))
-  return rows.length
+              c.checked_at NULLS FIRST, c.curated NULLS LAST, c.id LIMIT $2`, [priorityCountries, limit])
+  return rows.length ? checkSome(rows) : 0
+}
+
+/** How long the background waits before its next pass: hardly at all while channels of the priority countries were never
+ *  checked (a new catalogue: everybody wants to know what works), a little while others wait for their turn, else ten minutes. */
+export async function nextPassMs(): Promise<number> {
+  const { priorityCountries } = await getSettings()
+  const { rows } = await query<{ n: string; fresh: string; first: string }>(
+    `SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE c.checked_at IS NULL) AS fresh,
+            COUNT(*) FILTER (WHERE c.checked_at IS NULL AND (mine.channel_id IS NOT NULL OR c.curated IS NOT NULL OR c.country = ANY($1::text[]))) AS first ${DUE}`,
+    [priorityCountries])
+  const { n, fresh, first } = rows[0]
+  return Number(first) ? 30_000 : Number(fresh) ? 2 * 60_000 : Number(n) ? 5 * 60_000 : 10 * 60_000
 }
 
 // ─── Web pages: the live stream behind a YouTube / Twitch / Dailymotion page ────────────────
@@ -742,7 +786,6 @@ export async function guideFor(id: string) {
 
 // ─── Background work ─────────────────────────────────────────────────────────
 let timers: NodeJS.Timeout[] = []
-let checking = false
 
 /** Whether iptv-org or Free-TV published a new version since the last refresh (conditional
  * requests: nothing downloaded). iptv-org rebuilds its published files once a day. */
@@ -754,10 +797,12 @@ export async function sourcesChanged(): Promise<boolean> {
 }
 
 /** When the catalogue is downloaded again (asked every hour): within the hour after a source
- * publishes a new version, once a day at the latest; at once when it is empty. */
-export async function refreshDue(o: { autoRefresh: boolean; ageMs: number; empty: boolean; changed: () => Promise<boolean> }): Promise<boolean> {
+ * publishes a new version, once a day at the latest; at once when it is empty, or `outdated`
+ * (made by a version of Nexus that arranged the channels in another way). */
+export async function refreshDue(o: { autoRefresh: boolean; ageMs: number; empty: boolean; outdated?: boolean; changed: () => Promise<boolean> }): Promise<boolean> {
   if (o.empty && o.ageMs > 3600_000) return true
   if (!o.autoRefresh) return false
+  if (o.outdated && o.ageMs > 10 * 60_000) return true
   if (o.ageMs > 24 * 3600_000) return true
   return o.ageMs > 3600_000 && await o.changed()
 }
@@ -773,21 +818,26 @@ export function startIptvWorker() {
     // As soon as iptv-org / Free-TV publish a new version (asked every hour), daily at the latest;
     // at once on the first start (the catalogue is empty)
     const empty = Number((await query<{ n: string }>('SELECT COUNT(*) AS n FROM iptv_channels')).rows[0].n) === 0
-    if (await refreshDue({ autoRefresh: settings.autoRefresh, ageMs: age, empty, changed: sourcesChanged })) await refreshCatalogue().catch(() => {})
+    const outdated = state.version !== CATALOGUE_VERSION
+    if (await refreshDue({ autoRefresh: settings.autoRefresh, ageMs: age, empty, outdated, changed: sourcesChanged })) await refreshCatalogue().catch(() => {})
     if (settings.epgUrl) {
       const epg = await getMeta<{ at?: string }>('epg', {})
       if (!epg.at || Date.now() - new Date(epg.at).getTime() > 6 * 3600_000) await refreshEpg().catch((err) => logger.warn(`IPTV guide: ${err.message}`))
     }
   }
   const check = async () => {
-    if (checking || refreshing) return
-    checking = true
-    try { await checkDueChannels(60) } catch (err) { logger.warn(`IPTV checks: ${(err as Error).message}`) } finally { checking = false }
+    let wait = 10 * 60_000
+    try {
+      // Not over a catalogue being replaced, nor beside the list an admin has checked
+      if (refreshing || checkRun()?.running) wait = 60_000
+      else if (await checkDueChannels(60)) wait = await nextPassMs()
+    } catch (err) { logger.warn(`IPTV checks: ${(err as Error).message}`) }
+    setTimeout(() => { void check() }, wait).unref()
   }
   timers = [
     setTimeout(() => { void tick().catch(() => {}) }, 60_000),
     setInterval(() => { void tick().catch(() => {}) }, 3600_000),
-    setInterval(() => { void check() }, 10 * 60_000),
+    setTimeout(() => { void check() }, 2 * 60_000),
   ]
   for (const t of timers) t.unref()
 }

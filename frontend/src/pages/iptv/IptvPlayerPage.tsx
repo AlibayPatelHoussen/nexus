@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertTriangle, ChevronLeft, ExternalLink, Heart, Maximize, Minimize, Pause, PictureInPicture2, Play, RefreshCw, ServerCog, SkipBack,
-  SkipForward, Volume2, VolumeX,
+  AlertTriangle, Check, ChevronLeft, ExternalLink, Heart, Maximize, Minimize, Pause, PictureInPicture2, Play, RadioTower, RefreshCw, ServerCog,
+  SkipBack, SkipForward, Volume2, VolumeX,
 } from 'lucide-react'
 import type Hls from 'hls.js'
 import toast from 'react-hot-toast'
 import Spinner from '@/components/ui/Spinner'
 import { getStreamToken } from '@/services/streamToken'
-import { iptvService, type IptvChannel, type PictureAnswer, type PictureReason } from '@/services/iptvService'
-import { cn } from '@/utils'
-import { ChannelLogo, readQueue, rememberQueue, useToggleFavorite } from './ChannelTile'
-import { categoryName, countryName, flag } from './labels'
+import { iptvService, type IptvChannel, type IptvStream, type PictureAnswer, type PictureReason } from '@/services/iptvService'
+import { cn, formatWhen } from '@/utils'
+import { serverError } from '@/utils/errorToast'
+import PlayerPanel, { PanelRow, PanelSection } from '@/pages/player/PlayerPanel'
+import { ChannelLogo, readQueue, rememberQueue, statusText, useToggleFavorite } from './ChannelTile'
+import { categoryName, countryName, flag, labelName } from './labels'
 import {
   CANNOT_CONVERT, SOUND_ONLY, describeStream, framesReported, needsConversion, rememberConverted, rememberFramesReported, variantsToDrop, wasConverted,
   type Reader,
@@ -51,6 +53,14 @@ function siteName(page: string | null | undefined): string | null {
   } catch { return null }
 }
 
+/** « Flux 2 · 1080p · YouTube » */
+const streamName = (st: IptvStream, i: number) => [`Flux ${i + 1}`, st.quality, st.kind === 'page' ? siteName(st.page) : null].filter(Boolean).join(' · ')
+/** « ● Marche », « ● En panne : accès refusé (HTTP 403) », « ● Pas encore testé · pas 24 h/24 » */
+function StreamState({ stream }: { stream: IptvStream }) {
+  const tone = stream.status === 'online' ? 'bg-ok' : stream.status === 'offline' ? 'bg-danger' : 'bg-white/40'
+  return <><span className={cn('inline-block w-2 h-2 rounded-full mr-1.5 align-[1px]', tone)} aria-hidden="true" />{[statusText(stream), ...stream.labels.map(labelName)].join(' · ')}</>
+}
+
 /**
  * Live player of an IPTV channel. The stream comes through the Nexus server (CORS, http
  * streams on an https page, Referer / User-Agent of the catalogue), nothing is stored.
@@ -67,6 +77,8 @@ function siteName(page: string | null | undefined): string | null {
  * badly (interlaced broadcast video on Safari, Dolby sound elsewhere, MPEG-2…) is converted
  * without waiting for the trouble; a channel no stream of which starts is tried through the
  * conversion before giving up; and the viewer can ask for the conversion (the button in the bar).
+ * « Flux » (the bar too): each stream of the channel, whether it works, why not; a tap plays it. A
+ * stream that plays is told to the server, which then knows that it works.
  */
 export default function IptvPlayerPage() {
   const { id = '' } = useParams<{ id: string }>()
@@ -116,6 +128,9 @@ export default function IptvPlayerPage() {
   const [volume, setVolume] = useState(1)
   const [fullscreen, setFullscreen] = useState(false)
   const [controls, setControls] = useState(true)
+  /** « Flux » is open; the stream chosen there, tried first */
+  const [streamsOpen, setStreamsOpen] = useState(false)
+  const [chosen, setChosen] = useState<{ id: string; index: number } | null>(null)
   const [dvr, setDvr] = useState<{ start: number; end: number; now: number } | null>(null)
 
   const { data: channel, isError } = useQuery({ queryKey: ['iptv', 'channel', id], queryFn: () => iptvService.channel(id), retry: 1 })
@@ -139,16 +154,19 @@ export default function IptvPlayerPage() {
     if (next) navigate(`/iptv/watch/${encodeURIComponent(next)}`, { replace: true })
   }
 
-  useEffect(() => { setError(null); setPhase('loading'); setDvr(null) }, [id])
+  useEffect(() => { setError(null); setPhase('loading'); setDvr(null); setStreamsOpen(false) }, [id])
 
-  // The order the streams are tried in: the one the last check found working, then the others
-  // in the catalogue's order. Kept for the whole attempt (a check in between does not reorder it).
+  // The order the streams are tried in: the one chosen in « Flux », else the one the last check found
+  // working, then the others in the catalogue's order. Kept for the whole attempt (a check in between
+  // does not reorder it).
   const order = useMemo(() => {
     const all = (channel?.streams ?? []).map((_, i) => i)
-    const best = channel?.bestStream
-    return best != null && best > 0 && best < all.length ? [best, ...all.filter((i) => i !== best)] : all
+    const first = chosen?.id === id ? chosen.index : channel?.bestStream
+    return first != null && first > 0 && first < all.length ? [first, ...all.filter((i) => i !== first)] : all
   }, [channel?.id, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
   const index = saved ? saved.index : order[Math.min(step, order.length - 1)] ?? 0
+  const playing = useRef(index)
+  playing.current = index
   const current = channel?.streams[index]
   const site = current?.kind === 'page' ? siteName(current.page) : null
 
@@ -244,7 +262,11 @@ export default function IptvPlayerPage() {
     const fail = () => {
       if (cancelled) return
       stopHls()
-      if (mode === 'direct') nextStream()
+      if (mode === 'direct') {
+        // The one the viewer asked for: said, before another one plays instead
+        if (chosen?.id === id && idx === chosen.index && step === 0 && order.length > 1) toast.error(`Le flux ${idx + 1} ne répond pas`)
+        nextStream()
+      }
       else if (mode === 'sound') void giveUp(memo.codec ? NO_CODEC : 'Le flux de cette chaîne s’est arrêté.', () => cancelled)
       else if (tries < 3) void rescuePicture(idx, 'silent')           // the conversion stopped: started again
       else setRescue({ run, index: idx, mode: 'sound', why: 'failed', n: tries + 1 })
@@ -407,7 +429,17 @@ export default function IptvPlayerPage() {
       setPhase('playing')
       setStarted(true)
       reveal()
-      if (recorded.current !== id) { recorded.current = id; void iptvService.watched(id).then(() => qc.invalidateQueries({ queryKey: ['iptv', 'summary'] })) }
+      const stream = playing.current
+      const now = `${id}#${stream}`
+      if (recorded.current === now) return
+      const again = recorded.current.startsWith(`${id}#`)
+      recorded.current = now
+      void iptvService.watched(id, stream, again).then(() => {
+        qc.setQueryData<IptvChannel>(['iptv', 'channel', id], (old) => old && {
+          ...old, streams: old.streams.map((st, i) => (i === stream ? { ...st, status: 'online', statusReason: null, checkedAt: new Date().toISOString() } : st)),
+        })
+        void qc.invalidateQueries({ queryKey: ['iptv', 'summary'] })
+      }, () => { /* not recorded: it plays all the same */ })
     }
     const onPause = () => { setPhase((p) => (p === 'error' ? p : 'paused')); setControls(true) }
     const onWaiting = () => setPhase((p) => (p === 'error' ? p : 'loading'))
@@ -498,6 +530,20 @@ export default function IptvPlayerPage() {
     } catch { /* not available here */ }
   }
   const retry = () => { setError(null); setPhase('loading'); setAttempt((a) => a + 1) }
+  /** A stream chosen in « Flux » */
+  const pick = (i: number) => {
+    setStreamsOpen(false)
+    if (i === index && phase !== 'error') return
+    setChosen({ id, index: i })
+    retry()
+  }
+  const test = useMutation({
+    mutationFn: (channelId: string) => iptvService.check(channelId),
+    onSuccess: (checked) => { qc.setQueryData(['iptv', 'channel', checked.id], checked) },
+    onError: (e) => toast.error(serverError(e)),
+  })
+  const testing = test.isPending && test.variables === id
+  const testedAt = channel?.streams.map((st) => st.checkedAt).filter((d): d is string => !!d).sort().at(-1)
   /** The viewer's own switch: this stream converted by the server (remembered for this browser), or back as it is */
   const converted = saved?.mode === 'converted'
   const toggleConversion = () => {
@@ -521,6 +567,8 @@ export default function IptvPlayerPage() {
       if ((e.target as HTMLElement).tagName === 'INPUT') return
       const v = videoRef.current
       if (!v) return
+      // « Flux » open: its rows have the keys
+      if (streamsOpen) { if (e.key === 'Escape') setStreamsOpen(false); return }
       if (e.code === 'Space' || e.code === 'KeyK') { e.preventDefault(); togglePlay() }
       else if (e.code === 'ArrowUp' || e.code === 'PageUp') { e.preventDefault(); zap(-1) }
       else if (e.code === 'ArrowDown' || e.code === 'PageDown') { e.preventDefault(); zap(1) }
@@ -554,7 +602,7 @@ export default function IptvPlayerPage() {
       onMouseMove={reveal}
       onPointerDown={reveal}
     >
-      <video ref={videoRef} className="absolute inset-0 w-full h-full object-contain" playsInline autoPlay onClick={togglePlay} />
+      <video ref={videoRef} className="absolute inset-0 w-full h-full object-contain" playsInline autoPlay onClick={() => { if (streamsOpen) setStreamsOpen(false); else togglePlay() }} />
 
       {/* Loading / error */}
       {(phase === 'loading' || isError || rescuing) && !error && (
@@ -661,7 +709,7 @@ export default function IptvPlayerPage() {
             {next && <p className="text-[12px] text-white/60 truncate">Ensuite, {fmtTime(next.start)} : {next.title}</p>}
           </div>
         )}
-        <div className="w-full sm:w-[min(680px,calc(100%-32px))] glass-media rounded-menu px-2 py-1.5 sm:px-3">
+        <div className="w-full sm:w-[min(680px,calc(100%-32px))] glass-media rounded-menu px-1 py-1.5 sm:px-3">
           {dvr && (
             <div className="flex items-center gap-2 px-2 pt-1 text-[11px] text-white/80 tabular">
               <input type="range" className="flex-1" min={dvr.start} max={dvr.end} step={1} value={dvr.now} style={{ accentColor: 'white' }}
@@ -671,23 +719,25 @@ export default function IptvPlayerPage() {
               </button>
             </div>
           )}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between sm:gap-1">
             <button type="button" className={btn} onClick={() => zap(-1)} disabled={!neighbour(-1)} aria-label="Chaîne précédente"><SkipBack size={20} fill="white" strokeWidth={1.5} /></button>
             <button type="button" className={btn} onClick={togglePlay} aria-label={phase === 'playing' ? 'Pause' : 'Lecture'}>
               {phase === 'playing' ? <Pause size={22} fill="white" strokeWidth={0} /> : <Play size={22} fill="white" strokeWidth={0} style={{ marginLeft: 2 }} />}
             </button>
             <button type="button" className={btn} onClick={() => zap(1)} disabled={!neighbour(1)} aria-label="Chaîne suivante"><SkipForward size={20} fill="white" strokeWidth={1.5} /></button>
-            <p className="flex-1 min-w-0 px-2 text-[13px] text-white/75 truncate">
-              <span className="hidden sm:inline">
-                {[current?.quality, site, channel && channel.streams.length > 1 && `flux ${index + 1}/${channel.streams.length}`,
-                  converted && 'image convertie par le serveur'].filter(Boolean).join(' · ')}
-              </span>
+            <p className="hidden sm:block flex-1 min-w-0 px-2 text-[13px] text-white/75 truncate">
+              {[current?.quality, site, channel && channel.streams.length > 1 && `flux ${index + 1}/${channel.streams.length}`,
+                converted && 'image convertie par le serveur'].filter(Boolean).join(' · ')}
             </p>
             <button type="button" className={btn} onClick={() => { if (videoRef.current) videoRef.current.muted = !videoRef.current.muted }} aria-label={muted ? 'Activer le son' : 'Couper le son'}>
               {muted || volume === 0 ? <VolumeX size={19} /> : <Volume2 size={19} />}
             </button>
             <input type="range" min={0} max={1} step={0.02} value={muted ? 0 : volume} className="hidden sm:block w-24" style={{ accentColor: 'white' }}
               onChange={(e) => { const v = videoRef.current; if (v) { v.volume = Number(e.target.value); v.muted = v.volume === 0 } }} aria-label="Volume" />
+            <button type="button" className={cn(btn, streamsOpen && 'bg-white/20', 'disabled:opacity-40')} onClick={() => setStreamsOpen((o) => !o)}
+              disabled={!channel?.streams.length} aria-expanded={streamsOpen} aria-label="Flux de la chaîne : lesquels marchent" title="Flux : lesquels marchent">
+              <RadioTower size={19} />
+            </button>
             {/* Not offered once the channel is given up: the server's conversion was already tried then */}
             <button type="button" className={cn(btn, converted && 'bg-white/20', 'disabled:opacity-40')} onClick={toggleConversion} aria-pressed={converted}
               disabled={!channel || !!rescuing || phase === 'error'}
@@ -701,6 +751,29 @@ export default function IptvPlayerPage() {
             </button>
           </div>
         </div>
+      </div>
+      {/* Each stream, whether it works. Clear of the status bar and of the iPhone's notch on its side */}
+      <div className="absolute z-30 pointer-events-none [&>*]:pointer-events-auto"
+        style={{ top: 'env(safe-area-inset-top, 0px)', bottom: 'env(safe-area-inset-bottom, 0px)', left: 'env(safe-area-inset-left, 0px)', right: 'env(safe-area-inset-right, 0px)' }}>
+        <PlayerPanel open={streamsOpen && !!channel} title="Flux" onClose={() => setStreamsOpen(false)}>
+          <PanelSection>
+            {channel?.streams.map((st, i) => {
+              const on = i === index && phase !== 'error'
+              return (
+                <PanelRow key={i} selected={on} icon={on ? <Check size={20} strokeWidth={2.25} aria-hidden="true" /> : <span aria-hidden="true" />}
+                  title={streamName(st, i)} subtitle={<StreamState stream={on && started ? { ...st, status: 'online' } : st} />} onClick={() => pick(i)} />
+              )
+            })}
+          </PanelSection>
+          {/* « Mes chaînes »: a provider counts each connection, they are only known by playing them */}
+          {channel && !channel.mine && (
+            <PanelSection>
+              <PanelRow icon={<RefreshCw size={18} className={testing ? 'animate-spin' : ''} aria-hidden="true" />} disabled={testing} onClick={() => test.mutate(id)}
+                title={testing ? 'Test en cours…' : channel.streams.length > 1 ? 'Tester les flux' : 'Tester le flux'}
+                subtitle={testing ? 'Chaque flux est essayé jusqu’à ses images' : testedAt ? `Dernier test ${formatWhen(testedAt)}` : 'Jamais testé'} />
+            </PanelSection>
+          )}
+        </PlayerPanel>
       </div>
       {error && channel?.labels.includes('Geo-blocked') && (
         <p className="absolute inset-x-0 bottom-28 text-center text-[12px] text-white/60 px-6">Cette chaîne est signalée comme réservée à son pays.</p>

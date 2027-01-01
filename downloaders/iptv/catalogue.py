@@ -3,8 +3,14 @@
 Rules (what is shown is what the data says, nothing is made up):
 - one channel per iptv-org channel id, with every stream it has (duplicates by URL removed),
   the main feed's stream first, then by quality;
-- country, categories and languages only come from the database (channels.json, feeds.json);
-  a stream without channel (iptv-org lists some) is kept with its title only;
+- categories and languages only come from the database (channels.json, feeds.json);
+- the country is the one the stream is for. The database only says where a channel comes from
+  (« Ciné Action by Pluto TV »: Germany, home of Pluto TV Europe) and nothing of a stream without
+  channel (« Allociné »); the names of the project's own lists say the rest (streams/fr_pluto.m3u:
+  Pluto TV France). So a channel broadcast in other countries than its own is one channel in each:
+  `OnePiece.us` with its American streams, `OnePiece.us@FR` with the French one, under the title
+  its list gives it. Streams without channel go in the country of their list, those of the same
+  name there together (« Les Anges » of Pluto TV and of Rakuten TV: one channel, two streams);
 - left out: channels of the blocklist (withdrawn on the rights holder's request — DMCA — or
   adult content), channels marked is_nsfw or in the « xxx » category, closed channels, and
   DASH streams (.mpd: the player reads HLS, they would be listed and never start);
@@ -16,10 +22,17 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Dict, Iterable, List, Optional
+import unicodedata
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from .models import Channel, PlaylistEntry, Stream
 from .playlist_parser import channel_id, group_titles
+
+# The free services with one version per country (Pluto TV France, Pluto TV Canada…): what such a list
+# holds is broadcast in its country, even when the database only knows the channel's American feed
+EDITIONS = {'pluto', 'samsung', 'rakuten'}
+# {address of a stream: (country, service)}, from the project's lists (sources.read_lists)
+Places = Dict[str, Tuple[str, str]]
 
 _QUALITY = re.compile(r'(\d{3,4})p')
 _TITLE_SUFFIX = re.compile(r'\s*[\[(](\d{3,4}p|geo-blocked|not 24/7)[\])]\s*', re.I)
@@ -35,8 +48,51 @@ def _clean_title(title: str) -> str:
     return _TITLE_SUFFIX.sub(' ', title or '').strip()
 
 
-def _unlisted_id(url: str) -> str:
-    return 'stream-' + hashlib.sha1(url.encode()).hexdigest()[:12]
+def _unlisted_id(key: str) -> str:
+    """Of a stream without channel: made from its address, or from its name and country when they are known
+    (its favourites stay when its address changes)."""
+    return 'stream-' + hashlib.sha1(key.encode()).hexdigest()[:12]
+
+
+_NOISE = {'hd', 'fhd', 'uhd', 'sd', '4k'}
+
+
+def norm(name: str) -> str:
+    """'France 2 HD' and 'FRANCE 2' compare equal; 'Canal+' and 'Canal' do not."""
+    text = unicodedata.normalize('NFKD', (name or '').replace('+', ' plus ').replace('&', ' and '))
+    text = ''.join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    return ' '.join(t for t in re.findall(r'\w+', text) if t not in _NOISE)
+
+
+def _reaches(area: List[str], country: Optional[str], sure: bool = False) -> bool:
+    """Whether a feed is broadcast in a country: its area names it (c/FR, s/FR-IDF, ct/FRPAR), or a region
+    (r/EUR) or nothing at all — unless `sure` is asked."""
+    if not country:
+        return False
+    codes = {country, 'GB'} if country == 'UK' else {country}         # the areas of the United Kingdom say GB
+    if any(not a.startswith('r/') and a.split('/', 1)[-1][:2] in codes for a in area):
+        return True
+    return not sure and (not area or any(a.startswith('r/') for a in area))
+
+
+def _country_of(origin: Optional[str], feed: Optional[dict], listed: Optional[Tuple[str, str]]) -> Optional[str]:
+    """The country a stream is for: its list's for the services with one version per country; else the
+    channel's own, unless this feed is not broadcast there; else its list's."""
+    country, service = listed or (None, '')
+    if country and service in EDITIONS:
+        return country
+    if origin and _reaches((feed or {}).get('broadcast_area') or [], origin):
+        return origin
+    return country or origin
+
+
+_PLUTO = re.compile(r'^https://jmp2\.uk/plu-([0-9a-f]{20,32})\.m3u8$')
+
+
+def _service_logo(url: str) -> Optional[str]:
+    """Pluto TV keeps the logo of each of its channels at one address (the database gives it for hundreds of them)."""
+    m = _PLUTO.match(url)
+    return f'https://images.pluto.tv/channels/{m.group(1)}/colorLogoPNG.png' if m else None
 
 
 def _is_web_url(url: str) -> bool:
@@ -94,7 +150,11 @@ def logo_index(api: Dict[str, list]) -> list:
     return out
 
 
-def build_from_api(api: Dict[str, list], playlist: Optional[List[PlaylistEntry]] = None) -> List[Channel]:
+def build_from_api(api: Dict[str, list], playlist: Optional[List[PlaylistEntry]] = None,
+                   places: Optional[Places] = None) -> List[Channel]:
+    """`places`: what the project's lists say of each stream; without it, a channel keeps the database's
+    country and a stream without channel has none."""
+    places = places or {}
     channels = {c['id']: c for c in api.get('channels') or [] if c.get('id')}
     skip = excluded_ids(list(channels.values()), api.get('blocklist') or [])
 
@@ -102,6 +162,7 @@ def build_from_api(api: Dict[str, list], playlist: Optional[List[PlaylistEntry]]
     for f in api.get('feeds') or []:
         if f.get('channel'):
             feeds_by_channel.setdefault(f['channel'], {})[f.get('id')] = f
+    main_feed = {cid: next((fid for fid, f in feeds.items() if f.get('is_main')), None) for cid, feeds in feeds_by_channel.items()}
     logos_by_channel: Dict[str, List[dict]] = {}
     for lg in api.get('logos') or []:
         if lg.get('channel'):
@@ -113,7 +174,12 @@ def build_from_api(api: Dict[str, list], playlist: Optional[List[PlaylistEntry]]
         if cid and logo and _is_web_url(logo):
             playlist_logo.setdefault(cid, logo)
 
+    def feed_of(cid: str, stream: Stream) -> dict:
+        feeds = feeds_by_channel.get(cid, {})
+        return feeds.get(stream.feed or main_feed.get(cid)) or feeds.get(main_feed.get(cid)) or {}
+
     out: Dict[str, Channel] = {}
+    of: Dict[str, Optional[str]] = {}          # catalogue id -> the database's channel (None: a stream without channel)
     seen_urls = set()
     for s in api.get('streams') or []:
         url = (s.get('url') or '').strip()
@@ -130,38 +196,74 @@ def build_from_api(api: Dict[str, list], playlist: Optional[List[PlaylistEntry]]
                         user_agent=s.get('user_agent') or None, labels=list(s.get('labels') or []))
         if not cid:
             name = stream.title or url
-            out[_unlisted_id(url)] = Channel(id=_unlisted_id(url), name=name, streams=[stream])
+            country = places.get(url, (None, ''))[0]
+            key = norm(stream.title)
+            ident = _unlisted_id(f'{key}|{country}' if key and country else url)
+            ch = out.get(ident)
+            if ch is None:
+                ch = out[ident] = Channel(id=ident, name=name, country=country)
+                of[ident] = None
+            ch.streams.append(stream)
             continue
-        ch = out.get(cid)
+        meta = channels[cid]
+        origin = meta.get('country') or None
+        country = _country_of(origin, feed_of(cid, stream), places.get(url))
+        ident = cid if country == origin else f'{cid}@{country}'
+        ch = out.get(ident)
         if ch is None:
-            meta = channels[cid]
-            ch = out[cid] = Channel(
-                id=cid, name=meta.get('name') or cid, country=meta.get('country') or None,
+            alt_names = list(meta.get('alt_names') or [])
+            name = meta.get('name') or cid
+            if ident != cid and stream.title and stream.title != name:
+                # Another country's version: under the name its list gives it, the channel's own still found by a search
+                name, alt_names = stream.title, [name, *alt_names]
+            ch = out[ident] = Channel(
+                id=ident, name=name, country=country,
                 categories=[c for c in meta.get('categories') or [] if c != 'xxx'],
-                website=meta.get('website') or None, network=meta.get('network') or None,
-                alt_names=list(meta.get('alt_names') or []),
+                website=meta.get('website') or None, network=meta.get('network') or None, alt_names=alt_names,
             )
+            of[ident] = cid
         ch.streams.append(stream)
 
-    for cid, ch in out.items():
-        feeds = feeds_by_channel.get(cid, {})
-        main = next((fid for fid, f in feeds.items() if f.get('is_main')), None)
+    # A stream without channel takes the logo of the only channel of that name (a series' own channel, in any country)
+    named: Dict[str, set] = {}
+    for c in channels.values():
+        named.setdefault(norm(c.get('name') or ''), set()).add(c['id'])
+
+    for ident, ch in out.items():
+        cid = of[ident]
+        if cid is None:
+            same = named.get(norm(ch.name), set()) if norm(ch.name) else set()
+            # One name written in several ways: the one with its accents
+            ch.name = max((st.title or ch.name for st in ch.streams), key=lambda t: sum(c > '\x7f' for c in t))
+            ch.streams.sort(key=_best_first)
+            ch.logo = (pick_logo(logos_by_channel.get(next(iter(same)), []), None) if len(same) == 1 else None) \
+                or next((lg for lg in map(_service_logo, (st.url for st in ch.streams)) if lg), None)
+            continue
+        main = main_feed.get(cid)
+        elsewhere = ident != cid          # the version of another country than the channel's own
         langs: List[str] = []
         for st in ch.streams:
-            feed = feeds.get(st.feed or main) or feeds.get(main)
-            for lang in (feed or {}).get('languages') or []:
+            feed = feed_of(cid, st)
+            # A list may have it under the channel's American feed: that one's language says nothing of this version
+            if elsewhere and not _reaches(feed.get('broadcast_area') or [], ch.country, sure=True):
+                continue
+            for lang in feed.get('languages') or []:
                 if lang not in langs:
                     langs.append(lang)
         ch.languages = langs
-        # Best stream first: main feed, no « Geo-blocked », https, then the highest quality
+        # Best stream first: main feed (the country's own feed for another country's version), no « Geo-blocked »,
+        # https, then the highest quality
         ch.streams.sort(key=lambda st: (
-            0 if (st.feed or main) == main else 1,
-            1 if 'Geo-blocked' in st.labels else 0,
-            0 if st.url.startswith('https://') else 1,
-            -_quality(st.quality),
+            (0 if _reaches(feed_of(cid, st).get('broadcast_area') or [], ch.country, sure=True) else 1) if elsewhere
+            else (0 if (st.feed or main) == main else 1),
+            *_best_first(st),
         ))
-        ch.logo = pick_logo(logos_by_channel.get(cid, []), main) or playlist_logo.get(cid)
+        ch.logo = pick_logo(logos_by_channel.get(cid, []), ch.streams[0].feed if elsewhere else main) or playlist_logo.get(cid)
     return sorted(out.values(), key=lambda c: c.name.casefold())
+
+
+def _best_first(st: Stream) -> tuple:
+    return (1 if 'Geo-blocked' in st.labels else 0, 0 if st.url.startswith('https://') else 1, -_quality(st.quality))
 
 
 def build_from_playlist(entries: List[PlaylistEntry]) -> List[Channel]:

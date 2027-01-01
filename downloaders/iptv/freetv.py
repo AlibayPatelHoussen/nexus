@@ -11,8 +11,9 @@ Marks after the name: Ⓢ not HD, Ⓖ only in its country (GeoIP), Ⓨ a YouTube
 stream: it is kept as a « page » stream, looked up with yt-dlp when it is played.
 
 How an entry joins the catalogue (nothing is made up: what Free-TV does not say stays empty):
-- same channel id as an iptv-org channel (tvg-id), else same stream address, else the same name
-  in the same country when only one channel has it: the stream is added to that channel;
+- same channel id as an iptv-org channel (tvg-id; its version for that country when it has one), else
+  same stream address, else the same name in the same country when only one channel has it: the
+  stream is added to that channel;
 - otherwise a new channel, with the name, country and logo of the playlist;
 - left out: entries of channels on the iptv-org blocklist (withdrawn on the rights holder's
   request, or adult content), and DASH streams (.mpd), which the player cannot read.
@@ -24,11 +25,10 @@ from __future__ import annotations
 
 import hashlib
 import re
-import unicodedata
 import urllib.parse
 from typing import Dict, List, Optional, Tuple
 
-from .catalogue import _is_web_url, pick_logo
+from .catalogue import _is_web_url, norm, pick_logo
 from .models import Channel, PlaylistEntry, Stream
 from .playlist_parser import channel_id, group_titles
 from .resolver import is_page
@@ -36,7 +36,6 @@ from .resolver import is_page
 SOURCE = 'free-tv'
 _MARKS = re.compile('[ⓈⒼⓎⓉⒹ]')
 _ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._@+-]{0,119}$')      # the ids the server accepts
-_NOISE = {'hd', 'fhd', 'uhd', 'sd', '4k'}
 _COUNTRY_ALIAS = {'GB': 'UK'}                                    # iptv-org says UK
 # Thematic groups (the other groups are country names): the only categories / languages Free-TV gives
 _GROUP_CATEGORY = {'news': 'news', 'business': 'business', 'weather': 'weather', 'documentaries': 'documentary',
@@ -58,13 +57,6 @@ def url_kind(url: str) -> str:
     if urllib.parse.urlsplit(url).path.lower().endswith('.mpd'):
         return 'dash'
     return 'hls'
-
-
-def norm(name: str) -> str:
-    """'France 2 HD' and 'FRANCE 2' compare equal; 'Canal+' and 'Canal' do not."""
-    text = unicodedata.normalize('NFKD', (name or '').replace('+', ' plus ').replace('&', ' and '))
-    text = ''.join(ch for ch in text if not unicodedata.combining(ch)).casefold()
-    return ' '.join(t for t in re.findall(r'\w+', text) if t not in _NOISE)
 
 
 def _blocked_ids(api: Dict[str, list]) -> set:
@@ -154,12 +146,16 @@ def merge(channels: List[Channel], entries: List[PlaylistEntry], api: Dict[str, 
         if kind == 'page':
             stats['pages'] += 1
 
-        ch = by_id.get(tid) if tid else None
+        # The channel's version for that country, when it has one of its own there (OnePiece.us@FR)
+        ch = (by_id.get(f'{tid}@{country}') or by_id.get(tid)) if tid else None
+        same_address = by_url.get(e.url)
+        if ch is None and tid and same_address is not None and same_address.id.split('@')[0] == tid:
+            ch = same_address
         known = ch is not None
         if ch is None and tid in api_channels:
             ch = from_api(tid)
-        if ch is None and e.url in by_url:
-            ch, known = by_url[e.url], True
+        if ch is None and same_address is not None:
+            ch, known = same_address, True
         if ch is None and key:
             same = by_name.get((key, country), []) if country else by_name_only.get(key, [])
             if len({c.id for c in same}) == 1:

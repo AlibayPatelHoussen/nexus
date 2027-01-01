@@ -1134,14 +1134,17 @@ test('IPTV: catalogue from iptv-org and Free-TV, priority countries, filters, fa
     if (!summary?.refresh?.running && summary?.total > 0) break
     await sleep(500)
   }
-  eq(summary.total, 14, 'channels imported: 12 from iptv-org (the nsfw one left out) + 2 only Free-TV lists')
+  eq(summary.total, 16, 'channels imported: 13 from iptv-org (the nsfw one left out), one of them in two countries, + 2 only Free-TV lists')
   eq(summary.refresh.sources, ['iptv-org', 'free-tv'], 'both sources used')
   // The owner's countries first, in their order; Madagascar has no channel in any source and says so
-  eq(summary.priority.map((p) => [p.code, p.count]), [['CA', 1], ['FR', 5], ['MG', 0], ['US', 1]], 'priority countries')
+  eq(summary.priority.map((p) => [p.code, p.count]), [['CA', 1], ['FR', 6], ['MG', 0], ['US', 2]], 'priority countries')
   eq(summary.priority[0].items.map((c) => c.name), ['Érable TV'], 'the Canadian channel comes from Free-TV')
   await api('/api/iptv/favorites/Kids.fr', { token: admin.accessToken, method: 'DELETE' })   // the test can be run again
   const fr = (await api('/api/iptv/channels?country=FR', { token: admin.accessToken })).json.data
-  eq(fr.items.map((c) => c.name).sort(), ['Géo Bloquée', 'Info Direct', 'Nexus Démo', 'Petits Loups', 'Sport Direct'], 'country filter')
+  eq(fr.items.map((c) => c.name).sort(), ['Géo Bloquée', 'Info Direct', 'Nexus Démo', 'Petits Loups', 'Sport Direct', 'Série Non-Stop'], 'country filter')
+  // « Série Non-Stop » is known as an American channel: the project's list of French streams says which ones are for France
+  const series = [fr.items, (await api('/api/iptv/channels?country=US', { token: admin.accessToken })).json.data.items].map((l) => l.find((c) => c.name === 'Série Non-Stop'))
+  eq(series.map((c) => [c.id, c.streams.length]), [['Serie.us@FR', 2], ['Serie.us', 1]], 'one channel in each country, with its own streams')
   assert(!JSON.stringify(fr).includes('/iptv-hls/'), 'stream addresses never reach the client')
   const demo = fr.items.find((c) => c.id === 'Demo.fr')
   eq(demo.streams.map((st) => st.source), ['free-tv', 'iptv-org'], 'a channel both sources have: Free-TV stream first')
@@ -1189,6 +1192,71 @@ test('IPTV: catalogue from iptv-org and Free-TV, priority countries, filters, fa
   await page.goto(`${B}/iptv/watch/Geo.fr`, { waitUntil: 'networkidle' })
   await page.waitForSelector('text=/géo-bloqué/i', { timeout: 30000 })
   await page.context().close()
+})
+
+test('IPTV: which streams work — a list tested now, « Marchent » / « En panne », each stream of a channel in the player', async () => {
+  admin = await login('admin', 'Admin1234')
+  sql(`DELETE FROM iptv_stream_checks`)
+  sql(`UPDATE iptv_channels SET status = 'unknown', status_reason = NULL, best_stream = NULL, checked_at = NULL`)
+  const page = await newPage(admin)
+  await page.goto(`${B}/iptv/chaines?country=FR`, { waitUntil: 'networkidle' })
+  await page.waitForSelector('text=6 pas encore testées')
+  eq(await page.locator('[role="img"][aria-label="Marche"]').count(), 0, 'nothing said of a channel never tested')
+  // An admin has the list tested: five give their pictures, one is refused
+  await page.click('button:has-text("Tester maintenant")')
+  await page.waitForSelector('text=Test terminé : 5 marchent, 1 en panne', { timeout: 40000 })
+  await page.waitForFunction(() => document.querySelectorAll('[role="img"][aria-label="Marche"]').length === 5, null, { timeout: 10000 })
+  eq(sql(`SELECT COUNT(*) FROM iptv_channels WHERE country <> 'FR' AND checked_at IS NOT NULL`), '0', 'the channels of the list, no other')
+  await page.screenshot({ path: `${SHOTS}/iptv-states.png` })
+  const scope = (name) => page.click(`[role="radiogroup"][aria-label="Chaînes à afficher"] >> text="${name}"`)
+  const names = () => page.$$eval('button[aria-label^="Regarder "]', (els) => els.map((el) => el.getAttribute('aria-label').slice(9)))
+  await scope('En panne')
+  await page.waitForFunction(() => document.querySelectorAll('button[aria-label^="Regarder "]').length === 1, null, { timeout: 10000 })
+  eq(await names(), ['Géo Bloquée (en panne)'], 'down')
+  assert(/géo-bloqué/.test(await page.textContent('button[aria-label="Regarder Géo Bloquée (en panne)"]')), 'and why')
+  await scope('Marchent')
+  await page.waitForFunction(() => document.querySelectorAll('button[aria-label^="Regarder "]').length === 5, null, { timeout: 10000 })
+  assert(!(await names()).some((n) => /panne/.test(n)), 'those that work')
+  assert(page.url().includes('status=online') && page.url().includes('country=FR'), `kept in the address: ${page.url()}`)
+  // Nobody gives it for free: where a subscription's link goes
+  await page.fill('input[placeholder="Rechercher une chaîne"]', 'zzz introuvable')
+  await page.waitForSelector('text=/Aucune chaîne en accès libre ne correspond/', { timeout: 10000 })
+  eq(await page.getAttribute('a:has-text("Ouvrir « Mes chaînes »")', 'href'), '/iptv/reglages', 'the way to « Mes chaînes »')
+
+  // The player: its first stream is no more, the one known to work plays; the other one asked for is said down, and the picture comes back
+  const plays = () => page.waitForFunction(() => { const v = document.querySelector('video'); return !!v && v.videoWidth > 0 && v.currentTime > 0.5 }, null, { timeout: 60000 })
+  const streams = () => page.$$eval('[role="dialog"][aria-label="Flux"] section:first-of-type button', (els) => els.map((el) => [...el.querySelectorAll('span > span')].map((x) => x.textContent).filter(Boolean)))
+  await page.goto(`${B}/iptv/watch/${encodeURIComponent('Serie.us@FR')}`, { waitUntil: 'domcontentloaded' })
+  await playVideo(page); await plays()
+  const open = async () => { await page.mouse.move(150, 300); await page.click('button[aria-label^="Flux de la chaîne"]'); await page.waitForSelector('[role="dialog"][aria-label="Flux"]') }
+  await open()
+  eq(await streams(), [['Flux 1 · 1080p', 'En panne : n’existe plus (HTTP 404)'], ['Flux 2 · 720p', 'Marche']], 'each stream and its state')
+  eq(await page.textContent('[role="dialog"][aria-label="Flux"] button[aria-current="true"] span > span'), 'Flux 2 · 720p', 'the one that plays')
+  await page.click('[role="dialog"][aria-label="Flux"] button:has-text("Flux 1")')
+  await page.waitForSelector('text=Le flux 1 ne répond pas', { timeout: 30000 })
+  await playVideo(page); await plays()
+  // Its streams tested from there; the page's keys (up, down: another channel) leave the panel alone
+  await open()
+  await page.keyboard.press('ArrowDown')
+  assert(decodeURIComponent(page.url()).endsWith('Serie.us@FR'), 'still the same channel')
+  sql(`UPDATE iptv_stream_checks SET checked_at = NOW() - INTERVAL '2 hours'`)
+  const tested = page.waitForResponse((r) => r.url().endsWith('/check') && r.request().method() === 'POST', { timeout: 30000 })
+  await page.click('[role="dialog"][aria-label="Flux"] button:has-text("Tester les flux")')
+  eq((await tested).status(), 200, 'tested')
+  await page.waitForSelector('[role="dialog"][aria-label="Flux"] >> text=Dernier test à l’instant', { timeout: 10000 })
+  eq(sql(`SELECT COUNT(*) FROM iptv_stream_checks WHERE checked_at > NOW() - INTERVAL '1 minute'`), '2', 'both streams asked')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('[role="dialog"][aria-label="Flux"]', { state: 'detached' })
+  await page.context().close()
+
+  // Another account sees the same states, and tests nothing but the channel it watches
+  const user = await login('alice', 'User12345')
+  const phone = await newPage(user)
+  await phone.goto(`${B}/iptv/chaines?country=FR`, { waitUntil: 'networkidle' })
+  await phone.waitForSelector('text=5 marchent')
+  eq(await phone.locator('button:has-text("Tester maintenant")').count(), 0, 'admins only')
+  eq((await api('/api/iptv/checks', { token: user.accessToken, method: 'POST', body: {} })).status, 403, 'refused by the server too')
+  await phone.context().close()
 })
 
 test('IPTV: sound without a picture — sound-only variant left out, MPEG-2 converted by the server, a radio said as such', async () => {

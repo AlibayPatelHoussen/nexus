@@ -8,7 +8,7 @@ import request from 'supertest'
 import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { holdCatalogue, makeToken } from '../helpers'
-import { checkChannel, checkDueChannels, importCatalogue, refreshCatalogue, refreshEpg, sourcesChanged } from '../../src/services/iptv'
+import { checkChannel, checkDueChannels, importCatalogue, nextPassMs, refreshCatalogue, refreshEpg, sourcesChanged } from '../../src/services/iptv'
 import { dropSoundOnlyVariants, openUrl, rewritePlaylist } from '../../src/services/iptvProxy'
 import { convertJobs, stopConversions } from '../../src/services/iptvConvert'
 import net from 'net'
@@ -39,6 +39,11 @@ const server = http.createServer((req, res) => {
   if (u === '/live/master.m3u8') return send(200, '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow/index.m3u8\n#EXT-X-MEDIA:TYPE=SUBTITLES,URI="subs/fr.m3u8"\n')
   if (u === '/live/low/index.m3u8') return send(200, '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="../key.bin"\n#EXTINF:6,\nseg1.ts\n#EXTINF:6,\nhttps://cdn.example/abs.ts\n')
   if (u === '/live/low/seg1.ts') return send(200, Buffer.alloc(376, 0x47), 'video/mp2t')
+  if (u === '/live/key.bin') return send(200, Buffer.alloc(16, 1), 'application/octet-stream')
+  // Its playlist answers, its pictures are refused: kept for the viewers of its country
+  if (u === '/abroad.m3u8') return send(200, '#EXTM3U\n#EXTINF:6,\nabroad/1.ts\n')
+  if (u === '/abroad/1.ts') return send(403, 'no')
+  if (u === '/slow.m3u8') return void setTimeout(() => send(404, 'missing', 'text/plain'), 250)
   // A paid subscription: its name and password are in every address
   if (u === '/paid/bob/s3cret-pass/index.m3u8') return send(200, `#EXTM3U x-tvg-url="${base}/xmltv.php?username=bob&password=s3cret-pass"\n#EXT-X-STREAM-INF:BANDWIDTH=800000\n/paid/bob/s3cret-pass/hd.m3u8\n`)
   if (u === '/paid/bob/s3cret-pass/hd.m3u8') return send(200, '#EXTM3U\n#EXTINF:6,\n1.ts\n')
@@ -85,14 +90,16 @@ function guide(): string {
     ${programme('France24.fr', 1)}${programme('Other.fr', 1)}</tv>`
 }
 
+/** (each one its own address: what is known of a stream is kept by its address) */
 const channel = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
   id, name, alt_names: [], country: null, categories: [], languages: [], logo: null, website: null, network: null,
-  streams: [{ url: `${base}/live/master.m3u8`, title: name, quality: '720p', labels: [] }], ...extra,
+  streams: [{ url: `${base}/live/master.m3u8?c=${id}`, title: name, quality: '720p', labels: [] }], ...extra,
 })
 
 let release: () => Promise<void>
 beforeAll(async () => {
   release = await holdCatalogue()
+  await query('DELETE FROM iptv_stream_checks')
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   process.env.IPTV_ALLOW_PRIVATE = '1'
@@ -490,7 +497,8 @@ describe('IPTV with the Python module', () => {
     process.env.IPTV_API_BASE = `${base}/api`
     process.env.IPTV_PLAYLIST_URL = `${base}/index.m3u`
     process.env.IPTV_DATA_DIR = `/tmp/nexus-iptv-test-${process.pid}`
-    process.env.IPTV_FREETV_URL = 'off'             // never the real Free-TV playlist in a test
+    process.env.IPTV_FREETV_URL = 'off'             // never the real Free-TV playlist, nor the real lists, in a test
+    process.env.IPTV_LISTS_URL = 'off'
     try {
       const state = await refreshCatalogue()
       expect(state).toMatchObject({ ok: true, source: 'api', sources: ['iptv-org'] })
@@ -516,7 +524,8 @@ describe('IPTV with the Python module', () => {
       expect(items[1]).toMatchObject({ country: 'FR', curated: true })
       expect(items[1].streams).toEqual([{ quality: null, labels: [], title: 'Télé Libre', kind: 'page', source: 'free-tv', page: 'https://www.youtube.com/c/TeleLibre/live' }])
     } finally {
-      delete process.env.IPTV_API_BASE; delete process.env.IPTV_PLAYLIST_URL; delete process.env.IPTV_DATA_DIR; delete process.env.IPTV_FREETV_URL
+      delete process.env.IPTV_API_BASE; delete process.env.IPTV_PLAYLIST_URL; delete process.env.IPTV_DATA_DIR
+      delete process.env.IPTV_FREETV_URL; delete process.env.IPTV_LISTS_URL
     }
   }, 180_000)
 })
@@ -602,7 +611,7 @@ describe('IPTV second source (Free-TV), priority countries, web pages', () => {
     expect(sum.priority[0]).toMatchObject({ name: 'Canada', flag: '🇨🇦' })
     expect(ids(sum.priority[0].items)).toEqual(['Cbc.ca', 'Alpha.ca'])
     expect(ids(sum.priority[1].items)).toEqual(['Zed.fr', 'Alpha.fr', 'Beta.fr'])
-    expect(sum.priority[2]).toEqual({ code: 'MG', name: null, flag: null, count: 0, items: [] })    // nothing made up
+    expect(sum.priority[2]).toEqual({ code: 'MG', name: null, flag: null, count: 0, online: 0, items: [] })    // nothing made up
     expect(sum.countries.map((c: { code: string }) => c.code)).toEqual(['CA', 'FR', 'US', 'DE'])
     expect(sum.refresh.sources).toBeDefined()
   })
@@ -612,9 +621,10 @@ describe('IPTV second source (Free-TV), priority countries, web pages', () => {
     expect(many.streams.map((x: { kind: string }) => x.kind)).toEqual([...Array(8).fill('hls'), 'page', 'page'])
     expect(many.streams[9].page).toBe('https://www.youtube.com/c/Two/live')
     const yt = (await request(app).get('/api/iptv/channels/Yt.tv').set(alice)).body.data
+    const untried = { status: 'unknown', statusReason: null, checkedAt: null }
     expect(yt.streams).toEqual([
-      { quality: null, labels: [], title: null, kind: 'hls', source: 'iptv-org', page: null },
-      { quality: null, labels: [], title: 'YT Live', kind: 'page', source: 'free-tv', page: YT },
+      { quality: null, labels: [], title: null, kind: 'hls', source: 'iptv-org', page: null, ...untried },
+      { quality: null, labels: [], title: 'YT Live', kind: 'page', source: 'free-tv', page: YT, ...untried },
     ])
     expect(JSON.stringify(yt)).not.toContain('/geo.m3u8')
   })
@@ -685,6 +695,203 @@ describe('IPTV second source (Free-TV), priority countries, web pages', () => {
     await query(`UPDATE iptv_channels SET status = 'offline' WHERE id = 'Zed.fr'`)
     expect(ids((await list('country=FR')).items)).toEqual(['Alpha.fr', 'Beta.fr', 'Zed.fr'])
   }, 120_000)
+})
+
+describe('IPTV: which streams work', () => {
+  const one = async (id: string, h = alice) => (await request(app).get(`/api/iptv/channels/${id}`).set(h)).body.data
+  const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id)
+  const ids = (d: { items: { id: string }[] }) => [...d.items].sort(byId).map((c) => c.id)
+  const url = (name: string) => `${base}/live/master.m3u8?s=${name}`
+  const put = (...channels: Record<string, unknown>[]) => importCatalogue({
+    generated_at: new Date().toISOString(), source: 'api', channels: channels as never, countries: [], categories: [], languages: [],
+  })
+  const run = async () => (await request(app).get('/api/iptv/checks').set(admin)).body.data
+  const ended = async () => {
+    for (let i = 0; i < 200; i++) {
+      const r = await run()
+      if (r && !r.running) return r
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    throw new Error('the run never ended')
+  }
+
+  beforeAll(async () => {
+    await put(
+      channel('Ok.fr', 'Une qui marche', { country: 'FR' }),
+      channel('Three.fr', 'Trois flux', { country: 'FR', streams: [{ url: `${base}/geo.m3u8?t` }, { url: `${base}/abroad.m3u8` }, { url: url('three') }, { url: url('spare') }] }),
+      channel('Down.fr', 'En panne', { country: 'FR', streams: [{ url: `${base}/gone/a.m3u8` }, { url: `${base}/geo.m3u8?d` }] }),
+      channel('New.fr', 'Jamais testée', { country: 'FR' }),
+      channel('Ok.ca', 'Ok CA', { country: 'CA' }),
+    )
+  })
+
+  it('each stream of a channel says whether it works, and why not: its playlist is not enough, its pictures must come', async () => {
+    const untried = { status: 'unknown', statusReason: null, checkedAt: null }
+    expect((await one('Three.fr')).streams).toMatchObject([untried, untried, untried, untried])
+    const ch = (await request(app).post('/api/iptv/channels/Three.fr/check').set(alice)).body.data
+    expect(ch).toMatchObject({ status: 'online', statusReason: null, bestStream: 2 })
+    expect(ch.streams.map((x: { status: string }) => x.status)).toEqual(['offline', 'offline', 'online', 'online'])
+    expect(ch.streams[0].statusReason).toMatch(/géo-bloqué/)
+    expect(ch.streams[1].statusReason).toMatch(/géo-bloqué/)          // the playlist answers, the pictures are refused
+    expect(ch.streams.every((x: { checkedAt: string }) => Date.now() - Date.parse(x.checkedAt) < 60_000)).toBe(true)
+    expect(JSON.stringify(ch)).not.toContain(base)
+    // Asked again within the minute: what is known, the stream is left alone
+    hits.length = 0
+    expect((await request(app).post('/api/iptv/channels/Three.fr/check').set(bob)).body.data.streams).toEqual(ch.streams)
+    expect(hits).toEqual([])
+    expect((await request(app).post('/api/iptv/channels/Nope.fr/check').set(alice)).status).toBe(404)
+  }, 60_000)
+
+  it('the background tries the streams of a channel in turn and stops at the first that works', async () => {
+    hits.length = 0
+    expect(await nextPassMs()).toBe(30_000)                            // channels of the priority countries never checked
+    expect(await checkDueChannels()).toBe(4)
+    expect((await one('Down.fr'))).toMatchObject({ status: 'offline', bestStream: null, statusReason: 'n’existe plus (HTTP 404)' })
+    expect(await one('Ok.fr')).toMatchObject({ status: 'online', bestStream: 0 })
+    expect(hits.some((h) => h.path.includes('s=spare'))).toBe(false)
+    expect(await checkDueChannels()).toBe(0)
+    expect(await nextPassMs()).toBe(600_000)
+    await query(`UPDATE iptv_channels SET checked_at = NULL, country = 'DE' WHERE id = 'Ok.ca'`)
+    expect(await nextPassMs()).toBe(120_000)                           // the other countries: a little less in a hurry
+    await query(`UPDATE iptv_channels SET checked_at = NOW() - INTERVAL '4 days' WHERE id = 'Ok.ca'`)
+    expect(await nextPassMs()).toBe(300_000)                           // its turn has come again
+    await query(`UPDATE iptv_channels SET checked_at = NOW(), country = 'CA' WHERE id = 'Ok.ca'`)
+  }, 60_000)
+
+  it('lists tell how many work, are down or were never checked, whatever the one shown', async () => {
+    await query(`UPDATE iptv_channels SET status = 'unknown', checked_at = NULL WHERE id = 'New.fr'`)
+    const counts = { all: 4, online: 2, offline: 1, unknown: 1 }
+    const all = await list('country=FR')
+    expect([all.total, all.counts, all.items.at(-1).id]).toEqual([4, counts, 'Down.fr'])        // what is down comes last
+    const online = await list('country=FR&status=online')
+    expect([ids(online), online.total, online.counts]).toEqual([['Ok.fr', 'Three.fr'], 2, counts])
+    expect([ids(await list('country=FR&status=offline')), ids(await list('country=FR&status=unknown'))]).toEqual([['Down.fr'], ['New.fr']])
+    expect((await list('status=online&sort=name&limit=1&page=2')).counts).toEqual({ all: 5, online: 3, offline: 1, unknown: 1 })
+    expect((await list('status=anything')).total).toBe(5)
+    const sum = (await request(app).get('/api/iptv/summary').set(alice)).body.data
+    expect(sum).toMatchObject({ total: 5, online: 3, offline: 1, checked: 4 })
+    expect(sum.priority.find((p: { code: string }) => p.code === 'FR')).toMatchObject({ count: 4, online: 2 })
+    // Hidden by the settings: not in « all » any more, still there when asked for
+    await request(app).put('/api/iptv/settings').set(admin).send({ hideOffline: true })
+    const hidden = await list('country=FR')
+    expect([hidden.total, hidden.counts]).toEqual([3, { ...counts, all: 3 }])
+    expect(ids(await list('country=FR&status=offline'))).toEqual(['Down.fr'])
+    await request(app).put('/api/iptv/settings').set(admin).send({ hideOffline: false })
+  })
+
+  it('a new catalogue keeps what is known of each stream, wherever it puts it', async () => {
+    await put(
+      // Another stream first: the channel still works, from the one known to
+      channel('Ok.fr', 'Une qui marche', { country: 'FR', streams: [{ url: url('added') }, { url: `${base}/live/master.m3u8?c=Ok.fr`, title: 'x' }] }),
+      // Its working streams are gone: the two left were tried in vain
+      channel('Three.fr', 'Trois flux', { country: 'FR', streams: [{ url: `${base}/abroad.m3u8` }, { url: `${base}/geo.m3u8?t` }] }),
+      // Down, and now with a stream nobody tried: to be checked
+      channel('Down.fr', 'En panne', { country: 'FR', streams: [{ url: `${base}/gone/a.m3u8` }, { url: url('hope') }] }),
+      // A stream known to work, under another name
+      channel('Moved.fr', 'Déplacée', { country: 'FR', streams: [{ url: url('three') }] }),
+      channel('Ok.ca', 'Ok CA', { country: 'CA' }),
+    )
+    const state = async (id: string) => { const c = await one(id); return [c.status, c.bestStream, !!c.checkedAt] }
+    expect(await state('Ok.fr')).toEqual(['online', 1, true])
+    expect(await state('Three.fr')).toEqual(['offline', null, true])
+    expect((await one('Three.fr')).statusReason).toMatch(/géo-bloqué/)
+    expect(await state('Down.fr')).toEqual(['unknown', null, false])
+    expect((await one('Down.fr')).streams.map((x: { status: string }) => x.status)).toEqual(['offline', 'unknown'])
+    expect(await state('Moved.fr')).toEqual(['online', 0, true])
+    expect(await state('Ok.ca')).toEqual(['online', 0, true])
+  })
+
+  it('a favourite follows the stream it played to the channel that now has it; one that only leaves waits for its return', async () => {
+    const A = url('show-us'), B = url('show-fr'), C = url('nameless')
+    await put(
+      channel('Show.us', 'Show', { country: 'US', streams: [{ url: A }, { url: B }] }),
+      channel('stream-old1', 'Sans nom', { streams: [{ url: C }] }),
+      channel('Gone.us', 'Part', { country: 'US' }),
+      channel('Stays.fr', 'Reste', { country: 'FR' }),
+    )
+    // Alice played the French stream of « Show » (the one that works), Bob the American one
+    for (const [h, list] of [[alice, ['Stays.fr', 'Show.us', 'stream-old1', 'Gone.us']], [bob, ['stream-old1']]] as const) {
+      await query('DELETE FROM iptv_favorites WHERE user_id = (SELECT id FROM users WHERE username = $1)', [h === alice ? 'iptv-alice' : 'iptv-bob'])
+      for (const id of list) expect((await request(app).put(`/api/iptv/favorites/${id}`).set(h)).status).toBe(200)
+    }
+    for (const id of ['Show.us', 'Show.us', 'stream-old1']) await request(app).post(`/api/iptv/history/${id}`).set(alice)
+    await query(`UPDATE iptv_channels SET status = 'online', best_stream = 1 WHERE id = 'Show.us'`)
+    await put(
+      channel('Show.us', 'Show', { country: 'US', streams: [{ url: A }] }),
+      channel('Show.us@FR', 'Show', { country: 'FR', streams: [{ url: B }] }),
+      channel('stream-new1', 'Avec un pays', { country: 'FR', streams: [{ url: C }] }),
+      channel('Stays.fr', 'Reste', { country: 'FR' }),
+    )
+    const favs = async (h: typeof alice) => (await request(app).get('/api/iptv/favorites').set(h)).body.data.map((c: { id: string }) => c.id)
+    expect(await favs(alice)).toEqual(['Stays.fr', 'Show.us@FR', 'stream-new1'])            // the same order
+    expect(await favs(bob)).toEqual(['stream-new1'])
+    const { rows } = await query('SELECT channel_id, plays FROM iptv_history WHERE user_id = $1 AND channel_id = ANY($2) ORDER BY 1', [aliceId, ['Show.us', 'Show.us@FR', 'stream-old1', 'stream-new1']])
+    expect(rows).toEqual([{ channel_id: 'Show.us@FR', plays: 2 }, { channel_id: 'stream-new1', plays: 1 }])
+    // Back in the sources: a favourite again
+    await put(channel('Gone.us', 'Part', { country: 'US' }), channel('Stays.fr', 'Reste', { country: 'FR' }))
+    expect(await favs(alice)).toEqual(['Stays.fr', 'Gone.us'])
+  })
+
+  it('a stream somebody watches works: known from then on, « Mes chaînes » included, without asking it anything', async () => {
+    await put(channel('Two.fr', 'Deux flux', { country: 'FR', streams: [{ url: `${base}/gone/two.m3u8` }, { url: url('two') }] }))
+    const mine = (await request(app).post('/api/iptv/my-channels').set(admin).send({ name: 'À moi', url: `${base}/live/master.m3u8?watched`, country: 'FR' })).body.data
+    const watch = async (id: string, body: object) => (await request(app).post(`/api/iptv/history/${id}`).set(alice).send(body)).status
+    const states = async (id: string) => { const c = await one(id); return [c.status, c.bestStream, c.streams.map((x: { status: string }) => x.status)] }
+    const plays = async () => (await query('SELECT plays FROM iptv_history WHERE user_id = $1 AND channel_id = $2', [aliceId, 'Two.fr'])).rows[0].plays
+    hits.length = 0
+    expect(await watch('Two.fr', { stream: 1 })).toBe(200)
+    expect(await states('Two.fr')).toEqual(['online', 1, ['unknown', 'online']])
+    // Another stream of the channel being watched: known too, not one more play
+    expect(await watch('Two.fr', { stream: 0, again: true })).toBe(200)
+    expect([await states('Two.fr'), await plays()]).toEqual([['online', 0, ['online', 'online']], 1])
+    // A stream it does not have, or nothing of use: only the play
+    for (const stream of [7, -1, 'x', null]) expect(await watch('Two.fr', { stream })).toBe(200)
+    expect([await states('Two.fr'), await plays()]).toEqual([['online', 0, ['online', 'online']], 5])
+    expect((await one(`my-${mine.id}`)).status).toBe('unknown')
+    expect(await watch(`my-${mine.id}`, { stream: 0 })).toBe(200)
+    expect(await states(`my-${mine.id}`)).toEqual(['online', 0, ['online']])
+    expect(hits).toEqual([])
+    await request(app).delete(`/api/iptv/my-channels/${mine.id}`).set(admin)
+  })
+
+  it('an admin has the channels of a list checked now: how far it is, « Mes chaînes » left alone, one at a time', async () => {
+    await put(
+      channel('A.fr', 'A', { country: 'FR' }), channel('B.fr', 'B', { country: 'FR', streams: [{ url: `${base}/gone/b.m3u8` }] }),
+      channel('C.fr', 'C', { country: 'FR', streams: [{ url: `${base}/gone/c.m3u8` }, { url: url('c') }] }),
+      channel('D.ca', 'D', { country: 'CA' }),
+    )
+    const mine = (await request(app).post('/api/iptv/my-channels').set(admin).send({ name: 'À moi', url: `${base}/live/master.m3u8?mine`, country: 'FR' })).body.data
+    for (const ask of [request(app).get('/api/iptv/checks'), request(app).post('/api/iptv/checks').send({}), request(app).delete('/api/iptv/checks')]) {
+      expect((await ask.set(alice)).status).toBe(403)
+    }
+    hits.length = 0
+    const begun = await request(app).post('/api/iptv/checks').set(admin).send({ country: 'FR' })
+    expect([begun.status, begun.body.data]).toEqual([202, expect.objectContaining({ running: true, total: 3, done: 0 })])
+    expect((await request(app).post('/api/iptv/checks').set(admin).send({ country: 'CA' })).status).toBe(409)
+    expect(await ended()).toMatchObject({ running: false, total: 3, done: 3, online: 2, offline: 1, stopped: false })
+    expect((await list('country=FR')).counts).toEqual({ all: 4, online: 2, offline: 1, unknown: 1 })
+    expect(hits.some((h) => h.path.includes('mine') || h.path.includes('c=D.ca'))).toBe(false)
+    // Only those that are down, as the list shows them; hidden by the settings, they are tried with the others
+    await request(app).post('/api/iptv/checks').set(admin).send({ country: 'FR', status: 'offline' })
+    expect(await ended()).toMatchObject({ total: 1, done: 1, offline: 1 })
+    await request(app).put('/api/iptv/settings').set(admin).send({ hideOffline: true })
+    await request(app).post('/api/iptv/checks').set(admin).send({ country: 'FR' })
+    expect(await ended()).toMatchObject({ total: 3, done: 3, online: 2, offline: 1 })
+    await request(app).put('/api/iptv/settings').set(admin).send({ hideOffline: false })
+    expect((await request(app).post('/api/iptv/checks').set(admin).send({ country: 'MG' })).status).toBe(422)
+    await request(app).delete(`/api/iptv/my-channels/${mine.id}`).set(admin)
+  }, 60_000)
+
+  it('stopped, it ends at once and keeps what was found', async () => {
+    await put(...Array.from({ length: 60 }, (_, i) => channel(`S${i}.fr`, `S${i}`, { country: 'FR', streams: [{ url: `${base}/slow.m3u8?${i}` }] })))
+    await request(app).post('/api/iptv/checks').set(admin).send({})
+    while (!(await run()).done) await new Promise((resolve) => setTimeout(resolve, 50))
+    expect((await request(app).delete('/api/iptv/checks').set(admin)).status).toBe(200)
+    const r = await ended()
+    expect(r.stopped).toBe(true)
+    expect(r.done).toBeLessThan(60)
+    expect((await list('')).counts.offline).toBe(r.done)
+  }, 60_000)
 })
 
 // Real ffmpeg is required: skipped (with a notice) on machines without it
@@ -835,7 +1042,7 @@ describe('IPTV « Mes chaînes » (IPTV › Paramètres, admins)', () => {
     const home = (await request(app).get('/api/iptv/summary').set(alice)).body.data
     expect(home.priority.find((p: { code: string }) => p.code === 'FR').items[0].id).toBe(id)
     const one = (await request(app).get(`/api/iptv/channels/${id}`).set(alice)).body.data
-    expect(one.streams).toEqual([{ quality: null, labels: [], title: 'Ma Une', kind: 'hls', source: 'mine', page: null }])
+    expect(one.streams).toEqual([{ quality: null, labels: [], title: 'Ma Une', kind: 'hls', source: 'mine', page: null, status: 'unknown', statusReason: null, checkedAt: null }])
     expect((await request(app).get(`/api/iptv/play/${id}/0/index.m3u8?token=${token()}`)).status).toBe(200)
     // The link (and its credentials) is in no answer
     for (const body of [added.body, home, one, (await request(app).get(mine()).set(admin)).body]) expect(JSON.stringify(body)).not.toContain(SECRET)
@@ -890,11 +1097,13 @@ describe('IPTV « Mes chaînes » (IPTV › Paramètres, admins)', () => {
     process.env.IPTV_PLAYLIST_URL = `${base}/index.m3u`
     process.env.IPTV_DATA_DIR = `/tmp/nexus-iptv-test-${process.pid}`
     process.env.IPTV_FREETV_URL = 'off'
+    process.env.IPTV_LISTS_URL = 'off'
     try {
       await refreshCatalogue()
       expect((await query('SELECT COUNT(*)::int AS n FROM iptv_channels WHERE mine_rank IS NOT NULL')).rows[0].n).toBe(5)
     } finally {
-      delete process.env.IPTV_API_BASE; delete process.env.IPTV_PLAYLIST_URL; delete process.env.IPTV_DATA_DIR; delete process.env.IPTV_FREETV_URL
+      delete process.env.IPTV_API_BASE; delete process.env.IPTV_PLAYLIST_URL; delete process.env.IPTV_DATA_DIR
+      delete process.env.IPTV_FREETV_URL; delete process.env.IPTV_LISTS_URL
     }
     await query(`UPDATE iptv_channels SET checked_at = NOW() WHERE mine_rank IS NULL`)
     await query(`UPDATE iptv_channels SET checked_at = NULL WHERE mine_rank IS NOT NULL`)

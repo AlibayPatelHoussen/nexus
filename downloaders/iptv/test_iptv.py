@@ -9,10 +9,13 @@ import json
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -158,6 +161,151 @@ class Catalogue(unittest.TestCase):
         self.assertIsNone(chans['TF1.fr'].country)
         self.assertIsNone(chans['NoLogo.fr'].logo)
         self.assertEqual(chans['TF1.fr'].streams[0].quality, '1080p')
+
+
+def _channel(cid, name, country, **more):
+    return {'id': cid, 'name': name, 'country': country, 'categories': ['series'], 'is_nsfw': False, 'closed': None, **more}
+
+
+# What iptv-org says of the channels broadcast in several countries, and its lists (streams/<country>[_<service>].m3u)
+WORLD = {
+    'channels': [
+        _channel('OnePiece.us', 'One Piece', 'US', alt_names=['OP']),
+        _channel('CineAction.de', 'Pluto TV Cine Action', 'DE'),
+        _channel('Diaspora.fr', 'Diaspora', 'FR'),
+        _channel('Region.uk', 'Region', 'UK'),
+        _channel('Europe.ch', 'Europe', 'CH'),
+        _channel('Baywatch.uk', 'Baywatch', 'UK'),
+        _channel('Twin.us', 'Twin', 'US'), _channel('Twin.ca', 'Twin', 'CA'),
+    ],
+    'feeds': [
+        {'channel': 'OnePiece.us', 'id': 'US', 'is_main': True, 'broadcast_area': ['c/US'], 'languages': ['eng']},
+        {'channel': 'OnePiece.us', 'id': 'FR', 'is_main': False, 'broadcast_area': ['c/FR'], 'languages': ['fra']},
+        {'channel': 'CineAction.de', 'id': 'FR', 'is_main': True, 'broadcast_area': ['c/FR'], 'languages': ['fra']},
+        {'channel': 'Diaspora.fr', 'id': 'SD', 'is_main': True, 'broadcast_area': ['r/EUR', 'r/AFR'], 'languages': ['fra']},
+        {'channel': 'Region.uk', 'id': 'SD', 'is_main': True, 'broadcast_area': ['s/GB-NIR'], 'languages': ['eng']},
+    ],
+    'streams': [
+        {'channel': 'OnePiece.us', 'feed': 'US', 'title': 'One Piece', 'url': 'https://pluto.example/op-us.m3u8', 'quality': '720p'},
+        {'channel': 'OnePiece.us', 'feed': 'FR', 'title': 'One Piece (720p)', 'url': 'https://pluto.example/op-fr.m3u8', 'quality': '720p'},
+        {'channel': 'OnePiece.us', 'feed': 'US', 'title': 'One Piece en français', 'url': 'https://rakuten.example/op-fr.m3u8', 'quality': '1080p'},
+        {'channel': 'CineAction.de', 'feed': 'FR', 'title': 'Ciné Action by Pluto TV', 'url': 'https://pluto.example/cine.m3u8'},
+        {'channel': 'Diaspora.fr', 'feed': 'SD', 'title': 'Diaspora', 'url': 'https://local.example/diaspora.m3u8'},
+        {'channel': 'Region.uk', 'feed': 'SD', 'title': 'Region', 'url': 'https://local.example/region.m3u8'},
+        {'channel': 'Europe.ch', 'feed': None, 'title': 'Europe', 'url': 'https://local.example/europe.m3u8'},
+        {'channel': None, 'feed': None, 'title': 'Hélène et les garçons', 'url': 'https://jmp2.uk/plu-5f8ed2d1e8c5b2000766a001.m3u8', 'quality': '720p'},
+        {'channel': None, 'feed': None, 'title': 'Helene Et Les Garcons HD', 'url': 'http://rakuten.example/helene.m3u8', 'quality': '1080p'},
+        {'channel': None, 'feed': None, 'title': 'Hélène et les garçons', 'url': 'https://rakuten.example/helene-ch.m3u8'},
+        {'channel': None, 'feed': None, 'title': 'Baywatch', 'url': 'https://pluto.example/baywatch.m3u8'},
+        {'channel': None, 'feed': None, 'title': 'Twin', 'url': 'https://pluto.example/twin.m3u8'},
+        {'channel': None, 'feed': None, 'title': 'Nowhere', 'url': 'https://local.example/nowhere.m3u8'},
+    ],
+    'logos': [
+        {'channel': 'OnePiece.us', 'feed': None, 'in_use': True, 'format': 'PNG', 'width': 400, 'url': 'https://img.example/op.png'},
+        {'channel': 'Baywatch.uk', 'feed': None, 'in_use': True, 'format': 'PNG', 'width': 400, 'url': 'https://img.example/baywatch.png'},
+        {'channel': 'Twin.us', 'feed': None, 'in_use': True, 'format': 'PNG', 'width': 400, 'url': 'https://img.example/twin-us.png'},
+    ],
+}
+LISTS = {
+    'us_pluto': ['https://pluto.example/op-us.m3u8'],
+    'fr_pluto': ['https://pluto.example/op-fr.m3u8', 'https://pluto.example/cine.m3u8', 'https://jmp2.uk/plu-5f8ed2d1e8c5b2000766a001.m3u8',
+                 'https://pluto.example/baywatch.m3u8', 'https://pluto.example/twin.m3u8'],
+    'fr_rakuten': ['https://rakuten.example/op-fr.m3u8', 'http://rakuten.example/helene.m3u8'],
+    'ch_rakuten': ['https://rakuten.example/helene-ch.m3u8'],
+    'be': ['https://local.example/diaspora.m3u8', 'https://local.example/europe.m3u8', 'https://local.example/region.m3u8'],
+}
+
+
+def archive(lists, top='iptv-master'):
+    """The project's archive as GitHub gives it: a folder, its lists, other files."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode='w:gz') as tar:
+        def add(name, text):
+            info = tarfile.TarInfo(f'{top}/{name}')
+            info.size = len(text.encode())
+            tar.addfile(info, io.BytesIO(text.encode()))
+        add('README.md', '# IPTV')
+        add('tests/streams/zz.m3u', '#EXTM3U\n#EXTINF:-1,Test\nhttps://tests.example/x.m3u8\n')
+        for name, urls in lists.items():
+            add(f'streams/{name}.m3u', '#EXTM3U\n' + ''.join(f'#EXTINF:-1 tvg-id="",{name}\n{url}\n' for url in urls))
+        link = tarfile.TarInfo(f'{top}/streams/yy.m3u')
+        link.type, link.linkname = tarfile.SYMTYPE, '/etc/passwd'
+        tar.addfile(link)
+    return out.getvalue()
+
+
+class ByCountry(unittest.TestCase):
+    """A channel is in the country its stream is for: the lists of the project say it, not its API."""
+
+    def setUp(self):
+        self.places = sources.read_lists(archive(LISTS))
+        self.built = catalogue.build_from_api(WORLD, None, self.places)
+        self.channels = {c.id: c for c in self.built}
+
+    def one(self, name, country):
+        found = [c for c in self.built if c.name == name and c.country == country]
+        self.assertEqual(len(found), 1, f'{name} ({country}): {[c.id for c in found]}')
+        return found[0]
+
+    def test_lists_read_from_the_archive(self):
+        self.assertEqual(self.places['https://pluto.example/op-fr.m3u8'], ('FR', 'pluto'))
+        self.assertEqual(self.places['https://local.example/region.m3u8'], ('BE', ''))
+        for bad in (b'', b'<html>', b'\x1f\x8bnot gzip', gzip.compress(b'not a tar'), archive({})):
+            with self.assertRaises(sources.FetchError):
+                sources.read_lists(bad)
+
+    def test_a_channel_of_several_countries_is_one_channel_in_each(self):
+        us, fr = self.channels['OnePiece.us'], self.channels['OnePiece.us@FR']
+        self.assertEqual((us.country, [s.url for s in us.streams], us.languages), ('US', ['https://pluto.example/op-us.m3u8'], ['eng']))
+        # The French feed first, then the stream the French list has under the American one (which says nothing of the language)
+        self.assertEqual((fr.country, [s.url for s in fr.streams], fr.languages),
+                         ('FR', ['https://pluto.example/op-fr.m3u8', 'https://rakuten.example/op-fr.m3u8'], ['fra']))
+        self.assertEqual((fr.name, fr.logo, fr.categories), ('One Piece', 'https://img.example/op.png', ['series']))
+
+    def test_a_channel_only_broadcast_elsewhere_leaves_its_own_country(self):
+        self.assertNotIn('CineAction.de', self.channels)
+        cine = self.channels['CineAction.de@FR']                       # the title of its list, the database's name still found
+        self.assertEqual((cine.name, cine.country, cine.alt_names), ('Ciné Action by Pluto TV', 'FR', ['Pluto TV Cine Action']))
+
+    def test_a_list_of_another_country_does_not_move_a_channel_that_reaches_its_own(self):
+        # Europe as its area, a part of its country (GB = UK), or no area at all
+        self.assertEqual([self.channels[i].country for i in ('Diaspora.fr', 'Region.uk', 'Europe.ch')], ['FR', 'UK', 'CH'])
+
+    def test_streams_without_channel_go_in_the_country_of_their_list(self):
+        fr = self.one('Hélène et les garçons', 'FR')                    # two services, one channel; the name with its accents
+        self.assertEqual([s.url for s in fr.streams], ['https://jmp2.uk/plu-5f8ed2d1e8c5b2000766a001.m3u8', 'http://rakuten.example/helene.m3u8'])
+        self.assertEqual(fr.logo, 'https://images.pluto.tv/channels/5f8ed2d1e8c5b2000766a001/colorLogoPNG.png')
+        self.assertEqual(len(self.one('Hélène et les garçons', 'CH').streams), 1)
+        nowhere = self.one('Nowhere', None)                             # in no list: no country
+        self.assertTrue(nowhere.id.startswith('stream-'))
+        # The logo of the only channel of that name, never one among several
+        self.assertEqual((self.one('Baywatch', 'FR').logo, self.one('Twin', 'FR').logo), ('https://img.example/baywatch.png', None))
+
+    def test_ids_stay_when_an_address_changes_and_are_accepted_by_the_server(self):
+        moved = json.loads(json.dumps(WORLD))
+        for s in moved['streams']:
+            s['url'] = s['url'].replace('plu-5f8ed2d1e8c5b2000766a001', 'plu-5f8ed2d1e8c5b2000766a002')
+        lists = {k: [u.replace('766a001', '766a002') for u in v] for k, v in LISTS.items()}
+        again = catalogue.build_from_api(moved, None, sources.read_lists(archive(lists)))
+        self.assertEqual(sorted(c.id for c in again), sorted(self.channels))
+        self.assertTrue(all(freetv._ID.match(c.id) for c in self.built))
+        self.assertEqual(len({c.id for c in self.built}), len(self.built))
+
+    def test_without_the_lists_the_database_alone_says_the_country(self):
+        alone = {c.id: c for c in catalogue.build_from_api(WORLD)}
+        self.assertEqual(alone['OnePiece.us'].country, 'US')
+        self.assertEqual(sum(1 for c in alone.values() if c.country is None), 6)
+        self.assertEqual(sum(len(c.streams) for c in alone.values()), sum(len(c.streams) for c in self.built))
+
+    def test_free_tv_joins_the_version_of_its_country(self):
+        entries = parse_m3u('#EXTM3U\n#EXTINF:-1 tvg-id="OnePiece.us" tvg-country="FR" group-title="France",One Piece\nhttps://free.example/op.m3u8\n'
+                            '#EXTINF:-1 tvg-id="CineAction.de" tvg-country="DE" group-title="Germany",Cine Action\nhttps://pluto.example/cine.m3u8\n')
+        merged = {c.id: c for c in freetv.merge(self.built, entries, WORLD)[0]}
+        self.assertIn('https://free.example/op.m3u8', [s.url for s in merged['OnePiece.us@FR'].streams])
+        self.assertNotIn('https://free.example/op.m3u8', [s.url for s in merged['OnePiece.us'].streams])
+        # The same address: that channel, not one more in the country the database gives
+        self.assertNotIn('CineAction.de', merged)
+        self.assertEqual(len(merged['CineAction.de@FR'].streams), 1)
 
 
 FREETV = '''#EXTM3U
@@ -324,6 +472,22 @@ print(json.dumps({'title': 'France 24 en direct', 'formats': formats}))
 '''
 
 
+class _Drip(http.server.BaseHTTPRequestHandler):
+    """A live that sends a few bytes at a time and never ends."""
+
+    def do_GET(self):
+        self.send_response(200); self.send_header('Content-Type', 'audio/mpeg'); self.end_headers()
+        try:
+            for _ in range(200):
+                self.wfile.write(b'\xff\xfb\x90\x00'); self.wfile.flush()
+                time.sleep(0.05)
+        except OSError:
+            pass
+
+    def log_message(self, *a):
+        pass
+
+
 class StreamAddresses(unittest.TestCase):
     """A catalogue entry, a playlist or a redirect never makes the checker probe the server's network."""
 
@@ -356,7 +520,7 @@ class LocalServer(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.env = {'IPTV_DATA_DIR': self.tmp.name, 'IPTV_ALLOW_PRIVATE': '1', 'IPTV_FREETV_URL': 'off', 'IPTV_YTDLP': ''}
+        self.env = {'IPTV_DATA_DIR': self.tmp.name, 'IPTV_ALLOW_PRIVATE': '1', 'IPTV_FREETV_URL': 'off', 'IPTV_LISTS_URL': 'off', 'IPTV_YTDLP': ''}
         self.old = {k: os.environ.get(k) for k in self.env}
         os.environ.update(self.env)
         _Handler.routes, _Handler.hits = {}, []
@@ -399,6 +563,13 @@ class Sources(LocalServer):
         _Handler.routes['/g.json'] = (200, gzip.compress(b'[3]'), {'Content-Encoding': 'gzip'})
         self.assertEqual(sources.fetch(f'{self.base}/g.json'), b'[3]')
 
+    def test_an_answer_that_is_not_the_archive_never_replaces_the_copy(self):
+        url, good = f'{self.base}/iptv.tar.gz', archive(LISTS)
+        _Handler.routes['/iptv.tar.gz'] = (200, good, {'Content-Type': 'application/x-gzip'})
+        sources.fetch_first([url], check=sources.read_lists)
+        _Handler.routes['/iptv.tar.gz'] = (200, b'<html>Une page</html>', {})
+        self.assertEqual(sources.fetch_first([url], check=sources.read_lists), (good, url, True))
+
     def test_gzip_bomb_refused(self):
         _Handler.routes['/bomb.json'] = (200, gzip.compress(b'0' * (sources.MAX_BYTES + 10)), {'Content-Encoding': 'gzip'})
         with self.assertRaises(sources.FetchError):
@@ -432,11 +603,15 @@ class Changed(LocalServer):
         self.assertEqual((ask()['changed'], ask()['sources']), (True, ['iptv-org']))
 
 
+TS = (b'\x47' + b'\x00' * 187) * 4
+
+
 class Checker(LocalServer):
     def test_hls_master_variant_and_errors(self):
         _Handler.routes.update({
             '/live/master.m3u8': (200, b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow/index.m3u8\n', {'Content-Type': 'application/vnd.apple.mpegurl'}),
             '/live/low/index.m3u8': (200, b'#EXTM3U\n#EXTINF:6,\nseg1.ts\n', {}),
+            '/live/low/seg1.ts': (200, TS, {'Content-Type': 'video/mp2t'}),
             '/dead/master.m3u8': (200, b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmissing.m3u8\n', {}),
             '/geo.m3u8': (403, b'no', {}),
             '/html.m3u8': (200, b'<html>blocked</html>', {}),
@@ -459,10 +634,9 @@ class Checker(LocalServer):
         self.assertEqual(stream_checker.check('http://127.0.0.1:9/x.m3u8', timeout=2)['status'], 'offline')
 
     def test_answers_a_browser_cannot_play_are_offline_with_their_reason(self):
-        ts = (b'\x47' + b'\x00' * 187) * 4
         _Handler.routes.update({
-            '/direct.ts': (200, ts, {'Content-Type': 'video/mp2t'}),
-            '/direct': (200, ts, {'Content-Type': 'application/octet-stream'}),       # MPEG-TS without saying so
+            '/direct.ts': (200, TS, {'Content-Type': 'video/mp2t'}),
+            '/direct': (200, TS, {'Content-Type': 'application/octet-stream'}),       # MPEG-TS without saying so
             '/direct-page': (200, b'\n<!DOCTYPE html><html><body>Le direct</body></html>', {'Content-Type': 'text/html; charset=utf-8'}),
             '/live.mpd': (200, b'<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"></MPD>', {'Content-Type': 'application/dash+xml'}),
             '/error': (200, b'{"error": "geo"}', {'Content-Type': 'application/json'}),
@@ -475,10 +649,51 @@ class Checker(LocalServer):
         self.assertIn('DASH', reasons['/live.mpd']['reason'])
         self.assertIn('inattendue', reasons['/error']['reason'])
 
+    def test_a_playlist_that_answers_is_not_enough_its_pictures_must_come(self):
+        def live(*lines):
+            return (200, '\n'.join(['#EXTM3U', *lines]).encode(), {'Content-Type': 'application/vnd.apple.mpegurl'})
+        five = [line for n in range(1, 6) for line in ('#EXTINF:6,', f'{n}.ts')]
+        _Handler.routes.update({
+            '/ok/index.m3u8': live(*five), '/ok/3.ts': (200, TS, {'Content-Type': 'text/html'}),          # (named anyhow)
+            '/geo/index.m3u8': live(*five), '/geo/3.ts': (403, b'no', {}),
+            '/gone/index.m3u8': live(*five),
+            '/portal/index.m3u8': live('#EXTINF:6,', 'a.ts'), '/portal/a.ts': (200, b'<!doctype html><html></html>', {}),
+            '/down/index.m3u8': live('#EXTINF:6,', 'a.ts'), '/down/a.ts': (503, b'', {}),
+            # Encrypted: its key is asked for like a player does; a DRM has no key anyone could ask for
+            '/aes/index.m3u8': live('#EXT-X-KEY:METHOD=AES-128,URI="key.bin"', '#EXTINF:6,', 'a.ts'), '/aes/a.ts': (200, TS, {}), '/aes/key.bin': (200, b'k' * 16, {}),
+            '/nokey/index.m3u8': live('#EXT-X-KEY:METHOD=AES-128,URI="key.bin"', '#EXTINF:6,', 'a.ts'), '/nokey/a.ts': (200, TS, {}), '/nokey/key.bin': (200, b'login first', {}),
+            '/clear/index.m3u8': live('#EXT-X-KEY:METHOD=NONE', '#EXTINF:6,', 'a.ts'), '/clear/a.ts': (200, TS, {}),
+            '/drm/index.m3u8': live('#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x",KEYFORMAT="com.apple.streamingkeydelivery"', '#EXTINF:6,', 'a.ts'), '/drm/a.ts': (200, TS, {}),
+        })
+        got = {name: stream_checker.check(f'{self.base}/{name}/index.m3u8') for name in ('ok', 'geo', 'gone', 'portal', 'down', 'aes', 'nokey', 'clear', 'drm')}
+        self.assertEqual({n for n, r in got.items() if r['status'] == 'online'}, {'ok', 'aes', 'clear'})
+        for name, why in {'geo': 'géo', 'gone': 'n’existe plus', 'portal': 'images', 'down': 'en panne', 'nokey': 'clé', 'drm': 'DRM'}.items():
+            self.assertIn(why, got[name]['reason'], name)
+        self.assertEqual([h[0] for h in _Handler.hits if h[0].startswith('/ok/')], ['/ok/index.m3u8', '/ok/3.ts'])     # where a player starts
+
+    def test_the_variant_with_a_picture_first_then_another_one(self):
+        _Handler.routes.update({
+            '/m.m3u8': (200, b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000,CODECS="mp4a.40.2"\nsound.m3u8\n'
+                             b'#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\nsd.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=1280x720\nhd.m3u8\n', {}),
+            '/hd.m3u8': (200, b'#EXTM3U\n#EXTINF:6,\nhd.ts\n', {}), '/hd.ts': (200, TS, {}),
+        })
+        self.assertEqual(stream_checker.check(f'{self.base}/m.m3u8')['status'], 'online')
+        self.assertEqual([h[0] for h in _Handler.hits], ['/m.m3u8', '/sd.m3u8', '/hd.m3u8', '/hd.ts'])
+        # Both dead: what the first one said
+        _Handler.routes['/sd.m3u8'] = (403, b'', {})
+        del _Handler.routes['/hd.m3u8']
+        self.assertIn('géo', stream_checker.check(f'{self.base}/m.m3u8')['reason'])
+
+    def test_playlists_that_go_round_in_circles_end(self):
+        _Handler.routes['/loop.m3u8'] = (200, b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nloop.m3u8\n', {})
+        self.assertEqual(stream_checker.check(f'{self.base}/loop.m3u8')['status'], 'offline')
+        self.assertLess(len(_Handler.hits), 6)
+
     def test_page_streams_are_looked_up_then_checked(self):
         _Handler.routes.update({
             '/live/master.m3u8': (200, b'#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow/index.m3u8\n', {}),
             '/live/low/index.m3u8': (200, b'#EXTM3U\n#EXTINF:6,\nseg1.ts\n', {}),
+            '/live/low/seg1.ts': (200, TS, {'Content-Type': 'video/mp2t'}),
         })
         page = {'id': 'p', 'url': 'https://www.youtube.com/c/FRANCE24/live', 'kind': 'page'}
         os.environ['IPTV_YTDLP'] = str(Path(self.tmp.name) / 'no-such-yt-dlp')
@@ -501,6 +716,47 @@ class Checker(LocalServer):
         _Handler.routes['/video.ts'] = (200, b'x', {})
         res = list(stream_checker.check_many([{'id': 'a', 'url': f'{self.base}/video.ts'}, {'id': 'b', 'url': f'{self.base}/nope'}]))
         self.assertEqual(sorted((r['id'], r['status']) for r in res), [('a', 'online'), ('b', 'offline')])
+
+    def test_channel_by_channel_until_a_stream_works(self):
+        _Handler.routes['/video.ts'] = (200, TS, {})
+        ok, dead = f'{self.base}/video.ts', f'{self.base}/nope'
+        items = [{'id': 'first', 'url': ok}, {'id': 'first', 'url': f'{ok}?b'}, {'id': 'second', 'url': dead}, {'id': 'second', 'url': ok},
+                 {'id': 'none', 'url': dead}, {'id': 'none', 'url': f'{dead}2'}]
+        res = {r['id']: [st['status'] for st in r['streams']] for r in stream_checker.check_channels(items, workers=3)}
+        self.assertEqual(res, {'first': ['online'], 'second': ['offline', 'online'], 'none': ['offline', 'offline']})
+        self.assertNotIn('/video.ts?b', [h[0] for h in _Handler.hits])         # not needed: not asked
+
+    def test_few_at_once_on_the_same_server(self):
+        busy, most, lock = [0], [0], threading.Lock()
+
+        def slow(item, timeout):
+            with lock:
+                busy[0] += 1
+                most[0] = max(most[0], busy[0])
+            time.sleep(0.03)
+            with lock:
+                busy[0] -= 1
+            return {'id': item['id'], 'url': item['url'], 'status': 'online', 'reason': '', 'code': 200, 'ms': 30}
+        with mock.patch.object(stream_checker, '_answer', slow):
+            res = list(stream_checker.check_channels([{'id': str(n), 'url': f'http://one.example/{n}'} for n in range(12)], workers=8))
+        self.assertEqual((len(res), most[0]), (12, stream_checker.PER_HOST))
+
+    def test_no_channel_begun_after_the_time_given(self):
+        _Handler.routes['/video.ts'] = (200, TS, {})
+        items = [{'id': str(n), 'url': f'{self.base}/video.ts'} for n in range(5)]
+        self.assertEqual(list(stream_checker.check_channels(items, within=1e-9)), [])
+        self.assertEqual(len(list(stream_checker.check_channels(items, within=30))), 5)
+
+    def test_a_server_that_drips_does_not_hold_the_check(self):
+        drip = http.server.ThreadingHTTPServer(('127.0.0.1', 0), _Drip)
+        threading.Thread(target=drip.serve_forever, daemon=True).start()
+        try:
+            started = time.monotonic()
+            res = stream_checker.check(f'http://127.0.0.1:{drip.server_address[1]}/radio', timeout=0.5)
+            self.assertEqual(res['status'], 'online')                          # slow, but it does come
+            self.assertLess(time.monotonic() - started, 3)
+        finally:
+            drip.shutdown()
 
 
 class Resolver(LocalServer):
@@ -552,6 +808,16 @@ class Guide(unittest.TestCase):
             self.assertEqual(progs['TF1.fr'][0]['description'], 'Infos')
             self.assertNotIn('Other.fr', progs)
 
+    def test_versions_of_a_channel_for_other_countries(self):
+        xml = ('<tv>' + ''.join(f'<programme start="20251109200000 +0000" stop="20251109210000 +0000" channel="{c}"><title>{c}</title></programme>'
+                                for c in ('OnePiece.us@US', 'OnePiece.us@FR', 'Cine.de@SD', 'Gags.ca@SD')) + '</tv>').encode()
+        start = dt.datetime(2025, 11, 9, 12, tzinfo=dt.timezone.utc)
+        progs = epg.parse_xmltv(io.BytesIO(xml), {'OnePiece.us', 'OnePiece.us@FR', 'Cine.de@FR', 'Gags.ca@FR', 'Gags.ca@BE'}, start, start + dt.timedelta(days=1))
+        self.assertEqual({k: [p['title'] for p in v] for k, v in progs.items()}, {
+            'OnePiece.us': ['OnePiece.us@US'], 'OnePiece.us@FR': ['OnePiece.us@FR'],
+            'Cine.de@FR': ['Cine.de@SD'],            # the only version there is; of two, no one knows which
+        })
+
 
 class CommandLine(LocalServer):
     @staticmethod
@@ -574,6 +840,31 @@ class CommandLine(LocalServer):
         self.assertEqual(len(channels), last['stats']['channels'])
         self.assertEqual(head['countries'][0]['code'], 'FR')
         self.assertNotIn('channels', head)
+
+    def test_refresh_puts_the_channels_in_the_country_of_their_list(self):
+        for name, data in WORLD.items():
+            _Handler.routes[f'/api/{name}.json'] = (200, json.dumps(data).encode(), {})
+        for name in ('categories', 'countries', 'languages', 'blocklist'):
+            _Handler.routes[f'/api/{name}.json'] = (200, b'[]', {})
+        _Handler.routes['/iptv.tar.gz'] = (200, archive(LISTS), {})
+        env = {**os.environ, 'IPTV_API_BASE': f'{self.base}/api', 'IPTV_PLAYLIST_URL': f'{self.base}/none.m3u', 'IPTV_LISTS_URL': f'{self.base}/iptv.tar.gz'}
+        out = Path(self.tmp.name) / 'cat.json'
+
+        def refresh():
+            res = subprocess.run([sys.executable, str(HERE.parent / 'iptv_cli.py'), '--json', 'refresh', '--out', str(out)],
+                                 capture_output=True, text=True, env=env, timeout=60)
+            return json.loads(res.stdout.strip().splitlines()[-1])['notes'], {c['id'] for c in self.lines(out)[1:]}
+
+        notes, ids = refresh()
+        self.assertFalse([n for n in notes if 'listes' in n])
+        self.assertIn('OnePiece.us@FR', ids)
+        del _Handler.routes['/iptv.tar.gz']                            # GitHub down: the copy is used, and it is said
+        notes, again = refresh()
+        self.assertEqual((again, [n for n in notes if 'listes' in n]), (ids, ['listes par pays : copie locale (source injoignable)']))
+        env['IPTV_DATA_DIR'] = tempfile.mkdtemp()                      # never had: the catalogue all the same
+        notes, ids = refresh()
+        self.assertTrue(any(n.startswith('listes par pays : indisponibles') for n in notes))
+        self.assertIn('OnePiece.us', ids)
 
     def test_refresh_falls_back_to_the_playlist_then_fails_cleanly(self):
         _Handler.routes['/index.m3u'] = (200, M3U.encode(), {})
@@ -633,6 +924,15 @@ class CommandLine(LocalServer):
         lines = [json.loads(line) for line in res.stdout.splitlines()]
         self.assertEqual(lines[0]['status'], 'online')
         self.assertEqual(lines[-1], {'type': 'done', 'checked': 1})
+        # Channel by channel: the second stream only when the first one does not work
+        items = json.dumps([{'id': 'a', 'url': f'{self.base}/video.ts'}, {'id': 'a', 'url': f'{self.base}/nope'},
+                            {'id': 'b', 'url': f'{self.base}/nope'}, {'id': 'b', 'url': f'{self.base}/video.ts'}])
+        res = subprocess.run([sys.executable, str(HERE.parent / 'iptv_cli.py'), '--json', 'check', '--by-channel', '--within', '60', '--workers', '1'],
+                             input=items, capture_output=True, text=True, env=os.environ.copy(), timeout=60)
+        lines = [json.loads(line) for line in res.stdout.splitlines()]
+        self.assertEqual([(r['type'], r['id'], [st['status'] for st in r['streams']]) for r in lines[:-1]],
+                         [('channel', 'a', ['online']), ('channel', 'b', ['offline', 'online'])])
+        self.assertEqual(lines[-1], {'type': 'done', 'checked': 2})
 
 
 if __name__ == '__main__':

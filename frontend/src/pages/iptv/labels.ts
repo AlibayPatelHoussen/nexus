@@ -45,3 +45,15 @@ export const categoryName = (id: string, fallback?: string) => CATEGORIES[id] ??
 
 /** The categories put first on the home page (when the catalogue has them) */
 export const MAIN_CATEGORIES = ['sports', 'news', 'entertainment', 'music', 'documentary', 'movies', 'kids', 'general']
+
+/** What iptv-org says of a stream, in French */
+const LABELS: Record<string, string> = { 'Geo-blocked': 'réservé à son pays', 'Not 24/7': 'pas 24 h/24' }
+export const labelName = (label: string) => LABELS[label] ?? label
+
+/** What is left of a run, from how long what is done took (« 4 min », « 1 h 20 »); nothing before a few are done */
+export function timeLeft(startedAt: string, done: number, total: number, now = Date.now()): string | null {
+  const spent = now - new Date(startedAt).getTime()
+  if (done < 10 || spent < 5000 || done >= total) return null
+  const min = Math.ceil((spent / done) * (total - done) / 60_000)
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')}` : ''}`
+}

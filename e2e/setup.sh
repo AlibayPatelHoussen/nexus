@@ -250,6 +250,7 @@ AUTH_RATE_LIMIT_MAX=1000
 LOG_FILE=$E2E/nexus.log
 IPTV_API_BASE=http://localhost:$MOCK_PORT/iptv-api
 IPTV_PLAYLIST_URL=http://localhost:$MOCK_PORT/iptv/index.m3u
+IPTV_LISTS_URL=http://localhost:$MOCK_PORT/iptv/lists.tar.gz
 IPTV_FREETV_URL=http://localhost:$MOCK_PORT/freetv/playlist.m3u8
 IPTV_YTDLP="python3 '$ROOT/e2e/fake-ytdlp.py' --live http://localhost:$MOCK_PORT/iptv-hls/index.m3u8"
 IPTV_DATA_DIR=$E2E/iptv-data
