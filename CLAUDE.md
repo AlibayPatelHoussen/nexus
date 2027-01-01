@@ -321,7 +321,8 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   (not axios / play() / aborts) to `POST /api/client-errors` (`routes/clientErrors.ts`: rate-limited, anonymous allowed, logged
   one line + indented stack).
   Confirmations: `useConfirm()` → `components/ui/ConfirmDialog.tsx`, the iOS 26 alert centred on every device (kit sizes:
-  300 pt card, 48 pt capsules side by side or stacked; `danger` = red label, else the blue button); never `window.confirm`.
+  300 pt card, 48 pt capsules side by side or stacked; `danger` = red label, else the blue button); never `window.confirm`. Every window over the page shares `useModal`
+  (`components/ui/useSheetLifecycle.ts`): only the one on top has the keys, the cursor goes to `initialFocus`, else to the window itself.
   Video subtitles (« Sous-titres » in `pages/player/VideoPlayer.tsx`): `services/subtitles.ts` + `GET /api/files/subtitles|subtitle`
   (files next to the video with its name — Jellyfin's `.fr.default.srt`, `.forced` — and text tracks inside it, as WebVTT,
   `offset` for a converted stream), `<track>`s drawn by the browser (iPhone full screen too); the choice per folder
