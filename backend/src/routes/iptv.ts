@@ -4,10 +4,11 @@ import asyncHandler from 'express-async-handler'
 import { authenticate, authenticateStream, queryToken, requireAdmin, requireIptv } from '../middleware/auth'
 import { NotFoundError, ValidationError } from '../utils/errors'
 import {
-  addFavorite, assertChannelId, checkChannel, facets, favorites, forgetPage, getChannel, getSettings, listChannels, playable,
-  recentChannels, recordWatch, refreshCatalogue, refreshState, removeFavorite, reorderFavorites, saveSettings, streamOf, summary,
+  addFavorite, assertChannelId, checkChannel, checkList, facets, favorites, forgetPage, getChannel, getSettings, listChannels, playable,
+  recentChannels, recordWatch, refreshCatalogue, refreshState, removeFavorite, reorderFavorites, saveSettings, STATUSES, streamOf, summary,
   type ChannelFilters,
 } from '../services/iptv'
+import { checkRun, stopCheckRun } from '../services/iptvChecks'
 import { openUrl, relay, sealUrl } from '../services/iptvProxy'
 import { convertStream, convertedPlaylist, convertedSegment } from '../services/iptvConvert'
 import { AuthService } from '../services/auth'
@@ -89,24 +90,34 @@ router.get('/facets', asyncHandler(async (_req: Request, res: Response) => {
   res.json({ success: true, data: await facets() })
 }))
 
+/** What a list asks for, from its address (GET) or its body (POST) */
+const readFilters = (q: Record<string, unknown>): ChannelFilters => ({
+  q: str(q.q), country: str(q.country), category: str(q.category), language: str(q.language),
+  status: STATUSES.find((x) => x === q.status) ?? 'all', sort: q.sort === '-name' ? '-name' : q.sort === 'name' ? 'name' : 'top',
+  page: Number(q.page) || 1, limit: Number(q.limit) || 60,
+})
+
 router.get('/channels', asyncHandler(async (req: Request, res: Response) => {
-  const q = req.query
-  const filters: ChannelFilters = {
-    q: str(q.q), country: str(q.country), category: str(q.category), language: str(q.language),
-    status: q.status === 'online' ? 'online' : 'all', sort: q.sort === '-name' ? '-name' : q.sort === 'name' ? 'name' : 'top',
-    page: Number(q.page) || 1, limit: Number(q.limit) || 60,
-  }
-  res.json({ success: true, data: await listChannels(req.user!.userId, filters) })
+  res.json({ success: true, data: await listChannels(req.user!.userId, readFilters(req.query)) })
 }))
 
 router.get('/channels/:id', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await getChannel(req.user!.userId, assertChannelId(req.params.id)) })
 }))
 
-/** Checks the channel's streams now (at most every 5 minutes per channel). */
+/** Checks every stream of the channel now (at most once a minute). */
 router.post('/channels/:id/check', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await checkChannel(req.user!.userId, assertChannelId(req.params.id)) })
 }))
+
+// ─── The channels of a list checked now, one list at a time (admins) ─────────
+/** How far the last one is (null: none since Nexus started) */
+router.get('/checks', requireAdmin, (_req: Request, res: Response) => { res.json({ success: true, data: checkRun() }) })
+/** { q?, country?, category?, language?, status? }: the list as it is shown */
+router.post('/checks', requireAdmin, asyncHandler(async (req: Request, res: Response) => {
+  res.status(202).json({ success: true, data: await checkList(readFilters(req.body ?? {})) })
+}))
+router.delete('/checks', requireAdmin, (_req: Request, res: Response) => { res.json({ success: true, data: stopCheckRun() }) })
 
 // ─── Favourites / history ────────────────────────────────────────────────────
 router.get('/favorites', asyncHandler(async (req: Request, res: Response) => {
@@ -129,7 +140,9 @@ router.get('/history', asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, data: await recentChannels(req.user!.userId, Number(req.query.limit) || 30) })
 }))
 router.post('/history/:id', asyncHandler(async (req: Request, res: Response) => {
-  await recordWatch(req.user!.userId, assertChannelId(req.params.id))
+  // { stream?, again? }: the stream that plays, known to work from then on
+  const stream = Number.isInteger(req.body?.stream) && req.body.stream >= 0 && req.body.stream < 100 ? Number(req.body.stream) : undefined
+  await recordWatch(req.user!.userId, assertChannelId(req.params.id), { stream, again: req.body?.again === true })
   res.json({ success: true })
 }))
 

@@ -7,7 +7,8 @@ programme or time is ever made up.
 
 The file is read as a stream (it can be big, gzip or not); only the wanted channels and the
 programmes between `start` and `end` are kept. XMLTV channel ids « TF1.fr@SD » match the
-catalogue's « TF1.fr ».
+catalogue's « TF1.fr »; a channel's version for another country (« OnePiece.us@FR ») only takes
+the programmes of its own feed, unless the catalogue has no other version of that channel.
 """
 from __future__ import annotations
 
@@ -40,14 +41,21 @@ def open_maybe_gzip(raw: bytes) -> IO[bytes]:
 
 
 def parse_xmltv(source: IO[bytes], wanted: Set[str], start: dt.datetime, end: dt.datetime) -> Dict[str, List[dict]]:
+    versions: Dict[str, List[str]] = {}
+    for w in wanted:
+        versions.setdefault(w.split('@')[0], []).append(w)
+    alone = {base: ids[0] for base, ids in versions.items() if len(ids) == 1}
     out: Dict[str, List[dict]] = {}
     for _, el in ET.iterparse(source, events=('end',)):
         if el.tag != 'programme':
             if el.tag == 'channel':
                 el.clear()
             continue
-        cid = (el.get('channel') or '').split('@')[0]
-        if cid in wanted:
+        cid = el.get('channel') or ''
+        if cid not in wanted:
+            base = cid.split('@')[0]
+            cid = base if base in wanted else alone.get(base, '')
+        if cid:
             s, e = parse_time(el.get('start') or ''), parse_time(el.get('stop') or '')
             if s and e and e > start and s < end:
                 title = (el.findtext('title') or '').strip()

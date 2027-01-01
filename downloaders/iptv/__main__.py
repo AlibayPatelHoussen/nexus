@@ -2,15 +2,17 @@
 download scripts; human messages on stderr).
 
     python3 iptv_cli.py --json refresh [--out FILE]
-        downloads the iptv-org files (API, playlist) and the Free-TV playlist, builds the
+        downloads the iptv-org files (API, playlist, lists by country) and the Free-TV playlist, builds the
         catalogue, writes it to FILE (default data/iptv/catalogue.jsonl): the countries, categories,
         languages and logos on its first line, then one channel per line
         -> {"type": "done", "file", "stats", "notes", "source", "sources"}
     python3 iptv_cli.py --json changed
         whether iptv-org (API, playlist) or Free-TV published a new version since the last
         refresh (conditional requests, nothing downloaded) -> {"type": "changed", "changed", "sources"}
-    python3 iptv_cli.py --json check [--in items.json]      (else the list on stdin)
+    python3 iptv_cli.py --json check [--in items.json] [--by-channel] [--within SECONDS]      (else the list on stdin)
         items: [{id, url, kind?, user_agent?, referrer?}] -> one {"type": "check", …} per stream
+        --by-channel: the streams of a channel (same id) one after the other until one works
+        -> one {"type": "channel", "id", "streams": [{url, status, …}]} per channel; none begun after --within
     python3 iptv_cli.py --json resolve --url PAGE
         the live stream of a YouTube / Twitch / Dailymotion page (yt-dlp)
         -> {"type": "resolved", "url", "user_agent", "referrer", "expires"}
@@ -59,11 +61,21 @@ def cmd_refresh(args) -> int:
             notes.append('playlist: copie locale (source injoignable)')
     except sources.FetchError as err:
         notes.append(f'playlist: indisponible ({err})')
+    # The project's lists, named after the country they are for: the API does not say it
+    places = {}
+    if sources.lists_urls():
+        try:
+            body, url, stale = sources.fetch_first(sources.lists_urls(), timeout=args.timeout, check=sources.read_lists)
+            places = sources.read_lists(body)
+            if stale:
+                notes.append('listes par pays : copie locale (source injoignable)')
+        except sources.FetchError as err:
+            notes.append(f'listes par pays : indisponibles ({err})')
     api, channels, source, failure = {}, [], None, None
     try:
         api, api_notes = sources.fetch_api(timeout=args.timeout)
         notes += api_notes
-        channels = catalogue.build_from_api(api, playlist)
+        channels = catalogue.build_from_api(api, playlist, places)
         source = 'api'
     except sources.FetchError as err:
         failure = err
@@ -133,11 +145,16 @@ def cmd_check(args) -> int:
     except (OSError, ValueError):
         emit('error', message='liste de flux illisible', fatal=True)
         return 1
-    items = [it for it in items if isinstance(it, dict) and isinstance(it.get('url'), str)][:500]
+    items = [it for it in items if isinstance(it, dict) and isinstance(it.get('url'), str)][:100_000]
     n = 0
-    for res in stream_checker.check_many(items, workers=args.workers, timeout=args.timeout):
-        emit('check', **res)
-        n += 1
+    if args.by_channel:
+        for res in stream_checker.check_channels(items, workers=args.workers, timeout=args.timeout, within=args.within):
+            emit('channel', **res)
+            n += 1
+    else:
+        for res in stream_checker.check_many(items, workers=args.workers, timeout=args.timeout):
+            emit('check', **res)
+            n += 1
     emit('done', checked=n)
     return 0
 
@@ -179,6 +196,7 @@ def main(argv=None) -> int:
     r = sub.add_parser('refresh'); r.add_argument('--out'); r.add_argument('--timeout', type=float, default=60)
     sub.add_parser('changed').add_argument('--timeout', type=float, default=20)
     c = sub.add_parser('check'); c.add_argument('--in', dest='input'); c.add_argument('--workers', type=int, default=4); c.add_argument('--timeout', type=float, default=8)
+    c.add_argument('--by-channel', action='store_true'); c.add_argument('--within', type=float, default=0)
     v = sub.add_parser('resolve'); v.add_argument('--url', required=True); v.add_argument('--timeout', type=float, default=45)
     e = sub.add_parser('epg'); e.add_argument('--url', required=True); e.add_argument('--ids', required=True)
     e.add_argument('--out'); e.add_argument('--hours', type=float, default=36); e.add_argument('--timeout', type=float, default=120)

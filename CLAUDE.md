@@ -186,13 +186,20 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   run, `why: api`: « movix en panne » only).
 - **IPTV**: `downloaders/iptv/` (standard library only) builds one catalogue from the iptv-org API and the
   Free-TV playlist (`freetv.py`), checks streams, and looks up the stream behind a YouTube / Twitch /
-  Dailymotion live page with yt-dlp (`resolver.py`). `services/iptv.ts` keeps it in the `iptv_*` tables
-  (priority countries first, background checks a few at a time; every hour `iptv_cli.py changed` asks the sources
+  Dailymotion live page with yt-dlp (`resolver.py`). A channel is in each country its streams are for (`OnePiece.us@FR`: the French
+  version of `OnePiece.us`): only the names of iptv-org's own lists say it (`sources.read_lists`, the project's archive, `IPTV_LISTS_URL`);
+  channels arranged in another way = `CATALOGUE_VERSION` + 1 (made again at once), favourites follow their stream (`followMoves`). `services/iptv.ts` keeps it in the `iptv_*` tables
+  (priority countries first; every hour `iptv_cli.py changed` asks the sources
   with conditional requests, and the catalogue is refreshed as soon as one published a new version, daily at the latest); `services/iptvProxy.ts` relays streams
   through sealed addresses (`sealUrl` / `openUrl`, AES-GCM: a stream address, which may hold a subscription's name and password, never
   reaches the browser nor the logs). A stream that plays with sound
   only (MPEG-2, HEVC…) is converted live by ffmpeg, which reads it through the relay
   (`services/iptvConvert.ts`; the player's side is `pages/iptv/picture.ts`). Pages in `pages/iptv/`.
+  Which streams work (`services/iptvChecks.ts`): known per stream (`iptv_stream_checks`, by the md5 of its address, never the address), a channel's
+  `status` comes from its streams' (`settle`: one works = « Marche », all failed = « En panne », else « pas encore testé »). A stream works when its
+  pictures came (`stream_checker.py`: playlist, variant, key, 8 KB of a segment) or when somebody watches it (`recordWatch`). Asked in the background
+  (`checkDueChannels`, faster while channels were never tested: `nextPassMs`), for one channel (« Flux » in the player, each stream's state, a tap plays it) or a
+  whole list by an admin (« Tester maintenant », `startCheckRun`, `/api/iptv/checks`, one at a time); « Mes chaînes » only when one is opened.
   Optional VPN for the IPTV only (`services/iptvVpn.ts`): with `IPTV_PROXY` (the local HTTP proxy of wireproxy,
   installed by `scripts/iptv-vpn.sh`), the relay (`iptvFetch`, undici ProxyAgent) and the Python module (HTTP(S)_PROXY)
   go through it, nothing else of Nexus; VPN down = IPTV stops, never direct. Admins switch it off / on in the IPTV

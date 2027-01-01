@@ -4,6 +4,17 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — IPTV: which streams work
+- *IPTV › Chaînes*: « Toutes / Marchent / En panne », and how many channels of the list work, are down or were never tested. A green point on a channel that works; « En panne » and why on one that does not. The home page says how many work in each country
+- « Tester maintenant » (admins): the channels of the list shown (a country, a category, a search) are all asked now, with how far it is; it can be stopped. By itself Nexus goes through a new catalogue within a day, the favourites and the priority countries first
+- In the player, « Flux »: each stream of the channel, whether it works, why not. A tap plays it, « Tester les flux » asks them all again
+- A stream works when its pictures come, no longer when its playlist answers: many channels said available never started. What is known is kept for each stream: a channel whose streams change is not forgotten
+- A stream somebody watches is known to work, those of « Mes chaînes » too
+
+### Changed — IPTV: more channels in each country
+- The free services (Pluto TV, Samsung TV Plus, Rakuten TV…) have one version per country, which was lost: their channels were in the country of the service, or in none. They are now where each stream is broadcast: 364 channels in France instead of 204, 363 in Canada instead of 128, 151 without a country instead of 2,416
+- Favourites and what was watched follow the stream to the channel that now has it
+
 ### Changed — TV apps: nothing moves before « OK »
 - A film, an episode: Left / Right (10 s) and ⏪ ⏩ (30 s) only choose the moment, its picture above the bar and « OK pour y aller » next to it; « OK » goes there. Back leaves it, 10 s without a key too, and the film goes on meanwhile. It went there by itself after a second. Only the ↺ of a Roku still goes back 10 s at once
 - A channel: Up / Down show the channels around, like Left / Right, and « OK » changes. They went to the channel before or after at once; CH + / CH − still do (Android TV, LG / Samsung)

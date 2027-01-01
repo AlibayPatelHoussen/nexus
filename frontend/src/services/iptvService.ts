@@ -1,5 +1,7 @@
 import { api } from './api'
 
+/** What the last real test said (its playlist, then its first pictures); 'unknown': never tested, or it could not be judged */
+export type ChannelStatus = 'unknown' | 'online' | 'offline'
 export interface IptvStream {
   quality: string | null; labels: string[]; title: string | null
   /** 'page': the live of a web page (YouTube, Twitch, Dailymotion), found by the server when it is played */
@@ -8,6 +10,10 @@ export interface IptvStream {
   source: 'iptv-org' | 'free-tv' | 'mine'
   /** The address of that web page (never the address of a stream) */
   page: string | null
+  /** Each stream's own test (only in the answer of one channel) */
+  status?: ChannelStatus
+  statusReason?: string | null
+  checkedAt?: string | null
 }
 export interface IptvChannel {
   id: string
@@ -19,7 +25,8 @@ export interface IptvChannel {
   website: string | null
   network: string | null
   labels: string[]
-  status: 'unknown' | 'online' | 'offline'
+  /** It works when one of its streams does, it is down when every one failed */
+  status: ChannelStatus
   statusReason: string | null
   checkedAt: string | null
   streams: IptvStream[]
@@ -47,7 +54,7 @@ export interface IptvSummary extends IptvFacets {
   total: number; online: number; offline: number; checked: number
   favorites: IptvChannel[]; recent: IptvChannel[]; popular: IptvChannel[]; refresh: IptvRefresh
   /** The owner's priority countries, in their order; `count: 0` when no source has a channel for it */
-  priority: { code: string; name: string | null; flag: string | null; count: number; items: IptvChannel[] }[]
+  priority: { code: string; name: string | null; flag: string | null; count: number; online: number; items: IptvChannel[] }[]
 }
 /** One of « Mes chaînes » (admins). Its stream address is never sent back: only its host. */
 export interface MyChannel {
@@ -83,7 +90,15 @@ export interface IptvSettings {
 export type ChannelSort = 'top' | 'name' | '-name'
 export interface ChannelQuery {
   q?: string; country?: string; category?: string; language?: string
-  status?: 'online' | 'all'; sort?: ChannelSort; page?: number; limit?: number
+  status?: ChannelStatus | 'all'; sort?: ChannelSort; page?: number; limit?: number
+}
+/** What a list holds, whatever the state asked for (`all`: without those that are down when the settings hide them) */
+export interface ChannelCounts { all: number; online: number; offline: number; unknown: number }
+export interface ChannelPage { items: IptvChannel[]; total: number; page: number; limit: number; counts: ChannelCounts }
+/** The channels of a list tested now (admins), one list at a time */
+export interface CheckRun {
+  running: boolean; total: number; done: number; online: number; offline: number
+  startedAt: string; endedAt: string | null; stopped: boolean
 }
 
 const data = <T,>(p: Promise<{ data: { data: T } }>) => p.then((r) => r.data.data)
@@ -105,15 +120,21 @@ export interface IptvVpn {
 export const iptvService = {
   summary: () => data<IptvSummary>(api.get('/iptv/summary')),
   facets: () => data<IptvFacets>(api.get('/iptv/facets')),
-  channels: (q: ChannelQuery) => data<{ items: IptvChannel[]; total: number; page: number; limit: number }>(api.get('/iptv/channels', { params: q })),
+  channels: (q: ChannelQuery) => data<ChannelPage>(api.get('/iptv/channels', { params: q })),
   channel: (id: string) => data<IptvChannel>(api.get(`/iptv/channels/${enc(id)}`)),
+  /** Every stream of the channel tested now */
   check: (id: string) => data<IptvChannel>(api.post(`/iptv/channels/${enc(id)}/check`)),
+  /** The last list tested (null: none since Nexus started); the channels of this list tested now; an end to it */
+  checks: () => data<CheckRun | null>(api.get('/iptv/checks')),
+  startChecks: (q: ChannelQuery) => data<CheckRun>(api.post('/iptv/checks', q)),
+  stopChecks: () => data<CheckRun | null>(api.delete('/iptv/checks')),
   favorites: () => data<IptvChannel[]>(api.get('/iptv/favorites')),
   addFavorite: (id: string) => api.put(`/iptv/favorites/${enc(id)}`),
   removeFavorite: (id: string) => api.delete(`/iptv/favorites/${enc(id)}`),
   reorderFavorites: (ids: string[]) => data<IptvChannel[]>(api.put('/iptv/favorites/order', { ids })),
   history: () => data<IptvChannel[]>(api.get('/iptv/history')),
-  watched: (id: string) => api.post(`/iptv/history/${enc(id)}`),
+  /** `stream`: the one that plays, which therefore works; `again`: another stream of the channel already being watched */
+  watched: (id: string, stream: number, again: boolean) => api.post(`/iptv/history/${enc(id)}`, { stream, again }),
   settings: () => data<{ settings: IptvSettings; refresh: IptvRefresh }>(api.get('/iptv/settings')),
   /** The IPTV's VPN (admins): off, or up / down and where the IPTV comes out */
   vpn: (refresh = false) => data<IptvVpn>(api.get('/iptv/vpn', { params: refresh ? { refresh: 1 } : {} })),

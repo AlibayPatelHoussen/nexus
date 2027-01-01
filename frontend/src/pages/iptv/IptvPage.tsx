@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
@@ -27,9 +27,15 @@ import { iptvTab, useAccess } from '@/components/shell/access'
 import { spring } from '@/design/motion'
 import { cn, textMatches } from '@/utils'
 import { serverError } from '@/utils/errorToast'
-import { iptvService, type ChannelSort, type IptvChannel, type IptvSettings, type IptvSummary, type MyChannel, type MyImport } from '@/services/iptvService'
+import {
+  iptvService, type ChannelCounts, type ChannelQuery, type ChannelSort, type IptvChannel, type IptvSettings, type IptvSummary, type MyChannel, type MyImport,
+} from '@/services/iptvService'
 import { CHANNEL_GRID, ChannelLogo, ChannelTile, useInfiniteTrigger, useOpenChannel } from './ChannelTile'
-import { MAIN_CATEGORIES, categoryName, countryName, flag, languageName } from './labels'
+import { MAIN_CATEGORIES, categoryName, countryName, flag, languageName, timeLeft } from './labels'
+
+const fr = (n: number) => n.toLocaleString('fr-FR')
+const many = (n: number) => (n > 1 ? 's' : '')
+const works = (n: number) => `${fr(n)} marche${n > 1 ? 'nt' : ''}`
 
 type View = 'accueil' | 'chaines' | 'favoris' | 'pays' | 'categories' | 'langues' | 'recents' | 'reglages'
 const VIEWS: { id: View; label: string; icon: typeof House }[] = [
@@ -152,7 +158,7 @@ function HomeView() {
   const { data, isLoading, isError, refetch } = useSummary()
   const open = useOpenChannel()
   const navigate = useNavigate()
-  // A first shelf of channels: the verified ones when checks have run, else the catalogue A→Z
+  // A first shelf of channels: those that work once some were tested, else the catalogue A→Z
   const onlineFirst = (data?.online ?? 0) > 0
   const sample = useQuery({
     queryKey: ['iptv', 'channels', 'home', onlineFirst],
@@ -172,7 +178,7 @@ function HomeView() {
     <div className="flex flex-col gap-9">
       <dl className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Stat label="Chaînes" value={data.total} />
-        <Stat label="Disponibles" value={data.online} hint={data.checked ? `sur ${data.checked.toLocaleString('fr-FR')} vérifiées` : 'vérification en cours'} />
+        <Stat label="Marchent" value={data.online} hint={data.checked ? `sur ${fr(data.checked)} testée${many(data.checked)}` : 'test en cours'} />
         <Stat label="Pays" value={data.countries.length ? (data.refresh.stats?.countries ?? data.countries.length) : 0} />
         <Stat label="Catégories" value={data.categories.length} />
       </dl>
@@ -182,13 +188,14 @@ function HomeView() {
       {/* The priority countries, in the owner's order. One without any channel says so: nothing is made up */}
       {data.priority.map((p) => (p.count > 0 ? (
         <Shelf key={p.code} id={`iptv-pays-${p.code}`} lead={p.flag ?? flag(p.code)} title={countryName(p.code, p.name)} items={p.items}
+          note={p.online ? `${works(p.online)} sur ${fr(p.count)}` : undefined}
           onOpen={open} more={`/iptv/chaines?country=${p.code}`} />
       ) : (
         <NoChannelYet key={p.code} code={p.code} name={countryName(p.code, p.name)} />
       )))}
       {!!sample.data?.items.length && (
-        <Shelf title={onlineFirst ? 'Chaînes disponibles' : 'Toutes les chaînes'} items={sample.data.items} onOpen={open}
-          more={onlineFirst ? '/iptv/chaines?online=1' : '/iptv/chaines'} />
+        <Shelf title={onlineFirst ? 'Chaînes qui marchent' : 'Toutes les chaînes'} items={sample.data.items} onOpen={open}
+          more={onlineFirst ? '/iptv/chaines?status=online' : '/iptv/chaines'} />
       )}
       {/* Real plays on this server only: the sources publish no audience figures */}
       {data.popular.length > 0 && <Shelf title="Les plus regardées sur ce serveur" items={data.popular} onOpen={open} />}
@@ -240,13 +247,18 @@ function SectionTitle({ id, title, to, lead }: { id: string; title: string; to?:
   )
 }
 
-function Shelf({ title, items, onOpen, more, lead, id: given }: {
+function Shelf({ title, items, onOpen, more, lead, note, id: given }: {
   title: string; items: IptvChannel[]; onOpen: (c: IptvChannel, l: IptvChannel[]) => void; more?: string; lead?: string; id?: string
+  /** Small text at the end of the title's line (« 243 marchent sur 364 ») */
+  note?: string
 }) {
   const id = given ?? `shelf-${title.replace(/\W+/g, '-')}`
   return (
     <section aria-labelledby={id}>
-      <SectionTitle id={id} title={title} to={more} lead={lead} />
+      <div className="flex items-baseline justify-between gap-3">
+        <SectionTitle id={id} title={title} to={more} lead={lead} />
+        {note && <p className="text-caption text-label2 tabular whitespace-nowrap">{note}</p>}
+      </div>
       <div className="-mx-4 px-4 md:mx-0 md:px-0 overflow-x-auto scrollbar-none">
         <ul className="flex gap-4 w-max">
           {items.map((c) => (
@@ -341,24 +353,30 @@ const SORTS: { value: ChannelSort; label: string; short: string }[] = [
   { value: '-name', label: 'De Z à A', short: 'Z → A' },
 ]
 
+type Scope = 'all' | 'online' | 'offline'
+const SCOPES: { value: Scope; label: string }[] = [{ value: 'all', label: 'Toutes' }, { value: 'online', label: 'Marchent' }, { value: 'offline', label: 'En panne' }]
+
 function ChannelsView() {
   const [params, setParams] = useSearchParams()
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const [text, setText] = useState(params.get('q') ?? '')
   const q = useDebounce(text, 250)
   const country = params.get('country') ?? ''
   const category = params.get('category') ?? ''
   const language = params.get('language') ?? ''
   const sort: ChannelSort = SORTS.find((o) => o.value === params.get('sort'))?.value ?? 'top'
-  const online = params.get('online') === '1'
+  // (?online=1: the former address of « Marchent »)
+  const scope: Scope = SCOPES.find((o) => o.value === params.get('status'))?.value ?? (params.get('online') === '1' ? 'online' : 'all')
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value); else next.delete(key)
+    if (key === 'status') next.delete('online')
     setParams(next, { replace: true })
   }
   useEffect(() => { if ((params.get('q') ?? '') !== q) set('q', q) }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const facets = useQuery({ queryKey: ['iptv', 'facets'], queryFn: iptvService.facets, staleTime: 5 * 60_000 })
-  const filters = { q, country, category, language, sort, status: online ? 'online' as const : 'all' as const }
+  const filters = { q, country, category, language, sort, status: scope }
   const list = useInfiniteQuery({
     queryKey: ['iptv', 'channels', filters],
     queryFn: ({ pageParam }) => iptvService.channels({ ...filters, page: pageParam, limit: 60 }),
@@ -366,11 +384,11 @@ function ChannelsView() {
     getNextPageParam: (last) => (last.page * last.limit < last.total ? last.page + 1 : undefined),
   })
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data])
-  const total = list.data?.pages[0]?.total ?? 0
+  const counts = list.data?.pages[0]?.counts
   const more = useInfiniteTrigger(() => { if (list.hasNextPage && !list.isFetchingNextPage) void list.fetchNextPage() }, !!list.hasNextPage)
   const open = useOpenChannel()
   const f = facets.data
-  const anyFilter = !!(q || country || category || language || online)
+  const anyFilter = !!(q || country || category || language || scope !== 'all')
 
   return (
     <div className="flex flex-col gap-4">
@@ -382,10 +400,6 @@ function ChannelsView() {
           options={(f?.categories ?? []).map((c) => ({ value: c.id, label: `${categoryName(c.id, c.name)} (${c.count})` }))} />
         <FilterMenu label="Langue" value={language} onChange={(v) => set('language', v)}
           options={(f?.languages ?? []).map((l) => ({ value: l.code, label: `${languageName(l.code, l.name)} (${l.count})` }))} />
-        <button type="button" onClick={() => set('online', online ? '' : '1')} aria-pressed={online}
-          className={cn('h-9 px-3.5 rounded-pill text-subhead font-semibold', online ? 'bg-accent-fill text-white' : 'bg-fill text-label')}>
-          Disponibles
-        </button>
         <PullDownMenu label="Tri" value={sort} options={SORTS} onChange={(v) => set('sort', v === 'top' ? '' : v)}
           className="h-9 pl-3 pr-3.5 rounded-pill bg-fill text-label text-subhead font-semibold">
           <ArrowUpDown size={15} strokeWidth={2.25} aria-hidden="true" />
@@ -393,15 +407,14 @@ function ChannelsView() {
         </PullDownMenu>
         {anyFilter && <Button variant="plain" size="small" onClick={() => { setText(''); setParams(new URLSearchParams(), { replace: true }) }}>Effacer</Button>}
       </div>
-      <p className="text-subhead text-label2 tabular" aria-live="polite">
-        {list.isLoading ? 'Chargement…' : `${total.toLocaleString('fr-FR')} chaîne${total > 1 ? 's' : ''}`}
-      </p>
+      <SegmentedControl<Scope> label="Chaînes à afficher" options={SCOPES} value={scope} onChange={(v) => set('status', v === 'all' ? '' : v)} className="max-md:flex max-md:[&>button]:flex-1 self-start max-md:self-stretch" />
+      <ListState counts={counts} action={isAdmin ? <CheckNow filters={filters} count={!counts ? 0 : scope === 'all' ? counts.online + counts.offline + counts.unknown : counts[scope]} /> : undefined} />
       {list.isLoading ? (
         <div className={CHANNEL_GRID}>{Array.from({ length: 18 }).map((_, i) => <Skeleton key={i} className="w-full aspect-video rounded-card" />)}</div>
       ) : list.isError ? (
         <EmptyState tone="error" title="Liste indisponible" message={serverError(list.error)} action={<Button variant="plain" onClick={() => list.refetch()}>Réessayer</Button>} />
       ) : items.length === 0 ? (
-        <EmptyState icon={<Tv strokeWidth={1.25} />} title="Aucune chaîne" message={anyFilter ? 'Aucune chaîne ne correspond à ces filtres.' : 'Le catalogue est vide pour le moment.'} />
+        <NoChannel q={q} scope={scope} counts={counts} anyFilter={anyFilter} isAdmin={isAdmin} />
       ) : (
         <>
           <ul className={CHANNEL_GRID}>
@@ -411,6 +424,107 @@ function ChannelsView() {
           {list.isFetchingNextPage && <div className={CHANNEL_GRID}>{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="w-full aspect-video rounded-card" />)}</div>}
         </>
       )}
+    </div>
+  )
+}
+
+/** « 364 chaînes · ● 243 marchent · 121 en panne »: what the filters hold, whatever the state shown (the green dot of the tiles explained) */
+function ListState({ counts, action }: { counts?: ChannelCounts; action?: React.ReactNode }) {
+  const hidden = counts && counts.all < counts.online + counts.offline + counts.unknown
+  const parts = !counts ? ['Chargement…'] : [
+    `${fr(counts.all)} chaîne${many(counts.all)}`,
+    counts.online > 0 && <><span className="inline-block w-2 h-2 rounded-full bg-ok mr-1 align-[1px]" aria-hidden="true" />{works(counts.online)}</>,
+    counts.offline > 0 && `${fr(counts.offline)} en panne${hidden ? ` (masquée${many(counts.offline)})` : ''}`,
+    counts.unknown > 0 && `${fr(counts.unknown)} pas encore testée${many(counts.unknown)}`,
+  ].filter(Boolean)
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 min-h-[28px]">
+      <p className="text-subhead text-label2 tabular" aria-live="polite">
+        {parts.map((part, i) => <Fragment key={i}>{i > 0 && ' · '}<span className="whitespace-nowrap">{part}</span></Fragment>)}
+      </p>
+      {action}
+    </div>
+  )
+}
+
+/** Nothing to show: why, and where a channel no source gives for free can come from */
+function NoChannel({ q, scope, counts, anyFilter, isAdmin }: { q: string; scope: Scope; counts?: ChannelCounts; anyFilter: boolean; isAdmin: boolean }) {
+  const icon = <Tv strokeWidth={1.25} />
+  if (scope !== 'all' && counts && counts.online + counts.offline + counts.unknown > 0) {
+    const tested = counts.online + counts.offline > 0
+    return <EmptyState icon={icon} title={scope === 'online' ? 'Aucune ne marche' : 'Aucune en panne'}
+      message={!tested ? 'Les chaînes de cette liste n’ont pas encore été testées.'
+        : scope === 'online' ? 'Aucune chaîne de cette liste n’a répondu au dernier test.' : 'Aucune chaîne de cette liste n’a échoué au dernier test.'} />
+  }
+  if (q) {
+    return <EmptyState icon={icon} title="Aucune chaîne"
+      message={`Aucune chaîne en accès libre ne correspond à « ${q} ».${isAdmin ? ' Si ton abonnement la propose, ajoute son lien dans « Mes chaînes ».' : ''}`}
+      action={isAdmin ? <Link to="/iptv/reglages" className="text-accent-text">Ouvrir « Mes chaînes »</Link> : undefined} />
+  }
+  return <EmptyState icon={icon} title="Aucune chaîne" message={anyFilter ? 'Aucune chaîne ne correspond à ces filtres.' : 'Le catalogue est vide pour le moment.'} />
+}
+
+/** From how many channels a list takes long enough to be asked about first */
+const LONG_LIST = 1000
+/** « Tester maintenant »: every channel of the list (`count` of them), for real, now (admins; the background gets to each one in its turn).
+ *  While a list is being tested, how far it is, the tiles following. */
+function CheckNow({ filters, count }: { filters: ChannelQuery; count: number }) {
+  const qc = useQueryClient()
+  const confirm = useConfirm()
+  const { data: run } = useQuery({
+    queryKey: ['iptv', 'checks'], queryFn: iptvService.checks, staleTime: 0,
+    refetchInterval: (q) => (q.state.data?.running ? 2000 : false),
+  })
+  const start = useMutation({
+    mutationFn: () => iptvService.startChecks(filters),
+    onSuccess: (r) => qc.setQueryData(['iptv', 'checks'], r),
+    onError: (e) => { toast.error(serverError(e)); void qc.invalidateQueries({ queryKey: ['iptv', 'checks'] }) },
+  })
+  const stop = useMutation({ mutationFn: iptvService.stopChecks, onSuccess: (r) => qc.setQueryData(['iptv', 'checks'], r), onError: (e) => toast.error(serverError(e)) })
+
+  // The list and its numbers follow a run seen here: every few channels, then its end, said once
+  const seen = useRef<{ startedAt: string; done: number } | null>(null)
+  useEffect(() => {
+    if (!run) return
+    const before = seen.current?.startedAt === run.startedAt ? seen.current : null
+    if (run.running) {
+      if (!before) { seen.current = { startedAt: run.startedAt, done: run.done }; return }
+      if (run.done - before.done < 25) return
+      before.done = run.done
+      void qc.invalidateQueries({ queryKey: ['iptv', 'channels'] })
+    } else if (before) {
+      seen.current = null
+      void qc.invalidateQueries({ queryKey: ['iptv'] })
+      toast.success(`${run.stopped ? 'Test arrêté' : 'Test terminé'} : ${works(run.online)}, ${fr(run.offline)} en panne`)
+    }
+  }, [run, qc])
+
+  if (!run?.running) {
+    return (
+      <Button size="small" icon={<RefreshCw size={14} aria-hidden="true" />} loading={start.isPending} disabled={!count} className="max-md:min-h-[32px] max-md:px-3"
+        onClick={async () => {
+          if (count > LONG_LIST && !(await confirm({
+            title: `Tester ${fr(count)} chaînes ?`,
+            message: 'Ça peut durer plusieurs heures. Nexus reste utilisable pendant ce temps, et tu peux arrêter quand tu veux. Choisis un pays d’abord pour aller plus vite.',
+            confirmLabel: 'Tester',
+          }))) return
+          start.mutate()
+        }}>Tester maintenant</Button>
+    )
+  }
+  const left = timeLeft(run.startedAt, run.done, run.total)
+  return (
+    <div className="w-full rounded-group bg-surface px-4 py-3">
+      <div className="flex items-center gap-3">
+        <p className="flex-1 min-w-0 text-body text-label tabular">Test en cours : {fr(run.done)} sur {fr(run.total)}</p>
+        <Button size="small" loading={stop.isPending} onClick={() => stop.mutate()} className="max-md:min-h-[32px] max-md:px-3">Arrêter</Button>
+      </div>
+      <div className="mt-2 h-[4px] rounded-full bg-fill overflow-hidden" role="progressbar" aria-label="Test des chaînes" aria-valuemin={0} aria-valuemax={run.total} aria-valuenow={run.done}>
+        <div className="h-full rounded-full bg-accent transition-[width] duration-slow ease-out" style={{ width: `${Math.max(1, (run.done / run.total) * 100)}%` }} />
+      </div>
+      <p className="mt-1.5 text-caption text-label2 tabular">
+        {[works(run.online), `${fr(run.offline)} en panne`, left && `encore ${left} environ`].filter(Boolean).join(' · ')}
+      </p>
     </div>
   )
 }
@@ -595,7 +709,7 @@ function MyChannelsGroup() {
     <>
       <Group header="Mes chaînes"
         action={mine && mine.length > SHOWN ? <button type="button" className="text-subhead text-accent-text hover:underline" onClick={() => setSheet('all')}>Tout afficher ({mine.length})</button> : undefined}
-        footer="Ajoute une chaîne avec son lien (.m3u8) : elle s’affiche comme les autres, dans son pays et en premier. Le lien reste sur ce serveur (jamais sur GitHub ni dans un navigateur) et la chaîne passe par le relais de Nexus, et par le VPN s’il est actif. Elle n’est vérifiée qu’à l’ouverture (un fournisseur compte chaque connexion). Seulement des chaînes que tu as le droit de regarder.">
+        footer="Ajoute une chaîne avec son lien (.m3u8) : elle s’affiche comme les autres, dans son pays et en premier. Le lien reste sur ce serveur (jamais sur GitHub ni dans un navigateur) et la chaîne passe par le relais de Nexus, et par le VPN s’il est actif. Elle n’est testée qu’à l’ouverture (un fournisseur compte chaque connexion). Seulement des chaînes que tu as le droit de regarder.">
         {isError ? <ListRow wrap title="Chaînes indisponibles" subtitle="Le serveur n’a pas répondu." />
           : !mine ? <ListRow title={<span className="text-label2">Chargement…</span>} />
             : mine.slice(0, SHOWN).map(row)}
@@ -808,7 +922,7 @@ function SettingsView() {
   const codes = [...new Set(typed.toUpperCase().split(/[\s,;]+/).filter((c) => /^[A-Z]{2}$/.test(c)))]
   return (
     <div className="flex flex-col gap-8 max-w-[680px]">
-      <Group header="Catalogue" footer="Les chaînes viennent de deux dépôts publics : iptv-org (le plus complet) et Free-TV (une courte sélection de chaînes gratuites, tenue à la main), et de « Mes chaînes » plus bas. Une chaîne n’est marquée « disponible » qu’après une vérification réelle de son flux, faite peu à peu en arrière-plan (favoris, chaînes regardées et pays prioritaires d’abord).">
+      <Group header="Catalogue" footer="Les chaînes viennent de deux dépôts publics : iptv-org (le plus complet) et Free-TV (une courte sélection de chaînes gratuites, tenue à la main), et de « Mes chaînes » plus bas. Une chaîne « marche » (point vert) quand ses images sont vraiment arrivées au dernier test ; elle est « en panne » quand tous ses flux ont échoué. Les tests se font peu à peu en arrière-plan : favoris, chaînes regardées et pays prioritaires d’abord.">
         <ListRow title="Mise à jour" detail={state.running ? 'en cours…' : at} status={state.ok === false ? 'error' : undefined} />
         {state.sources.length > 0 && <ListRow title="Sources" detail={state.sources.map((x) => SOURCE_NAMES[x] ?? x).join(' + ')} />}
         {state.stats && <ListRow title="Chaînes" detail={(state.stats.imported ?? state.stats.channels ?? 0).toLocaleString('fr-FR')} />}
@@ -829,8 +943,8 @@ function SettingsView() {
       {isAdmin && <MyChannelsGroup />}
       {isAdmin && (
         <Group header="Affichage">
-          <ListRow wrap title="Masquer les indisponibles" subtitle="Celles dont la dernière vérification a échoué.">
-            <Toggle label="Masquer les chaînes indisponibles" checked={settings.hideOffline} onChange={(v) => save.mutate({ hideOffline: v })} />
+          <ListRow wrap title="Masquer les chaînes en panne" subtitle="Celles dont tous les flux ont échoué au dernier test. Elles restent dans la liste « En panne ».">
+            <Toggle label="Masquer les chaînes en panne" checked={settings.hideOffline} onChange={(v) => save.mutate({ hideOffline: v })} />
           </ListRow>
         </Group>
       )}

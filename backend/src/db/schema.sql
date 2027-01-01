@@ -378,8 +378,9 @@ CREATE INDEX IF NOT EXISTS idx_follow_alerts_user ON follow_alerts(user_id);
 -- IPTV (iptv-org catalogue + the Free-TV playlist): channels, per-user favourites / history,
 -- guide, settings. Channel ids are iptv-org ids (« TF1.fr »), « stream-<hash> » for iptv-org
 -- streams without channel, « freetv-<hash> » for Free-TV channels iptv-org does not know.
+-- « TF1.fr@CA »: the version of a channel another country has.
 -- curated = place in the Free-TV playlist (NULL: not in it); best_stream = index of the first
--- stream the last check found working.
+-- stream the last check found working; status comes from iptv_stream_checks.
 CREATE TABLE IF NOT EXISTS iptv_channels (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL,
@@ -407,6 +408,16 @@ CREATE INDEX IF NOT EXISTS idx_iptv_channels_categories ON iptv_channels USING G
 CREATE INDEX IF NOT EXISTS idx_iptv_channels_languages  ON iptv_channels USING GIN (languages);
 CREATE INDEX IF NOT EXISTS idx_iptv_channels_name       ON iptv_channels (lower(name));
 CREATE INDEX IF NOT EXISTS idx_iptv_channels_name_fold  ON iptv_channels USING gin ((replace(nexus_fold(name), ' ', '')) gin_trgm_ops);
+
+-- What each stream answered when it was last asked (the pictures themselves, not the playlist only).
+-- stream_key = md5 of its address (the address may hold a subscription's name and password).
+CREATE TABLE IF NOT EXISTS iptv_stream_checks (
+  stream_key  TEXT PRIMARY KEY,
+  status      TEXT NOT NULL CHECK (status IN ('unknown', 'online', 'offline')),
+  reason      TEXT,
+  checked_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_iptv_stream_checks_age ON iptv_stream_checks(checked_at);
 
 -- « Mes chaînes » (IPTV › Paramètres, admins): channels added with their stream address (m3u8),
 -- one by one or from an M3U list; written into iptv_channels as « my-<id> » and kept by every

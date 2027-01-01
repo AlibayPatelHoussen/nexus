@@ -194,24 +194,26 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
 
 Not a copy of an owner's script: the IPTV module of Nexus, standard library only.
 It reads the public lists of [iptv-org](https://github.com/iptv-org/iptv) (the
-`api/*.json` files, the `index.m3u` playlist as a fallback) and the hand-picked playlist of
+`api/*.json` files, its lists by country, the `index.m3u` playlist as a fallback) and the hand-picked playlist of
 [Free-TV](https://github.com/Free-TV/IPTV), merged into one catalogue. It never invents data.
 
 ```
 python3 iptv_cli.py refresh --out /tmp/catalogue.jsonl    # fetch + parse + merge → catalogue (one channel per line)
-python3 iptv_cli.py check --in /tmp/streams.json --workers 4   # check a few streams
+python3 iptv_cli.py check --in /tmp/streams.json --workers 4   # check streams (--by-channel: those of a channel in turn, until one works)
 python3 iptv_cli.py resolve --url https://www.youtube.com/@chaine/live   # the live stream of a page (yt-dlp)
 python3 iptv_cli.py epg --url https://…/guide.xml.gz --ids TF1.fr,France2.fr --hours 24
 ```
 
 - `sources.py`: downloads with timeouts, conditional requests (ETag / Last-Modified)
   and a cache in `data/iptv/` (not versioned); mirrors in order, then the cached copy
-  when every mirror is down. `IPTV_API_BASE` / `IPTV_PLAYLIST_URL` / `IPTV_FREETV_URL`
-  (comma lists; `IPTV_FREETV_URL=off` leaves Free-TV out) and `IPTV_DATA_DIR` override the
-  defaults.
+  when every mirror is down. `IPTV_API_BASE` / `IPTV_PLAYLIST_URL` / `IPTV_LISTS_URL` / `IPTV_FREETV_URL`
+  (comma lists; `off` leaves the last two out) and `IPTV_DATA_DIR` override the defaults.
+- `sources.read_lists`: the country each stream is for. The API does not say it; the project's own lists do, by
+  their names (`streams/fr_pluto.m3u`: Pluto TV France). Read in the project's archive (1 MB), in memory.
 - `catalogue.py`: one entry per channel with its streams (deduplicated, http(s) only,
-  main feed first), logo, country, categories, languages. Channels on the iptv-org
-  blocklist (DMCA / NSFW), adult and closed channels are left out.
+  main feed first), logo, country, categories, languages. A channel broadcast in several
+  countries is one channel in each, with its streams there (`OnePiece.us`, `OnePiece.us@FR`).
+  Channels on the iptv-org blocklist (DMCA / NSFW), adult and closed channels are left out.
 - `freetv.py`: the Free-TV entries join the catalogue — same channel id, else same stream
   address, else the same name in the same country: the stream is added to that channel
   (Free-TV's first: it is hand-picked); otherwise a new channel with what the playlist
@@ -222,13 +224,13 @@ python3 iptv_cli.py epg --url https://…/guide.xml.gz --ids TF1.fr,France2.fr -
   Dailymotion Ⓓ). The stream behind the page is looked up with yt-dlp when the channel is
   played or checked (it changes every few hours, it is never stored). Those three sites
   only, HLS only. Without yt-dlp these channels say so; `IPTV_YTDLP` names another command.
-- `stream_checker.py`: reads at most 64 KB of a stream (the playlist, then its first
-  variant) and says if it answers; 401 / 403 / 451 are reported as « géo-bloqué ». A web
-  page or a DASH manifest answers but cannot be played: reported unavailable, with the
-  reason. A bare MPEG-TS stream counts as available: the Nexus server converts it with ffmpeg
-  when it is watched.
-  Nexus checks favourites and watched channels first, a few at a time — never the
-  whole list.
+- `stream_checker.py`: a stream works when its pictures come: its playlist, then a variant,
+  the key and the first 8 KB of a segment (many dead channels still have a playlist, many
+  geo-blocked ones only refuse their segments); 401 / 403 / 451 are reported as « géo-bloqué ».
+  A web page or a DASH manifest answers but cannot be played: reported down, with the
+  reason. A bare MPEG-TS stream works: the Nexus server converts it with ffmpeg when it is watched.
+  Three requests at once to the same host at most. Nexus checks favourites and watched channels
+  first, a few at a time; a whole list only when an admin asks for it.
 - `epg.py`: iptv-org publishes no ready-made guide; with an XMLTV address set in
   Nexus (IPTV › Paramètres), the programmes of the catalogue channels are read
   (streamed, gzip accepted).

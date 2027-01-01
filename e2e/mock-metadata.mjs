@@ -77,6 +77,26 @@ export const IPTV_API = {
   languages: [['fra', 'French'], ['eng', 'English'], ['ita', 'Italian'], ['spa', 'Spanish']].map(([code, name]) => ({ code, name })),
   blocklist: [],
 }
+// A channel of a free service with one version per country (Pluto TV): only the name of the project's list its French
+// streams are in says that they are for France. The first of them is no more: the second one plays
+const SERIES = ['Serie.us', 'Série Non-Stop', 'US', ['series'], ['eng']]
+const SERIES_FR = [{ url: `http://localhost:${port}/iptv-gone/index.m3u8`, quality: '1080p' }, { url: `${LIVE}?c=Serie.fr`, quality: '720p' }]
+IPTV_API.channels.push({ ...IPTV_API.channels[0], id: SERIES[0], name: SERIES[1], country: SERIES[2], categories: SERIES[3] })
+IPTV_API.feeds.push({ channel: SERIES[0], id: 'SD', is_main: true, languages: SERIES[4], broadcast_area: ['c/US'] })
+IPTV_API.categories.push({ id: 'series', name: 'Series' })
+IPTV_API.streams.push(...[{ url: `${LIVE}?c=Serie.us`, quality: '720p' }, ...SERIES_FR].map((x) => ({ channel: SERIES[0], feed: 'SD', title: SERIES[1], labels: [], ...x })))
+/** A .tar.gz of these files, as GitHub gives a project */
+function tarGz(files) {
+  const parts = Object.entries(files).flatMap(([name, text]) => {
+    const body = Buffer.from(text)
+    const head = Buffer.alloc(512)
+    for (const [at, field] of [[0, name], [100, '0000644'], [108, '0000000'], [116, '0000000'], [124, body.length.toString(8).padStart(11, '0')], [136, '00000000000'], [148, ' '.repeat(8)], [156, '0'], [257, 'ustar\u000000']]) head.write(field, at)
+    head.write(`${head.reduce((a, b) => a + b, 0).toString(8).padStart(6, '0')}\u0000 `, 148)
+    return [head, body, Buffer.alloc((512 - (body.length % 512)) % 512)]
+  })
+  return zlib.gzipSync(Buffer.concat([...parts, Buffer.alloc(1024)]))
+}
+const IPTV_LISTS = tarGz({ 'iptv-master/streams/fr_pluto.m3u': ['#EXTM3U', ...SERIES_FR.map((x) => `#EXTINF:-1 tvg-id="${SERIES[0]}@SD",${SERIES[1]}\n${x.url}`)].join('\n') })
 const IPTV_M3U = ['#EXTM3U', ...IPTV_API.streams.map((s) => `#EXTINF:-1 tvg-id="${s.channel}@SD",${s.title}\n${s.url}`)].join('\n')
 // ── Free-TV, the second source: a channel iptv-org has too (one more stream for it), a Canadian
 // channel only Free-TV lists, and a channel given by the page of its YouTube live ──
@@ -112,6 +132,7 @@ http.createServer((req, res) => {
       if (IPTV_API[name]) return json(res, IPTV_API[name])
       return json(res, { error: 'not found' }, 404)
     }
+    if (p === '/iptv/lists.tar.gz') { res.writeHead(200, { 'Content-Type': 'application/x-gzip' }); return res.end(IPTV_LISTS) }
     if (p === '/iptv/index.m3u') { res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' }); return res.end(IPTV_M3U) }
     if (p === '/freetv/playlist.m3u8') { res.writeHead(200, { 'Content-Type': 'audio/x-mpegurl' }); return res.end(FREETV_M3U) }
     if (p.startsWith('/iptv-geo/')) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('geo blocked') }

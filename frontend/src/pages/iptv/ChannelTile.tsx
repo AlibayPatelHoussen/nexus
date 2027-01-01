@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Heart, Tv } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { cn } from '@/utils'
-import { iptvService, type IptvChannel } from '@/services/iptvService'
+import { iptvService, type ChannelStatus, type IptvChannel } from '@/services/iptvService'
 import { categoryName, flag } from './labels'
 
 /** Where the player finds the previous / next channel: the list the channel was opened from */
@@ -63,40 +63,49 @@ export function ChannelLogo({ channel, className }: { channel: Pick<IptvChannel,
   )
 }
 
-export function StatusDot({ channel }: { channel: Pick<IptvChannel, 'status' | 'statusReason'> }) {
-  if (channel.status === 'unknown') return null
-  const on = channel.status === 'online'
-  return (
-    <span
-      className={cn('inline-block w-2 h-2 rounded-full shrink-0', on ? 'bg-ok' : 'bg-label3')}
-      role="img"
-      aria-label={on ? 'Disponible (vérifiée)' : `Indisponible${channel.statusReason ? ` : ${channel.statusReason}` : ''}`}
-      title={on ? 'Disponible (vérifiée)' : `Indisponible${channel.statusReason ? ` — ${channel.statusReason}` : ''}`}
-    />
-  )
+/** Whether it works, in words, as its last real test said */
+export function statusText(c: { status?: ChannelStatus; statusReason?: string | null }): string {
+  if (c.status === 'online') return 'Marche'
+  const why = c.statusReason ? ` : ${c.statusReason}` : ''
+  return c.status === 'offline' ? `En panne${why}` : why ? `Impossible à tester${why}` : 'Pas encore testé'
 }
 
-/** Channel tile (Apple TV « Live TV » style): logo plate, name, country / category, status */
+/** Green: it works. A channel that is down says so on its logo (`ChannelTile`); nothing for one never tested. */
+function WorksDot() {
+  return <span className="inline-block w-2 h-2 rounded-full shrink-0 bg-ok" role="img" aria-label="Marche" title="Marche : ses images sont bien arrivées au dernier test" />
+}
+
+/** Channel tile (Apple TV « Live TV » style): logo plate, name, country / category, whether it works */
 export const ChannelTile = memo(function ChannelTile({ channel, onOpen, compact }: {
   channel: IptvChannel; onOpen: (c: IptvChannel) => void; compact?: boolean
 }) {
   const fav = useToggleFavorite()
-  const meta = [channel.country ? `${flag(channel.country)} ${channel.country}` : null, channel.categories[0] ? categoryName(channel.categories[0]) : null]
-    .filter(Boolean).join(' · ')
+  const down = channel.status === 'offline'
+  // Where it is from and what it shows; for a channel that is down, why
+  const why = down ? channel.statusReason : null
+  const meta = why ? `${flag(channel.country)} ${why.charAt(0).toUpperCase()}${why.slice(1)}`.trim()
+    : [channel.country ? `${flag(channel.country)} ${channel.country}` : null, channel.categories[0] ? categoryName(channel.categories[0]) : null].filter(Boolean).join(' · ')
   return (
     <div className="group relative min-w-0">
       <button
         type="button"
         onClick={() => onOpen(channel)}
         className="block w-full text-left rounded-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-        aria-label={`Regarder ${channel.name}`}
+        aria-label={`Regarder ${channel.name}${down ? ' (en panne)' : ''}`}
+        title={down ? statusText(channel) : undefined}
       >
-        <ChannelLogo channel={channel} className={cn('w-full aspect-video rounded-card transition-transform duration-fast ease-out group-active:scale-[0.97]', compact && 'aspect-16/10')} />
-        <span className="mt-2 flex items-center gap-1.5 min-w-0">
-          <StatusDot channel={channel} />
-          <span className="text-subhead font-semibold text-label truncate">{channel.name}</span>
+        <span className="relative block transition-transform duration-fast ease-out group-active:scale-[0.97]">
+          <ChannelLogo channel={channel} className={cn('w-full aspect-video rounded-card', compact && 'aspect-16/10', down && '[&>*]:opacity-35')} />
+          {down && (
+            <span className="absolute left-2 bottom-2 inline-flex items-center h-[20px] px-2 rounded-pill text-[11px] font-semibold"
+              style={{ color: 'var(--red-text)', background: 'var(--red-soft)' }}>En panne</span>
+          )}
         </span>
-        {!compact && meta && <span className="block text-caption text-label2 truncate">{meta}</span>}
+        <span className="mt-2 flex items-center gap-1.5 min-w-0">
+          {channel.status === 'online' && <WorksDot />}
+          <span className={cn('text-subhead font-semibold truncate', down ? 'text-label2' : 'text-label')}>{channel.name}</span>
+        </span>
+        {!compact && meta && <span className={cn('block text-caption text-label2', why ? 'line-clamp-2' : 'truncate')}>{meta}</span>}
       </button>
       <button
         type="button"
