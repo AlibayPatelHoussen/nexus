@@ -5,6 +5,10 @@ name = os.path.basename(sys.argv[0]).split('.')[0]
 IMG = 'http://localhost:4010/img'
 def out(**o): print(json.dumps(o, ensure_ascii=False), flush=True)
 def arg(k): return args[args.index(k) + 1] if k in args else None
+def held():
+    """A download stays where it is until the test has seen it (it takes the file away): however slow the machine is."""
+    t0 = time.monotonic()
+    while os.path.exists('/tmp/nexus-e2e/hold') and time.monotonic() - t0 < 25: time.sleep(0.1)
 
 if '--search' in args:
     q = arg('--search')
@@ -92,6 +96,7 @@ elif '--download' in args:
         if ident.startswith(('oxtorrent:', 'torrent911:')):      # a magnet: the people who share it are looked for first
             out(type='progress', item=item, percent=None, note='Recherche de sources…')
             time.sleep(1.5)
+            held()
         if ident.endswith('-personne'):
             out(type='error', message='Personne ne partage ce torrent en ce moment : choisis une autre version', fatal=False)
             out(type='done', ok=0, failed=1, skipped=0)

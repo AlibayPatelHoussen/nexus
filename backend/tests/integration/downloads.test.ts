@@ -546,6 +546,9 @@ describe('Downloads: queue', () => {
     const id = res.body.data.id
     const live = () => emitted.filter((e) => e.event === 'download:progress' && e.payload.id === id).at(-1)?.payload.progress as { note?: string } | undefined
     await waitFor(async () => live()?.note === 'Recherche de sources…')
+    // The queue opened meanwhile says it too (what is saved is up to 2 s late)
+    const listed = (await request(app).get('/api/downloads').set(admin)).body.data.find((d: { id: string }) => d.id === id)
+    expect(listed.progress.note).toBe('Recherche de sources…')
     await waitFor(async () => (await statusOf(id)) === 'failed')
     const { rows: [row] } = await query<{ error: string; progress: Record<string, unknown> }>('SELECT error, progress FROM downloads WHERE id = $1', [id])
     expect(row.error).toBe('Personne ne partage ce torrent en ce moment')      // not behind the torrent's long name

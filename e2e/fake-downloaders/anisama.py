@@ -5,6 +5,10 @@ name = os.path.basename(sys.argv[0]).split('.')[0]
 IMG = 'http://localhost:4010/img'
 def out(**o): print(json.dumps(o, ensure_ascii=False), flush=True)
 def arg(k): return args[args.index(k) + 1] if k in args else None
+def held():
+    """A download stays where it is until the test has seen it (it takes the file away): however slow the machine is."""
+    t0 = time.monotonic()
+    while os.path.exists('/tmp/nexus-e2e/hold') and time.monotonic() - t0 < 25: time.sleep(0.1)
 
 if '--search' in args:
     q = arg('--search')
@@ -93,6 +97,7 @@ elif '--download' in args:
             time.sleep(0.25)
             if ident.startswith(('anisama:manga', 'comics:manga')):
                 out(type='progress', item=item, chapter=i, chapters_total=len(nums), page=step * 4, pages_total=20)
+                held()
             else:
                 out(type='progress', item=item, percent=step * 20, downloaded_mb=step * 60.0, total_mb=300.0, speed='4.2 MB/s', eta=f'{(5 - step)}s')
         path = os.path.join('/tmp/nexus-e2e-downloads', os.path.basename(dest), f'{item}.bin')   # never in the test library

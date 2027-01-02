@@ -159,8 +159,11 @@ export interface DownloadRow {
   updated_at: string
 }
 
+/** A download as the pages get it: what runs has its progress of this moment (the one saved is up to 2 s late, and misses
+ *  what its script said it waits for: « Recherche de la meilleure image… »). */
 export function present(row: DownloadRow) {
-  return { ...row, poster_url: signedImage(row.poster_url) }
+  const live = row.status === 'running' ? running.get(row.id) : undefined
+  return { ...row, ...(live && { progress: live.progress }), poster_url: signedImage(row.poster_url) }
 }
 
 export interface CreateInput {
