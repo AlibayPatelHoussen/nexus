@@ -14,6 +14,7 @@ import { filesToReplace } from '../../src/services/downloadFiles'
 import { checkDueFollows, checkLatest, forgetLatest } from '../../src/services/follows'
 import { recipients } from '../../src/services/downloadNotifications'
 import { MediaScanner } from '../../src/services/scanner'
+import { checkInfo } from '../../src/services/siteCheck'
 import { FIXTURES, makeToken } from '../helpers'
 
 /**
@@ -166,9 +167,10 @@ elif '--download' in args:
 `
 
 const emitted: { event: string; payload: Record<string, unknown>; room?: string }[] = []
+let onEmit: ((event: string) => void) | undefined
 const fakeNs = {
   emit: (event: string, payload: Record<string, unknown>) => { emitted.push({ event, payload }) },
-  to: (room: string) => ({ emit: (event: string, payload: Record<string, unknown>) => { emitted.push({ event, payload, room }) } }),
+  to: (room: string) => ({ emit: (event: string, payload: Record<string, unknown>) => { emitted.push({ event, payload, room }); onEmit?.(event) } }),
 }
 
 let adminId = ''
@@ -238,9 +240,12 @@ describe('Downloads: scan-manga’s Cloudflare check', () => {
     expect((await post('tap', { x: 0.25, y: 0.75 })).status).toBe(200)
     await waitFor(async () => seen('check:screen').some((e) => e.payload.image === 'tap 0.25 0.75'))
     expect(seen('check:end')).toHaveLength(0)
+    const whenTold = new Promise((resolve) => { onEmit = (event) => { if (event === 'check:end') resolve(checkInfo()) } })
     await post('tap', { x: 0.5, y: 0.5 })
     await waitFor(async () => seen('check:end')[0])
+    onEmit = undefined
     expect(seen('check:end')[0].payload).toEqual({ id: 'page-one-1', ok: true, error: null })
+    expect(await whenTold).toEqual({ needed: false, running: true })   // saved before the page is told: it may ask at once
     // The page closes: the reading goes on, and nobody is asked again meanwhile
     await post('stop', { id: 'page-one-1' })
     expect((await post('start', { id: 'page-one-2' })).status).toBe(409)
