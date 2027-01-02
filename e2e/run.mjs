@@ -671,7 +671,8 @@ test('UI: a series deleted whole, downloaded again under another name: « vu » 
   const before = path.join(cfg.media, 'series', 'Retour Test')
   const after = path.join(cfg.media, 'series', 'Retour Test (2007)')
   const put = (dir, name) => { for (const n of [1, 2, 3]) { const f = path.join(dir, name(n)); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x') } }
-  const scan = async () => eq((await api('/api/media/scan/series', { method: 'POST', token: admin.accessToken })).status, 200, 'scan')
+  // (signed in again each time: access tokens only live 40 s in this environment)
+  const scan = async () => eq((await api('/api/media/scan/series', { method: 'POST', token: (await login('admin', 'Admin1234')).accessToken })).status, 200, 'scan')
   const fresh = await login('alice', 'User12345')
   const of = (dir) => sql(`SELECT id FROM media_items WHERE file_path = '${dir}'`)
   const page = await newPage(admin)
