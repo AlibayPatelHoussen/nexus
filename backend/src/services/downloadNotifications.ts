@@ -24,7 +24,7 @@ const DONE: Record<DownloadRow['kind'], [string, string]> = {
   youtube: ['Vidéo terminée', 'Vidéo terminée'],
 }
 
-/** « 1080p MULTI » for a torrent, « VOSTFR » for the others. */
+/** « 1080p MULTI » for a torrent, « 1080p VF » from movix (the picture obtained), « VOSTFR » for the others. */
 export function versionLabel(row: DownloadRow): string | null {
   const v = (row.options as { version?: { label?: string } }).version
   if (v?.label) return v.label
@@ -36,7 +36,8 @@ export function versionLabel(row: DownloadRow): string | null {
       : /\b(truefrench|french|vff|vfq|vf2)\b/i.test(name) ? 'VF' : null
     return [res, lang].filter(Boolean).join(' ') || null
   }
-  return row.options.lang ? langLabel(row.options.lang) : null
+  const pictures = Object.keys((row.progress as { qualities?: object }).qualities ?? {})
+  return [pictures.length === 1 && pictures[0], row.options.lang && langLabel(row.options.lang)].filter(Boolean).join(' ') || null
 }
 
 /** « S01E03 », « épisodes 1–4 », « chapitre 12 »… */
@@ -55,7 +56,9 @@ function partOf(row: DownloadRow): string | null {
 export function message(row: DownloadRow) {
   const ok = row.status === 'done'
   const many = (row.selection.episodes?.length ?? row.selection.chapters?.length ?? 1) > 1
-  const title = ok ? DONE[row.kind][many ? 1 : 0] : 'Échec du téléchargement'
+  // « Remplacer », and nothing better than the files there
+  const { items_done: done, items_kept: kept } = row.progress as { items_done?: number; items_kept?: number }
+  const title = !ok ? 'Échec du téléchargement' : kept && !done ? 'Rien de mieux sur movix' : DONE[row.kind][many ? 1 : 0]
   const body = [row.title, partOf(row), versionLabel(row)].filter(Boolean).join(' · ')
   return { ok, title, body: ok ? body : `${body}${row.error ? ` — ${row.error.slice(0, 120)}` : ''}` }
 }

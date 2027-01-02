@@ -1562,6 +1562,12 @@ class NexusMode(unittest.TestCase):
         self.assertEqual((files, self.content(old[0]), code, lines[1]["type"], lines[1]["reason"]), (old, b"old", 0, "item_skipped", "best"))
         _, lines, files, code = self.download("movix:tv:7", "VF", "Aucun lecteur", **args)
         self.assertEqual((files, self.content(old[0]), code, lines[1]["type"]), (old, b"old", 2, "error"))
+        # In 1080p already (the job was paused, then went on): not looked for again, unless more is asked
+        for quality, height, looked in (("1080p", 1080, 0), ("max", 1080, 1), ("max", 2160, 0), ("1080p", 720, 1)):
+            probed = lambda path, *a: {**video(f"{height * 16 // 9}x{height}")[0], "duration": 1200.0, "audio": ["fre"]}
+            with mock.patch.object(nexus_cli, "probe_picture", probed):
+                asked, lines, files, code = self.download("movix:tv:7", "VF", "Rien de mieux sur movix", quality=quality, **args)
+            self.assertEqual((len(asked), lines[1]["reason"], lines[1]["path"], code), (looked, "best", os.path.join(self.d, old[0]), 0), (quality, height))
 
     def test_a_better_picture_in_place_of_a_film(self):
         film = "Panchayat (2020) [tmdbid-7]/Panchayat (2020).mkv"

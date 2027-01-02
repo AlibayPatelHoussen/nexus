@@ -2758,10 +2758,10 @@ def _to_replace(text, root):
     root, out = os.path.realpath(root), {}
     for key, path in asked.items():
         real = os.path.realpath(path)
-        if not real.startswith(root + os.sep) or not real.lower().endswith(FILM_EXTS) or not (key == "film" or key.isdigit()):
+        if not real.startswith(root + os.sep) or not path.lower().endswith(FILM_EXTS) or not (key == "film" or key.isdigit()):
             nexus_cli.fail("Fichiers à remplacer invalides")
         if os.path.isfile(real):
-            out[key if key == "film" else int(key)] = real
+            out[key if key == "film" else int(key)] = path           # (as the library has it)
     return out
 
 
@@ -2770,6 +2770,11 @@ def _beating(old):
     has = film_versions(old)
     both = has["VF"] and has["vo"]
     return {"beat": {**(nexus_cli.probe_picture(old) or {}), "both": both}, "fmt": _in_place(old)[1]}, both
+
+
+def _fine_already(how, top):
+    """The file to replace has the picture asked, or a finer one: nothing is looked for."""
+    return grade(how.get("beat") or {}) in (("4K",) if top else ("4K", "1440p", "1080p"))
 
 
 async def json_download(args):
@@ -2814,7 +2819,8 @@ async def json_download(args):
                 print(f"{item}: rien n'a les deux langues avec une image aussi bonne, film à part")
         if not handled:
             async def get_movie(part):
-                return await download_title(part, final, lang, ref, m["original_language"], item, both=True, runtime=m.get("runtime"), top=top, **how)
+                return NO_BETTER if _fine_already(how, top) else await download_title(
+                    part, final, lang, ref, m["original_language"], item, both=True, runtime=m.get("runtime"), top=top, **how)
             result = await _download_one(item, final, get_movie, lang, old)
             _drop_lone_subtitles(final)
             stats[result] += 1
@@ -2843,6 +2849,8 @@ async def json_download(args):
                 nexus_cli.emit("item_start", name=item, index=i, total=len(wanted))
 
             async def get_ep(part, ep=ep, final=final, item=item, how=how, both=both):
+                if _fine_already(how, top):
+                    return NO_BETTER
                 why = await download_title(part, final, lang, (tmdb_id, season_num, ep["num"]), m["original_language"], item, both=both,
                                            runtime=ep.get("runtime"), out=_aired(ep), top=top, **how)
                 return f"{why} (sortie le {ep['air_date']})" if why == NOTHING and ep.get("air_date") and not _aired(ep) else why

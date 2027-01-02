@@ -4,12 +4,13 @@ import path from 'path'
 import type { Namespace } from 'socket.io'
 import { query } from '../config/database'
 import { logger } from '../utils/logger'
-import { AppError, ConflictError, NotFoundError, ValidationError } from '../utils/errors'
+import { AppError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
 import { acceptPoster, signedImage } from './images'
 import { sharedRun, slotLimiter } from '../utils/slots'
 import { MediaScanner, hintFor } from './scanner'
 import { indexLibrarySoon } from './keyframeIndexer'
 import { enrichNewTitles } from './imdb'
+import { filesToReplace, renamedTo } from './downloadFiles'
 import {
   LANG_RE, SEASON_RE, SOURCES, TORRENT_SOURCES, collect, destFor, isTorrent, parseSourceId, runScript, selectionArg,
   type Kind, type RunHandle, type ScriptEvent, type Source,
@@ -141,6 +142,10 @@ export interface DownloadRow {
     folder?: string
     /** Queued by a followed title (its follows.id): the accounts that asked to be told get the notification */
     follow?: string
+    /** movix: more than the 1080p taken by default (« 4K », « 1440p »: what the site says it has of the title) */
+    quality?: string
+    /** movix: the library's files of this selection give way to a better picture (services/downloadFiles.ts) */
+    replace?: boolean
   }
   selection: { episodes?: number[]; chapters?: number[] }
   status: Status
@@ -171,7 +176,10 @@ export interface CreateInput {
   version?: unknown
   part?: unknown
   item?: unknown
+  /** The files there give way: the other versions of a torrent, a better picture from movix */
   replace?: unknown
+  /** movix: « 4K » or « 1440p » (1080p by default) */
+  quality?: unknown
   /** From a library title's « Télécharger »: its id (saved next to it) */
   media?: unknown
   /** The show's TMDB id when the site gives one (a torrent card): finds it in the library */
@@ -200,6 +208,10 @@ function cleanInput(input: CreateInput) {
     if (!SEASON_RE.test(season)) throw new ValidationError('Saison invalide')
     options.season = season
   }
+  if (source === 'movix' && input.quality != null && input.quality !== '1080p') {
+    if (input.quality !== '4K' && input.quality !== '1440p') throw new ValidationError('Qualité invalide')
+    options.quality = input.quality
+  }
   const selection: { episodes?: number[]; chapters?: number[] } = {}
   if (isTorrent(source)) {
     // A torrent is downloaded whole: no season / episode choice, its language is in its name
@@ -226,15 +238,16 @@ function cleanInput(input: CreateInput) {
   return { source, kind, title, poster, options, selection }
 }
 
-/** Same title + same episodes / chapters already queued, running or done. */
-async function findDuplicates(sourceId: string, options: DownloadRow['options'], selection: { episodes?: number[]; chapters?: number[] }) {
-  // Where it is saved (a library title's folder) does not make it another download
-  const same = { ...options }
-  delete same.folder
+/** Where a download is saved (a library title's folder), the picture asked: not what makes it another one. */
+const NOT_THE_WORK = ['folder', 'quality', 'replace']
+
+/** Same title + same episodes / chapters already queued, running or done (`done: false`: still to come only). */
+async function findDuplicates(sourceId: string, options: DownloadRow['options'], selection: { episodes?: number[]; chapters?: number[] }, done = true) {
+  const same = Object.fromEntries(Object.entries(options).filter(([k]) => !NOT_THE_WORK.includes(k)))
   const { rows } = await query<DownloadRow>(
-    `SELECT * FROM downloads WHERE source_id = $1 AND (options - 'folder') = $2::jsonb
-       AND status IN ('queued', 'running', 'paused', 'done') ORDER BY created_at DESC`,
-    [sourceId, JSON.stringify(same)],
+    `SELECT * FROM downloads WHERE source_id = $1 AND (options - $3::text[]) = $2::jsonb
+       AND status = ANY($4::text[]) ORDER BY created_at DESC`,
+    [sourceId, JSON.stringify(same), NOT_THE_WORK, ['queued', 'running', 'paused', ...(done ? ['done'] : [])]],
   )
   const wanted = selection.episodes ?? selection.chapters
   const overlap: number[] = []
@@ -299,7 +312,7 @@ async function libraryMangaFor(title: string): Promise<string | null> {
  * show). Every site then saves into that show's folder, whatever it calls the show and in whichever
  * library it is (an anime found on movix or among a torrent site's « Séries » goes with the anime).
  */
-async function libraryShowFor(c: { source: Source; kind: Kind; title: string }, sourceId: string, tmdbInput: unknown): Promise<string | null> {
+export async function libraryShowFor(c: { source: Source; kind: Kind; title: string }, sourceId: string, tmdbInput: unknown): Promise<string | null> {
   if (!savesInFolder(c)) return null
   if (c.kind === 'manga') return libraryMangaFor(c.title)
   const fromId = c.source === 'movix' ? Number(sourceId.split(':')[2]) : Number(tmdbInput)
@@ -350,15 +363,17 @@ export async function createDownload(input: CreateInput, userId: string | null, 
     // « Remplacer »: the other versions' files are deleted once this one is complete — for a « user »
     // account, only the versions it downloaded itself (never another account's files)
     if (input.replace === true && different.length) {
-      const admin = !userId || (await query<{ role: string }>('SELECT role FROM users WHERE id = $1', [userId])).rows[0]?.role === 'admin'
-      const mine = admin ? different : different.filter((r) => r.created_by === userId)
+      const mine = await isAdmin(userId) ? different : different.filter((r) => r.created_by === userId)
       if (mine.length) c.options.replaces = mine.map((r) => r.id)
     }
+  } else if (input.replace === true && c.source === 'movix') {
+    await readyToReplace({ ...c, source_id: String(input.id), dest_path: dest }, userId)
+    c.options.replace = true
   } else if (input.force !== true) {
     const dup = await findDuplicates(String(input.id), c.options, c.selection)
     if (dup.rows.length) {
       const err = new ConflictError(dup.items.length
-        ? `Déjà téléchargé ou en file : ${dup.items.length > 10 ? `${dup.items.length} éléments` : dup.items.join(', ')}`
+        ? `Déjà téléchargé ou en file : ${listed(dup.items)}`
         : 'Ce titre est déjà téléchargé ou dans la file')
       Object.assign(err, { details: { duplicate: true, items: dup.items, downloads: dup.rows.map((r) => r.id) } })
       throw err
@@ -374,6 +389,25 @@ export async function createDownload(input: CreateInput, userId: string | null, 
   void tick()
   return present(rows[0])
 }
+
+/** An admin's downloads (or nobody's: an automatic one) may replace any file of the library. */
+async function isAdmin(userId: string | null): Promise<boolean> {
+  return !userId || (await query<{ role: string }>('SELECT role FROM users WHERE id = $1', [userId])).rows[0]?.role === 'admin'
+}
+
+/** « Remplacer » (movix): never the files another job is making, nor — for a « user » account — those it did not download. */
+async function readyToReplace(job: Pick<DownloadRow, 'kind' | 'source_id' | 'dest_path' | 'options' | 'selection'>, userId: string | null) {
+  const busy = await findDuplicates(job.source_id, job.options, job.selection, false)
+  if (busy.rows.length) throw new ConflictError(busy.items.length ? `Déjà dans la file : ${listed(busy.items)}` : 'Ce titre est déjà dans la file')
+  if (await isAdmin(userId)) return
+  const { foreign } = await filesToReplace(job, userId)
+  if (foreign.length) {
+    throw new ForbiddenError(`Seul un admin peut remplacer ce que tu n’as pas téléchargé toi-même${job.kind === 'film' ? '' : ` (${listed(foreign.map(Number))})`}`)
+  }
+}
+
+/** « 1, 2, 3 », « 24 éléments » when there are many */
+const listed = (items: number[]) => (items.length > 10 ? `${items.length} éléments` : items.join(', '))
 
 /** The queue: all of it for admins, one account's own downloads otherwise. */
 export async function listDownloads(ownerId?: string) {
@@ -419,7 +453,7 @@ function broadcastStatus(row: DownloadRow) {
 
 // ─── Worker ────────────────────────────────────────────────────────────────
 
-interface Running { handle: RunHandle; stopAs: Status | null; progress: Record<string, unknown> }
+interface Running { handle: Pick<RunHandle, 'done' | 'kill'> & Partial<RunHandle>; stopAs: Status | null; progress: Record<string, unknown> }
 const running = new Map<string, Running>()
 let started = false
 let ticking = false
@@ -431,11 +465,29 @@ const MANGA_SOURCES: Source[] = ['anisama', 'scanmanga']
 const savesInFolder = (c: { source: Source; kind: Kind }) =>
   c.kind === 'manga' ? MANGA_SOURCES.includes(c.source) : (c.kind === 'anime' || c.kind === 'serie') && SHOW_SOURCES.includes(c.source)
 
-function argsFor(row: DownloadRow): string[] {
+/** What a job that replaces files (« Remplacer ») still has to do: the episodes, the library's file of each. */
+interface Left { episodes?: number[]; files: Record<string, string> }
+
+/** Looked at when it starts (the files may have been renamed since it was asked); after a pause or a restart of
+ *  Nexus, without those its first run did: the script would look for a better picture of each again. */
+async function leftToReplace(row: DownloadRow): Promise<Left> {
+  const { files, foreign } = await filesToReplace(row, await isAdmin(row.created_by) ? null : row.created_by)
+  if (row.kind === 'film') return { files }
+  const made = new Set((row.progress.files as string[] | undefined) ?? [])
+  const over = new Set([...foreign, ...Object.keys(files).filter((n) => made.has(files[n]))])
+  return {
+    episodes: (row.selection.episodes ?? []).filter((n) => !over.has(String(n))),
+    files: Object.fromEntries(Object.entries(files).filter(([n]) => !over.has(n))),
+  }
+}
+
+function argsFor(row: DownloadRow, left?: Left): string[] {
   const args = ['--download', row.source_id, '--dest', row.dest_path || destFor(row.kind)]
   if (row.options.lang) args.push('--lang', row.options.lang)
   if (row.options.season) args.push('--season', row.options.season)
-  const eps = selectionArg(row.selection.episodes)
+  if (row.options.quality) args.push('--quality', 'max')
+  if (left && Object.keys(left.files).length) args.push(`--replace=${JSON.stringify(left.files)}`)
+  const eps = selectionArg(left?.episodes ?? row.selection.episodes)
   if (eps) args.push('--episodes', eps)
   const chs = selectionArg(row.selection.chapters)
   if (chs) args.push('--chapters', chs)
@@ -471,9 +523,16 @@ function applyEvent(p: Record<string, unknown>, e: ScriptEvent) {
       delete p.note
       if (p.item === e.name || !p.item) p.percent = 100     // the last progress line is often 99 %
       p.files = [...files, String(e.path)].slice(-200)
+      // The picture obtained (movix): how many in 1080p, in 720p…
+      if (typeof e.quality === 'string' && /^(4K|\d{3,4}p)$/.test(e.quality)) {
+        const had = (p.qualities as Record<string, number> | undefined) ?? {}
+        p.qualities = { ...had, [e.quality]: (had[e.quality] ?? 0) + 1 }
+      }
       break
     case 'item_skipped':
-      p.items_skipped = Number(p.items_skipped || 0) + 1
+      // « best »: to be replaced, but the site has no better picture (movix)
+      if (e.reason === 'best') p.items_kept = Number(p.items_kept || 0) + 1
+      else p.items_skipped = Number(p.items_skipped || 0) + 1
       p.files = [...files, String(e.path)].slice(-200)
       break
     case 'error':
@@ -487,14 +546,19 @@ function applyEvent(p: Record<string, unknown>, e: ScriptEvent) {
   }
 }
 
+/** What the next run of a job that replaces files keeps of the one before (a pause, a restart of Nexus) */
+const CARRIED = ['files', 'items_done', 'items_skipped', 'items_kept', 'qualities']
+
 async function launch(row: DownloadRow) {
-  const progress: Record<string, unknown> = {}
+  const progress: Record<string, unknown> = Object.fromEntries(
+    Object.entries(row.progress ?? {}).filter(([k]) => row.options.replace && CARRIED.includes(k)))
   let lastSave = 0
   // Saves one after the other: two UPDATEs sent together on different pool connections
   // could land in the wrong order (« chapter 1 started » over « chapter 1 done »)
   let saving: Promise<unknown> = Promise.resolve()
-  const state: Running = { handle: null as unknown as RunHandle, stopAs: null, progress }
-  const handle = runScript(row.source_script, argsFor(row), (e) => {
+  const state: Running = { handle: { done: Promise.resolve({ code: null, signal: null, log: [] }), kill: () => undefined }, stopAs: null, progress }
+  running.set(row.id, state)                  // its place, before anything is waited for
+  const start = (left?: Left) => runScript(row.source_script, argsFor(row, left), (e) => {
     applyEvent(progress, e)
     // Each finished episode / chapter shows up in the library a few seconds later,
     // without waiting for the rest of the job (it can be read right away)
@@ -507,15 +571,35 @@ async function launch(row: DownloadRow) {
         .catch(() => {})
     }
   })
-  state.handle = handle
-  running.set(row.id, state)
-
-  const { code, log } = await handle.done
+  let ended: { code: number | null; log: string[] } = { code: null, log: [] }
+  if (!row.options.replace) {
+    state.handle = start()
+    ended = await state.handle.done
+  } else {
+    try {
+      const left = await leftToReplace(row)
+      if (left.episodes && !left.episodes.length) {       // all done before it was stopped
+        ended.code = 0
+        progress.result = { failed: 0 }
+      } else if (!state.stopAs) {
+        state.handle = start(left)
+        ended = await state.handle.done
+      }
+    } catch (err) {
+      ended.log.push(`Erreur : ${(err as Error).message}`)
+    }
+  }
+  const { code, log } = ended
   await saving                 // a late progress save must not land after the final status
   running.delete(row.id)
   let status: Status
   let error: string | null = null
   const result = progress.result as { ok?: number; failed?: number; skipped?: number } | undefined
+  // Its runs before a pause count too
+  if (result && row.options.replace) {
+    result.ok = Number(progress.items_done ?? 0)
+    result.skipped = Number(progress.items_skipped ?? 0) + Number(progress.items_kept ?? 0)
+  }
   if (state.stopAs) {
     status = state.stopAs
   } else if (progress.check) {
@@ -560,19 +644,6 @@ async function launch(row: DownloadRow) {
  * versions it replaces are deleted (only inside the library folder of this
  * kind) and their jobs leave the queue.
  */
-/** Where a downloaded file is now, after the renames for Jellyfin (media_renames) */
-async function renamedTo(file: string): Promise<string> {
-  let p = file
-  for (let i = 0; i < 5; i++) {
-    const { rows } = await query<{ from_path: string; to_path: string }>(
-      `SELECT from_path, to_path FROM media_renames WHERE undone_at IS NULL AND ($1 = from_path OR left($1, length(from_path) + 1) = from_path || '/')
-        ORDER BY created_at DESC, seq DESC LIMIT 1`, [p]).catch(() => ({ rows: [] as { from_path: string; to_path: string }[] }))
-    if (!rows[0]) return p
-    p = rows[0].to_path + p.slice(rows[0].from_path.length)
-  }
-  return p
-}
-
 export async function removeReplaced(row: DownloadRow) {
   const ids = (row.options.replaces ?? []).filter((id) => /^[0-9a-f-]{36}$/i.test(id) && id !== row.id)
   if (!ids.length) return
@@ -868,4 +939,4 @@ export function tellOwner(row: Pick<DownloadRow, 'created_by'>, event: string, p
 export const tellUser = (userId: string, event: string, payload: unknown) => emit(event, payload, `user:${userId}`)
 export const tellAdmins = (event: string, payload: unknown) => emit(event, payload, 'admins')
 
-export const _test = { applyEvent, argsFor, findDuplicates, running, maxParallel: () => MAX_PARALLEL() }
+export const _test = { applyEvent, argsFor, findDuplicates, leftToReplace, running, maxParallel: () => MAX_PARALLEL() }

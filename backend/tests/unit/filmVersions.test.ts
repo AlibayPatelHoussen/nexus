@@ -10,11 +10,13 @@ const probe = (...langs: (string | undefined)[]): ProbeResult => ({
 describe('film versions: what each file is', () => {
   it('quality from the picture (width first: 1920×800 is 1080p), else from the name', () => {
     expect(qualityOf(3840, 1600)).toBe('4K')
+    expect(qualityOf(2560, 1072)).toBe('1440p')
     expect(qualityOf(1920, 800)).toBe('1080p')
     expect(qualityOf(1280, 534)).toBe('720p')
     expect(qualityOf(720, 576)).toBe('576p')
     expect(qualityOf(null, null)).toBeNull()
     expect(qualityInName('Film.2010.MULTi.2160p.WEB.mkv')).toBe('4K')
+    expect(qualityInName('Film.2010.1440p.mkv')).toBe('1440p')
     expect(qualityInName('Film.2010.1080p.mkv')).toBe('1080p')
     expect(qualityInName('Film 2010.mkv')).toBeNull()
   })

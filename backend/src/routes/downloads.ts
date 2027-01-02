@@ -4,7 +4,7 @@ import asyncHandler from 'express-async-handler'
 import { authenticate, requireAdmin, requireMedia } from '../middleware/auth'
 import { scriptLimiter } from '../middleware/rateLimit'
 import {
-  actOn, assertOwner, createDownload, deleteDownload, downloadSettings, getDetails, listDownloads, openTarget, setDownloadSettings,
+  actOn, assertOwner, createDownload, deleteDownload, downloadSettings, listDownloads, openTarget, setDownloadSettings,
   startSearch, type CreateInput,
 } from '../services/downloads'
 import { ValidationError } from '../utils/errors'
@@ -12,7 +12,7 @@ import { catalogueInfo, refreshCatalogue } from '../services/catalogue'
 import { SITE_NAMES, setSite, siteInfo } from '../services/sites'
 import { checkDueFollows, followTarget, getFollow, listFollows, setFollow, setFollowAlert, type FollowInput } from '../services/follows'
 import { checkInfo, startCheck, stopCheck, tapCheck } from '../services/siteCheck'
-import { libraryTarget } from '../services/libraryDownload'
+import { detailsWithLibrary, libraryTarget } from '../services/libraryDownload'
 
 // « Téléchargements »: every account searches and downloads; a « user » account sees and
 // acts on its own downloads only, admins on all. Automatic downloads (one per title, shared
@@ -27,7 +27,7 @@ router.post('/search', scriptLimiter, asyncHandler((req: Request, res: Response)
 }))
 
 router.get('/details', scriptLimiter, asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await getDetails(req.query.id) })
+  res.json({ success: true, data: await detailsWithLibrary(req.query.id) })
 }))
 
 // « Télécharger automatiquement les nouveautés » (off unless switched on)
