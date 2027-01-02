@@ -694,8 +694,10 @@ test('UI: a series deleted whole, downloaded again under another name: « vu » 
     await dlg.getByText('Nexus retient ce que chacun a vu', { exact: false }).waitFor({ timeout: 10000 })
     await page.waitForTimeout(400)
     await page.screenshot({ path: `${SHOTS}/series-delete-confirm.png` })
-    await dlg.getByRole('button', { name: 'Supprimer' }).click()
-    await page.waitForSelector('text=supprimé')
+    // (the server's own answer: the confirmation already says « supprimé », and the files go before the rows)
+    const [done] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes(`/api/media/${show}`)),
+      dlg.getByRole('button', { name: 'Supprimer' }).click()])
+    eq(done.status(), 200, 'deleted')
     eq([of(before), fs.existsSync(before)], ['', false], 'the series is gone')
     // Another site, another name, another folder
     put(after, (n) => `Season 01/Retour Test S01E0${n}.mkv`)
