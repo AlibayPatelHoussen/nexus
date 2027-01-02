@@ -4,6 +4,15 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — What was seen is kept when a title is deleted
+- A series, an anime, a film or a manga deleted from Nexus (whole, or some episodes / chapters), or whose files are deleted, moved or replaced by hand: Nexus keeps what each account has seen of it. Once the title is there again, from any site, in any language, under any file name, « vu » / « lu », the moment reached, « Ma liste » and the ratings are back by themselves
+- « Marquer comme non vu » stays what it is: nothing comes back after it
+- What was deleted before this version is not recovered
+
+### Added — Accounts in the log
+- Who made, renamed or deleted an account is written in `logs/nexus.log`. Nothing else than « Supprimer le compte… » deletes one: an account past its end date stays in the list (« Expiré »)
+- The backend's tests never run on an installed Nexus' database: they take `nexus_test` unless told otherwise
+
 ### Added — IPTV: which streams work
 - *IPTV › Chaînes*: « Toutes / Marchent / En panne », and how many channels of the list work, are down or were never tested. A green point on a channel that works; « En panne » and why on one that does not. The home page says how many work in each country
 - « Tester maintenant » (admins): the channels of the list shown (a country, a category, a search) are all asked now, with how far it is; it can be stopped. By itself Nexus goes through a new catalogue within a day, the favourites and the priority countries first

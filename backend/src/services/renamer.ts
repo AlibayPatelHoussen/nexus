@@ -8,6 +8,7 @@ import { AppError, ConflictError } from '../utils/errors'
 import { canSudo, isPermissionError, owner, sudoRun } from '../utils/sudo'
 import { MediaScanner, hintFor } from './scanner'
 import { groupEpisodeVersions } from './episodeVersions'
+import { recallSeen } from './seenMemory'
 import { listJobs, probe } from './transcode'
 import { onDownloadFinished } from './downloads'
 import { shellQuote } from '../utils/fsErrors'
@@ -444,6 +445,8 @@ export async function applyRenames(opts: { mediaIds?: string[]; type?: 'film' | 
       else {
         await cleanFolders(p.to, root)
         if (p.mergeInto) {
+          // What did not go with the episodes (ratings): kept when the title's row went, the other one is it
+          await recallSeen(p.mergeInto)
           await cleanFolders(p.from, root)
           // What its .nexus.json said (anime-sama's work, a site's TMDB id) goes with the episodes, so the
           // old folder goes too: left with only that file, the scan showed it as an empty title

@@ -7,7 +7,7 @@ import { app } from '../../src/index'
 import * as db from '../../src/config/database'
 import { quickScan, scanLibrary } from '../../src/services/libraryScan'
 import { MediaScanner } from '../../src/services/scanner'
-import { FIXTURES, makeToken, onlyTitlesIn } from '../helpers'
+import { FIXTURES, forgetSeen, makeToken, onlyTitlesIn } from '../helpers'
 
 /*
  * A media disk that is not there must not empty the library: every title forgotten takes the
@@ -34,7 +34,9 @@ const idOf = async (file: string) => (await query<{ id: string }>('SELECT id FRO
 const episodes = async (show: string) => (await query<{ f: string }>(
   `SELECT e.file_path AS f FROM episodes e JOIN media_items m ON m.id = e.media_item_id WHERE m.file_path = $1 ORDER BY 1`, [show]))
   .rows.map((r) => path.relative(show, r.f))
-const watched = async () => (await query<{ n: number }>('SELECT COUNT(*)::int AS n FROM watch_history WHERE user_id = $1', [FIXTURES.user.id])).rows[0].n
+const watched = async () => (await query<{ n: number }>(
+  `SELECT COUNT(*)::int AS n FROM watch_history w JOIN media_items m ON m.id = w.media_item_id WHERE w.user_id = $1 AND m.file_path LIKE $2 || '/%'`,
+  [FIXTURES.user.id, ROOT])).rows[0].n
 
 const env: Record<string, string | undefined> = {}
 const quiet = async () => {
@@ -43,6 +45,7 @@ const quiet = async () => {
 }
 const clean = async () => {
   await query(`DELETE FROM media_items WHERE file_path LIKE $1 || '%'`, [ROOT])
+  await forgetSeen('Alpha')
   for (const d of [ROOT, AWAY]) fs.rmSync(d, { recursive: true, force: true })
 }
 beforeAll(() => {

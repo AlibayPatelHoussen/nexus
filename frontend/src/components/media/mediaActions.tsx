@@ -25,7 +25,7 @@ export function useDeleteFromLibrary() {
   const qc = useQueryClient()
   const confirm = useConfirm()
 
-  return async (item: Pick<MediaItem, 'id' | 'title'>, version?: { id: string; label: string }): Promise<boolean> => {
+  return async (item: Pick<MediaItem, 'id' | 'title' | 'type'>, version?: { id: string; label: string }): Promise<boolean> => {
     const id = version?.id ?? item.id
     const url = `/media/${id}${version ? '?only=1' : ''}`
     const name = version ? `la version « ${version.label} » de « ${item.title} »` : `« ${item.title} »`
@@ -34,8 +34,9 @@ export function useDeleteFromLibrary() {
       message: version
         ? 'Ce fichier est supprimé du disque (avec ses sous-titres). Le film reste dans la bibliothèque avec ses autres versions, ' +
           'la progression et ma liste aussi. C’est définitif.'
-        : 'Le titre est supprimé partout : ses fichiers sur le disque, la bibliothèque (progression, Reprendre, ma liste), ' +
-          'ses téléchargements et son suivi des nouveaux épisodes. C’est définitif.',
+        : 'Le titre est supprimé partout : ses fichiers sur le disque, la bibliothèque, ses téléchargements et son suivi ' +
+          `des nouveaux ${isReading(item.type) ? 'chapitres' : 'épisodes'}. C’est définitif. Nexus retient ce que chacun a ${isReading(item.type) ? 'lu' : 'vu'} : ` +
+          'si le titre revient, tout est retrouvé.',
       confirmLabel: 'Supprimer',
       danger: true,
     })
@@ -96,9 +97,9 @@ export function useDeleteParts() {
     const ok = await confirm({
       title: `Supprimer ${name} ?`,
       message: (episodes
-        ? 'Les fichiers sont supprimés du disque, dans toutes leurs langues (VF, VOSTFR…), avec leurs sous-titres, et « vu » avec eux. '
-        : 'Les fichiers sont supprimés du disque, et la lecture avec eux. ') +
-        'Le titre reste dans la bibliothèque avec le reste, son suivi aussi. C’est définitif.',
+        ? 'Les fichiers sont supprimés du disque, dans toutes leurs langues (VF, VOSTFR…), avec leurs sous-titres. '
+        : 'Les fichiers sont supprimés du disque. ') +
+        `Le titre reste dans la bibliothèque avec le reste, son suivi aussi. C’est définitif. S’ils reviennent, Nexus sait ce que chacun en a ${episodes ? 'vu' : 'lu'}.`,
       confirmLabel: 'Supprimer',
       danger: true,
     })

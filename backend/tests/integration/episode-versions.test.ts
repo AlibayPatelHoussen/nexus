@@ -5,7 +5,7 @@ import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { forgetPaths } from '../../src/services/libraryDelete'
 import { scanShowEpisodes } from '../../src/services/scanner'
-import { FIXTURES, makeToken } from '../helpers'
+import { FIXTURES, forgetSeen, makeToken } from '../helpers'
 
 const user = { Authorization: `Bearer ${makeToken('user')}` }
 const ROOT = path.join(process.env.MEDIA_ROOT!, 'episode-versions')
@@ -29,6 +29,7 @@ const history = async (mediaId: string) =>
 beforeEach(async () => {
   fs.rmSync(ROOT, { recursive: true, force: true })
   await query(`DELETE FROM media_items WHERE file_path LIKE $1 || '%'`, [ROOT])
+  await forgetSeen('La Série')
 })
 afterAll(async () => {
   fs.rmSync(ROOT, { recursive: true, force: true })

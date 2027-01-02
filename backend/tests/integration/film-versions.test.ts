@@ -5,7 +5,7 @@ import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { groupFilmVersions } from '../../src/services/filmVersions'
 import { MediaScanner } from '../../src/services/scanner'
-import { FIXTURES, makeToken, onlyTitlesIn } from '../helpers'
+import { FIXTURES, forgetSeen, makeToken, onlyTitlesIn } from '../helpers'
 
 const admin = { Authorization: `Bearer ${makeToken('admin')}` }
 const user = { Authorization: `Bearer ${makeToken('user')}` }
@@ -35,6 +35,7 @@ beforeAll(() => onlyTitlesIn(ROOT))
 beforeEach(async () => {
   fs.rmSync(ROOT, { recursive: true, force: true })
   await query(`DELETE FROM media_items WHERE file_path LIKE $1 || '%'`, [ROOT])
+  await forgetSeen('Le Film')
   process.env.FILMS_PATH = FILMS
 })
 afterAll(async () => {

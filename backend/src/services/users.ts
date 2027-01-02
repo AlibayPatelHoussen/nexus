@@ -1,5 +1,6 @@
 import { query } from '../config/database'
 import { ForbiddenError, NotFoundError, ValidationError } from '../utils/errors'
+import { logger } from '../utils/logger'
 import { forgetSessions, isExpired } from './sessions'
 import { ACCESS, AuthService, accessOf, type Access } from './auth'
 import { switchOff } from './twoFactor'
@@ -53,7 +54,7 @@ export async function listAccounts() {
 
 async function userAccount(id: string) {
   checkId(id)
-  const { rows } = await query<{ id: string; role: string }>('SELECT id, role FROM users WHERE id = $1', [id])
+  const { rows } = await query<{ id: string; username: string; role: string }>('SELECT id, username, role FROM users WHERE id = $1', [id])
   if (!rows[0]) throw new NotFoundError('User')
   return rows[0]
 }
@@ -96,13 +97,15 @@ export async function resetTwoFactor(id: string) {
   await switchOff(id)
 }
 
-/** Deletes a « user » account (its history, list, sessions; its downloads stay in the queue). */
-export async function deleteAccount(id: string, by: string) {
-  if (id === by) throw new ForbiddenError('Tu ne peux pas supprimer ton propre compte')
+/** Deletes a « user » account (its history, list, sessions; its downloads stay in the queue). Nothing else does: no
+ *  end date, no scan, no update; the log keeps who did it. */
+export async function deleteAccount(id: string, by: { userId: string; username: string }) {
+  if (id === by.userId) throw new ForbiddenError('Tu ne peux pas supprimer ton propre compte')
   const user = await userAccount(id)
   if (user.role !== 'user') throw new ForbiddenError('Un compte administrateur se gère dans le terminal')
   await query('DELETE FROM users WHERE id = $1', [id])
   forgetSessions(id)
+  logger.info(`Accounts: « ${user.username} » deleted by « ${by.username} »`)
 }
 
 /** Every signed-in device of every account (current: the one asking). */
