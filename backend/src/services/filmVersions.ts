@@ -132,6 +132,7 @@ export function qualityOf(width: number | null | undefined, height: number | nul
   const h = height ?? 0
   if (!w && !h) return null
   if (w >= 3200 || h >= 2000) return '4K'
+  if (w >= 2400 || h >= 1300) return '1440p'
   if (w >= 1800 || h >= 1000) return '1080p'
   if (w >= 1200 || h >= 700) return '720p'
   return `${h || Math.round(w * 9 / 16)}p`
@@ -139,7 +140,7 @@ export function qualityOf(width: number | null | undefined, height: number | nul
 
 /** « 1080p » / « 4K » from a release name */
 export function qualityInName(name: string): string | null {
-  const m = name.match(/(?:^|[^a-z0-9])(2160p|4k|uhd|1080p|720p|576p|480p)(?:$|[^a-z0-9])/i)
+  const m = name.match(/(?:^|[^a-z0-9])(2160p|4k|uhd|1440p|1080p|720p|576p|480p)(?:$|[^a-z0-9])/i)
   if (!m) return null
   const q = m[1].toLowerCase()
   return q === '2160p' || q === '4k' || q === 'uhd' ? '4K' : q
@@ -189,7 +190,8 @@ function nameAndFolders(video: string): string {
   return `${LANG_FOLDER.test(dir) ? `${dir}/` : ''}${path.basename(video)}`
 }
 
-async function describe(row: { id: string; file_path: string; file_size: string | number | null; version_of: string | null }): Promise<FilmVersion> {
+/** What a film file is: its languages (sound tracks, subtitles, the download's hint, its name), its picture. */
+export async function describeFilm(row: { id: string; file_path: string; file_size: string | number | null; version_of: string | null }): Promise<FilmVersion> {
   const video = row.file_path
   const p = await probe(video).catch(() => null)
   const picture = p?.streams.find((s) => s.codec_type === 'video')
@@ -232,7 +234,7 @@ export async function versionsOf(titleId: string): Promise<FilmVersion[]> {
     `SELECT id, file_path, file_size, version_of FROM media_items
       WHERE id = $1 OR version_of = $1 ORDER BY (version_of IS NULL) DESC, created_at, id`, [titleId])
   if (rows.length < 2) return []
-  const versions = await Promise.all(rows.map(describe))
+  const versions = await Promise.all(rows.map(describeFilm))
   distinctLabels(versions)
   return versions
 }

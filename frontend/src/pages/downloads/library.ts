@@ -1,4 +1,4 @@
-import { langLabel, type LibraryChapter, type LibraryEpisode } from '@/services/downloadsService'
+import { langLabel, type DetailSeason, type LibraryChapter, type LibraryEpisode } from '@/services/downloadsService'
 
 /**
  * The episodes / chapters a library title already has (any site, or put there by hand), for
@@ -36,6 +36,35 @@ export function seasonNumberOf(id: string | number): number | null {
   if (typeof id === 'number') return Number.isInteger(id) ? id : null
   const m = /^(?:saison)?(\d+)$/i.exec(id)
   return m ? Number(m[1]) : null
+}
+
+/** An episode / a chapter to choose. off = shown but cannot be chosen (movix: not out yet, or not in this language);
+ *  date = TMDB air date */
+export interface Item { n: number; label?: string; done: boolean; off?: string; date?: string | null }
+
+export const today = () => new Date().toISOString().slice(0, 10)
+export const formatDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+
+/** A season's episodes in a language; done = found by the site's script in its own folders, or in the library (any site). */
+export function episodeItems(season: DetailSeason | undefined, lang: string, index: LibraryIndex | null): Item[] {
+  const number = season ? seasonNumberOf(season.id) : null
+  return (season?.episodes ?? []).map((e) => ({
+    n: e.n, label: e.label,
+    done: (Array.isArray(e.downloaded) ? e.downloaded.includes(lang) : !!e.downloaded) || inLibrary(index, number, e.n, lang),
+    ...(e.available === false
+      ? { off: `pas encore disponible${e.air_date && e.air_date > today() ? ` (sortie le ${formatDay(e.air_date)})` : ''}`, date: e.air_date }
+      : e.langs && !e.langs.includes(lang) ? { off: `pas disponible en ${lang} (seulement ${e.langs.join(', ')})` } : {}),
+  }))
+}
+
+/** « Toutes les saisons »: the episodes each one has in a language, those not there yet, what it has above 1080p. */
+export interface SeasonPlan { id: string; label: string; all: number[]; missing: number[]; more: string | null }
+
+export function seasonPlans(seasons: DetailSeason[] | undefined, lang: string, index: LibraryIndex | null): SeasonPlan[] {
+  return (seasons ?? []).map((s) => {
+    const items = episodeItems(s, lang, index).filter((i) => !i.off)
+    return { id: String(s.id), label: s.label, all: items.map((i) => i.n), missing: items.filter((i) => !i.done).map((i) => i.n), more: s.more?.[lang] ?? null }
+  }).filter((s) => s.all.length > 0)
 }
 
 /**

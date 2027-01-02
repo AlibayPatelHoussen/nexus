@@ -3,8 +3,9 @@ import path from 'path'
 import { query } from '../config/database'
 import { logger } from '../utils/logger'
 import { NotFoundError, ValidationError } from '../utils/errors'
-import { collect, type ScriptEvent, type Source } from './downloadScripts'
-import { SEARCH_TIMEOUT, getDetails, withImages } from './downloads'
+import { collect, parseSourceId, type ScriptEvent, type Source } from './downloadScripts'
+import { SEARCH_TIMEOUT, getDetails, libraryShowFor, withImages } from './downloads'
+import { originsOf } from './downloadFiles'
 import { describeEpisodeVersion } from './episodeVersions'
 import { comicsHint } from './comics'
 
@@ -104,24 +105,40 @@ export async function originOf(media: { file_path: string }, sources: Source[]):
   return null
 }
 
-/** The episodes in the library (every version), with the languages their folders / names tell. */
+/** The episodes in the library (every version), with the languages their folders / names tell, else their download's
+ *  (renamed for Jellyfin, « Season 01/Arcane S01E01.mp4 » says nothing of its language). */
 export async function libraryEpisodes(media: { id: string; file_path: string }): Promise<LibraryEpisode[]> {
   const { rows } = await query<{ id: string; file_path: string; file_size: string | null; duration: number | null; version_of: string | null; season: number | null; episode_number: number }>(
     `SELECT id, file_path, file_size, duration, version_of, season, episode_number FROM episodes
      WHERE media_item_id = $1 AND episode_number IS NOT NULL ORDER BY season NULLS FIRST, episode_number`, [media.id])
+  const named = new Map(rows.map((r) => [r.id, describeEpisodeVersion(r, media.file_path).languages]))
+  const origins = await originsOf(media.id, rows.filter((r) => !named.get(r.id)).map((r) => r.file_path))
   const by = new Map<string, { season: number; episode: number; langs: Set<string>; unknown: boolean }>()
   for (const r of rows) {
     const season = r.season ?? 1
     const key = `${season}x${r.episode_number}`
     const ep = by.get(key) ?? { season, episode: r.episode_number, langs: new Set<string>(), unknown: false }
     by.set(key, ep)
-    const lang = describeEpisodeVersion(r, media.file_path).languages
+    const lang = named.get(r.id) ?? origins.get(r.file_path)?.lang
     if (lang === 'MULTi') { ep.langs.add('VF'); ep.langs.add('VOSTFR') }
     else if (lang === 'VF' || lang === 'VOSTA') ep.langs.add(lang)
     else if (lang === 'VOSTFR' || lang === 'VO') ep.langs.add('VOSTFR')
     else ep.unknown = true     // nothing in its name: it may be either, it counts for both
   }
   return [...by.values()].map((e) => ({ season: e.season, episode: e.episode, langs: e.unknown ? [] : [...e.langs].sort() }))
+}
+
+/**
+ * A series' details on a site, with the episodes the library has of it (`library`): the script only knows the files
+ * it named itself, not those renamed for Jellyfin nor what another site brought.
+ */
+export async function detailsWithLibrary(id: unknown): Promise<Record<string, unknown>> {
+  const data = await getDetails(id)
+  const { source, kind } = parseSourceId(id)
+  if (kind !== 'serie' && kind !== 'anime') return data
+  const show = await libraryShowFor({ source, kind, title: String(data.title ?? '') }, String(id), null)
+  const { rows } = await query<{ id: string; file_path: string }>('SELECT id, file_path FROM media_items WHERE id = $1', [show])
+  return rows[0] ? { ...data, library: await libraryEpisodes(rows[0]) } : data
 }
 
 /** The chapters in the library, with the versions (folders) they are in. comics-tracker's titles are albums /

@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process'
 import fs from 'fs'
 import http from 'http'
 import os from 'os'
@@ -7,8 +8,9 @@ import { app } from '../../src/index'
 import { query } from '../../src/config/database'
 import { signedImage } from '../../src/services/images'
 import {
-  requeueInterrupted, setDownloadsNamespace, startDownloadWorker, stopDownloadWorker, _test,
+  requeueInterrupted, setDownloadsNamespace, startDownloadWorker, stopDownloadWorker, _test, type DownloadRow,
 } from '../../src/services/downloads'
+import { filesToReplace } from '../../src/services/downloadFiles'
 import { checkDueFollows, checkLatest, forgetLatest } from '../../src/services/follows'
 import { recipients } from '../../src/services/downloadNotifications'
 import { MediaScanner } from '../../src/services/scanner'
@@ -131,6 +133,22 @@ elif '--download' in args:
             time.sleep(60 if ident.endswith('-stop') else 4)
         out(type='done', ok=2, failed=0, skipped=0)
         sys.exit(0)
+    if ident.startswith('movix:') and ':77' in ident:      # « Remplacer »: 1080p for what is there, except the episode 2
+        old = json.loads(next((a[10:] for a in args if a.startswith('--replace=')), '{}'))
+        first, _, last = (arg('--episodes') or '1').replace(',', '-').partition('-')
+        keys = [str(n) for n in range(int(first), int(last.split('-')[-1] or first) + 1)] if ':tv:' in ident else ['film']
+        ok = 0
+        for i, n in enumerate(keys, 1):
+            out(type='item_start', name=n, index=i, total=len(keys))
+            if n == '2' and n in old:
+                out(type='item_skipped', name=n, reason='best', path=old[n])
+                continue
+            p = old.get(n) or os.path.join(dest, arg('--lang'), 'x' + n + '.mp4')
+            os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write('better' if n in old else 'new')
+            ok += 1
+            out(type='item_done', name=n, path=p, quality='1080p' if n in old else '720p')
+        out(type='done', ok=ok, failed=0, skipped=len(keys) - ok)
+        sys.exit(0)
     if ident.startswith(('oxtorrent:', 'torrent911:')):
         p = os.path.join(dest, 'Film (2024)', ident.replace(':', '_') + '.mkv')
         os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w').write('x')
@@ -182,7 +200,6 @@ beforeAll(async () => {
      ON CONFLICT (username) DO UPDATE SET role = 'admin' RETURNING id`)
   adminId = rows[0].id
   admin = { Authorization: `Bearer ${makeToken('admin', 'access', adminId)}` }
-  await query('DELETE FROM downloads')
   // Rows of an earlier run on the same database: a download joins the library title of its name
   await query(`DELETE FROM media_items WHERE file_path LIKE '%/nexus-downloads-out-%'`)
   setDownloadsNamespace(fakeNs as never)
@@ -573,6 +590,148 @@ describe('Downloads: queue', () => {
   })
 })
 
+describe('movix: the picture asked, and the files there that give way to a better one', () => {
+  const id = 'movix:tv:7700'
+  const first = path.join(OUT, 'series', 'Refaite')
+  const dir = path.join(OUT, 'series', 'Refaite (2007) [tmdbid-7700]')
+  const now = (n: number) => path.join(dir, 'Season 01', `Refaite S01E0${n}.mp4`)
+  const post = (body: object, as = admin) => request(app).post('/api/downloads').set(as).send({ id, title: 'Refaite', lang: 'VF', season: '1', ...body })
+  const rowOf = async (job: string) => (await query<DownloadRow>('SELECT * FROM downloads WHERE id = $1', [job])).rows[0]
+  /** What the script was given for a job over: its episodes, the files to replace */
+  const given = (ident = id) => {
+    const call = fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]).filter((c) => c.includes('--download') && c.includes(ident)).at(-1)!
+    return { episodes: call[call.indexOf('--episodes') + 1], replace: JSON.parse(call.find((a) => a.startsWith('--replace='))?.slice(10) ?? '{}') as Record<string, string> }
+  }
+  const over = async (res: request.Response) => {
+    expect(res.status).toBe(201)
+    await waitFor(async () => (await statusOf(res.body.data.id)) === 'done')
+    return rowOf(res.body.data.id)
+  }
+  const idsOf = async () => (await query<{ n: number; id: string }>(
+    `SELECT episode_number AS n, id FROM episodes WHERE starts_with(file_path, $1) AND file_path LIKE '%Season 01%' ORDER BY 1`, [dir])).rows
+
+  afterAll(stopDownloadWorker)            // as the restart test above leaves it
+  beforeAll(async () => {
+    await startDownloadWorker()
+    // Episodes 1 to 3: the VF, downloaded by the admin. 4: the VOSTFR, by a « user » account; 8 too, its download no longer
+    // in the queue. Then renamed for Jellyfin.
+    const { rows: [show] } = await query<{ id: string }>(
+      `INSERT INTO media_items (type, title, year, tmdb_id, file_path) VALUES ('serie', 'Refaite', 2007, 7700, $1) RETURNING id`, [dir])
+    const rename = (from: string, to: string, seq: number) => query(
+      `INSERT INTO media_renames (batch_id, media_item_id, title, from_path, to_path, seq) VALUES ($1, $2, 'Refaite', $3, $4, $5)`,
+      ['00000000-0000-4000-8000-000000007700', show.id, from, to, seq])
+    await rename(first, dir, 0)
+    fs.mkdirSync(path.join(dir, 'Season 01'), { recursive: true })
+    for (const n of [1, 2, 3, 4, 8]) {
+      const made = path.join(n >= 4 ? 'VOSTFR' : 'VF', 'Saison_1', `E0${n}.mp4`)
+      fs.writeFileSync(now(n), 'old')
+      await query('INSERT INTO episodes (media_item_id, season, episode_number, file_path) VALUES ($1, 1, $2, $3)', [show.id, n, now(n)])
+      await rename(path.join(dir, made), now(n), n)
+    }
+    const job = (lang: string, by: string, files: string[]) => query(
+      `INSERT INTO downloads (kind, source_script, source_id, title, status, options, selection, progress, dest_path, created_by)
+       VALUES ('serie', 'movix', $1, 'Refaite', 'done', $2, $3, $4, $5, $6)`,
+      [id, JSON.stringify({ lang, season: '1', folder: 'Refaite' }), JSON.stringify({ episodes: files.map((_, i) => i + (lang === 'VF' ? 1 : 4)) }),
+        JSON.stringify({ files }), path.join(OUT, 'series'), by])
+    await job('VF', adminId, [1, 2, 3].map((n) => path.join(first, 'VF', 'Saison_1', `E0${n}.mp4`)))
+    await job('VOSTFR', FIXTURES.user.id, [path.join(first, 'VOSTFR', 'Saison_1', 'E04.mp4')])
+  })
+
+  it('the sheet opened from the search knows the episodes there, whatever their files are called now', async () => {
+    const res = await request(app).get(`/api/downloads/details?id=${id}`).set(admin)
+    expect(res.body.data.library).toEqual([1, 2, 3, 4, 8].map((n) => ({ season: 1, episode: n, langs: [n >= 4 ? 'VOSTFR' : 'VF'] })))
+    expect((await request(app).get('/api/downloads/details?id=movix:tv:7799').set(admin)).body.data).not.toHaveProperty('library')
+  })
+
+  it('a better picture takes the place of the file in that language; the others go beside it', async () => {
+    const before = await idsOf()
+    expect((await post({ episodes: [1, 2, 3, 4, 5] })).status).toBe(409)                   // there already
+    const row = await over(await post({ episodes: [1, 2, 3, 4, 5], replace: true }))
+    expect(row.options).toMatchObject({ lang: 'VF', season: '1', replace: true, folder: path.basename(dir) })
+    // The VOSTFR of episode 4 is not the VF asked; nobody had episode 5
+    expect(given()).toEqual({ episodes: '1-5', replace: { 1: now(1), 2: now(2), 3: now(3) } })
+    expect([1, 2, 3, 4].map((n) => fs.readFileSync(now(n), 'utf8'))).toEqual(['better', 'old', 'better', 'old'])
+    expect(row.progress).toMatchObject({ items_done: 4, items_kept: 1, qualities: { '1080p': 2, '720p': 2 }, result: { ok: 4, failed: 0, skipped: 1 } })
+    expect(row.progress).not.toHaveProperty('items_skipped')
+    await waitFor(async () => !MediaScanner.isRunning())
+    expect((await idsOf()).filter((e) => before.some((b) => b.n === e.n))).toEqual(before)     // the same episodes: seen stays seen
+  })
+
+  it('stopped on the way: what it made is not looked for again, and still counted', async () => {
+    const { rows: [half] } = await query<DownloadRow>(
+      `INSERT INTO downloads (kind, source_script, source_id, title, status, options, selection, progress, dest_path, created_by)
+       VALUES ('serie', 'movix', $1, 'Refaite', 'paused', $2, '{"episodes": [1, 2, 3]}', $3, $4, $5) RETURNING *`,
+      [id, JSON.stringify({ lang: 'VF', season: '1', folder: path.basename(dir), replace: true }),
+        JSON.stringify({ files: [now(1), now(2)], items_done: 1, items_kept: 1, qualities: { '1080p': 1 }, errors: ['x'], percent: 12 }), path.join(OUT, 'series'), adminId])
+    // Asked again meanwhile, even « quand même »: two jobs never work on the same files
+    const again = await post({ episodes: [3, 4], replace: true, force: true })
+    expect(again.status).toBe(409)
+    expect(again.body).toMatchObject({ error: 'Déjà dans la file : 3' })
+    expect(again.body.details).toBeUndefined()
+
+    const resume = async () => {
+      await request(app).post(`/api/downloads/${half.id}/resume`).set(admin)
+      await waitFor(async () => (await statusOf(half.id)) === 'done')
+      return rowOf(half.id)
+    }
+    let row = await resume()
+    expect(given()).toEqual({ episodes: '3', replace: { 3: now(3) } })
+    expect(row.progress).toMatchObject({ items_done: 2, items_kept: 1, qualities: { '1080p': 2 }, result: { ok: 2, failed: 0, skipped: 1 } })
+    expect(row.progress).not.toHaveProperty('errors')
+    // Stopped once everything was done: nothing left to ask the script
+    await query(`UPDATE downloads SET status = 'paused' WHERE id = $1`, [half.id])
+    fs.writeFileSync(ARGS_LOG, '')
+    row = await resume()
+    expect(row.error).toBeNull()
+    expect(row.progress).toMatchObject({ items_done: 2, result: { ok: 2, skipped: 1 } })
+    expect(fs.readFileSync(ARGS_LOG, 'utf8')).not.toContain('--download')
+  })
+
+  it('a « user » account replaces what it downloaded, never another account’s files', async () => {
+    const mine = { ...user }
+    const others = await post({ episodes: [1, 3], replace: true }, mine)
+    expect(others.status).toBe(403)
+    expect(others.body.error).toBe('Seul un admin peut remplacer ce que tu n’as pas téléchargé toi-même (1, 3)')
+    await over(await post({ episodes: [4], lang: 'VOSTFR', replace: true }, mine))
+    expect(given()).toEqual({ episodes: '4', replace: { 4: now(4) } })
+  })
+
+  it('a file nothing names the language of: its sound tells', async () => {
+    const { rows: [show] } = await query<{ id: string }>('SELECT id FROM media_items WHERE file_path = $1', [dir])
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=s=64x36:d=0.2', '-f', 'lavfi', '-i', 'sine=d=0.2',
+      '-metadata:s:a:0', 'language=jpn', now(6)])
+    fs.writeFileSync(now(7), 'x')
+    for (const n of [6, 7]) await query('INSERT INTO episodes (media_item_id, season, episode_number, file_path) VALUES ($1, 1, $2, $3)', [show.id, n, now(n)])
+    const ask = async (lang: string) => (await filesToReplace(
+      { kind: 'serie', source_id: id, dest_path: path.join(OUT, 'series'), options: { lang, season: '1', folder: path.basename(dir) }, selection: { episodes: [6, 7] } }, null)).files
+    expect(await ask('VF')).toEqual({ 7: now(7) })
+    expect(await ask('VOSTFR')).toEqual({ 6: now(6), 7: now(7) })
+  })
+
+  it('a film: its file in that language; 4K when the site has it', async () => {
+    const film = path.join(OUT, 'films', 'Refait (2010) [tmdbid-7701]', 'Refait (2010).mp4')
+    fs.mkdirSync(path.dirname(film), { recursive: true })
+    fs.writeFileSync(film, 'old')
+    fs.writeFileSync(path.join(path.dirname(film), '.Refait (2010).mp4.nexus.json'), JSON.stringify({ source: 'movix', lang: 'VF' }))
+    await query(`INSERT INTO media_items (type, title, year, tmdb_id, file_path) VALUES ('film', 'Refait', 2010, 7701, $1)`, [film])
+    const ask = (body: object) => post({ id: 'movix:movie:7701', title: 'Refait', season: undefined, ...body })
+    const row = await over(await ask({ quality: '4K', replace: true }))
+    expect(row.options).toEqual({ lang: 'VF', quality: '4K', replace: true })
+    expect(_test.argsFor(row)).toEqual(['--download', 'movix:movie:7701', '--dest', path.join(OUT, 'films'), '--lang', 'VF', '--quality', 'max'])
+    expect(given('movix:movie:7701').replace).toEqual({ film })
+    // The same film is there, whatever the picture asked
+    expect((await ask({})).body.details).toMatchObject({ duplicate: true })
+    // Another language: it joins the file there, as before
+    await over(await ask({ lang: 'VOSTFR', replace: true, quality: '1080p' }))
+    expect(given('movix:movie:7701').replace).toEqual({})
+    expect((await ask({ lang: 'VOSTA', quality: '8K' })).status).toBe(422)
+    // Only movix has the choice
+    const anime = await request(app).post('/api/downloads').set(admin).send({ id: 'anisama:manga:qualite', title: 'Q', lang: 'VF', chapters: [1], quality: '4K', replace: true })
+    expect(anime.body.data.options).toEqual({ lang: 'VF' })
+    await over(anime)
+  })
+})
+
 describe('Follow a title (automatic downloads, off by default)', () => {
   // (the same database run again: no follow left by an earlier run)
   beforeAll(async () => { await query(`DELETE FROM follows WHERE source_id IN ('anisama:manga:one-piece', 'movix:tv:243875')`) })
@@ -910,7 +1069,7 @@ describe('A job of several episodes / chapters', () => {
     const dump = async (err: Error) => {
       // What the queue was doing (seen only when it fails, e.g. on CI)
       const { rows } = await query(`SELECT source_id, status, progress->>'items_done' AS done, error, created_at, started_at FROM downloads ORDER BY created_at`)
-      const live = [..._test.running.values()].map((r) => ({ progress: r.progress, pid: r.handle.child.pid, exit: r.handle.child.exitCode }))
+      const live = [..._test.running.values()].map((r) => ({ progress: r.progress, pid: r.handle.child?.pid, exit: r.handle.child?.exitCode }))
       console.log('queue', JSON.stringify({ scanning: MediaScanner.isRunning(), running: [..._test.running.keys()], live, args: fs.readFileSync(ARGS_LOG, 'utf8').trim().split('\n').slice(-3), rows: rows.slice(-2) }, null, 1))
       throw err
     }

@@ -1943,7 +1943,11 @@ def json_download(args):
         root = _anime_root(title, slug, names, getattr(args, "folder", None))
         _save_names(root, slug, [title, *names])
         for i, n in enumerate(wanted, 1):
-            stats[_download_episode_json(eps[n - 1], n, len(wanted), title, seg, lang, root)] += 1
+            try:
+                stats[_download_episode_json(eps[n - 1], n, len(wanted), title, seg, lang, root)] += 1
+            except nexus_cli.NoRoom as e:
+                nexus_cli.emit("error", message=str(e), item=f"{_season_label(seg)} · Épisode {n}", fatal=False)
+                stats["failed"] += 1
     else:
         if args.dest:
             DOWNLOAD_DIR = Path(args.dest)

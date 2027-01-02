@@ -24,6 +24,16 @@ describe('download notifications', () => {
     expect(message(row({ kind: 'youtube', source_script: 'youtube', title: 'Vidéo' })).title).toBe('Vidéo terminée')
   })
 
+  it('movix: the picture obtained, or that it has nothing better than the files there', () => {
+    const film = { source_script: 'movix' as const, title: 'Oppenheimer', options: { lang: 'VF' } }
+    expect(message(row({ ...film, progress: { items_done: 1, qualities: { '1080p': 1 } } })).body).toBe('Oppenheimer · 1080p VF')
+    const season = { ...film, kind: 'serie' as const, title: 'The Big Bang Theory', selection: { episodes: [1, 2, 3] } }
+    expect(message(row({ ...season, progress: { items_done: 2, items_kept: 1, qualities: { '1080p': 1, '720p': 1 } } })))
+      .toEqual({ ok: true, title: 'Épisodes terminés', body: 'The Big Bang Theory · épisodes 1–3 · VF' })
+    expect(message(row({ ...season, progress: { items_kept: 3 } })))
+      .toEqual({ ok: true, title: 'Rien de mieux sur movix', body: 'The Big Bang Theory · épisodes 1–3 · VF' })
+  })
+
   it('says why it failed', () => {
     expect(message(row({ status: 'failed', source_script: 'movix', title: 'Série', kind: 'serie', options: { lang: 'VF' }, selection: { episodes: [1] }, error: 'Pas disponible en VF' })))
       .toEqual({ ok: false, title: 'Échec du téléchargement', body: 'Série · épisode 1 · VF — Pas disponible en VF' })

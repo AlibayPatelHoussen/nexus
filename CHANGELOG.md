@@ -4,6 +4,16 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Fixed — movix: films and series in 360p
+- The first source that answered was taken, and it was nearly always one in 360p; another one, often in 1080p, was always refused. Every source's picture is now read, the best is downloaded, 1080p when there is, and the next one when it stops on the way
+- The picture obtained is written on the finished download and in its notification: « 24 téléchargés · 1080p (20), 720p (4) »
+
+### Added — movix: « Qualité », « Remplacer », « Toutes les saisons »
+- « Télécharger » has a « Qualité » when movix has more than 1080p for the title: 1080p (by default), or 4K / 1440p. A 4K film weighs from 7 to 35 GB, and some devices only play it converted by the server
+- « Remplacer » downloads again what is already there, in a better picture: the old file stays until the new one is complete, and is kept when movix has nothing better. What was seen stays seen, the language does not change. A « user » account only replaces what it downloaded itself
+- A whole series in one go: « Saison › Toutes les saisons », the episodes that are missing or all of them. They were asked one season at a time
+- The episodes already in the library are ticked when a series is found by a search too, whatever the site they came from
+
 ### Added — What was seen is kept when a title is deleted
 - A series, an anime, a film or a manga deleted from Nexus (whole, or some episodes / chapters), or whose files are deleted, moved or replaced by hand: Nexus keeps what each account has seen of it. Once the title is there again, from any site, in any language, under any file name, « vu » / « lu », the moment reached, « Ma liste » and the ratings are back by themselves
 - « Marquer comme non vu » stays what it is: nothing comes back after it

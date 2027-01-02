@@ -1148,6 +1148,8 @@ async def json_download(args):
     nexus_cli.emit("item_start", name=_RESULT["item"], index=1, total=1)
     try:
         await playwright_download(url, _RESULT["item"])
+    except nexus_cli.NoRoom as e:
+        _RESULT["why"] = str(e)
     except Exception as e:
         print(f"playwright: {e}")
     status = _RESULT["status"] or "failed"
