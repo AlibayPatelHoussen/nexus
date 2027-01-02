@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, SearchX } from 'lucide-react'
 import { isAxiosError } from 'axios'
 import { SOURCE_INFO, downloadsService, type DownloadSource } from '@/services/downloadsService'
+import type { MediaItem } from '@/types'
 import { useShell } from '@/components/shell/shellContext'
 import Sheet from '@/components/ui/Sheet'
 import Button from '@/components/ui/Button'
@@ -18,9 +19,13 @@ import type { FromLibrary } from './SheetFrame'
  * OxTorrent, Torrent911, anime-sama; a manga: anime-sama, scan-manga, comics-tracker).
  * The site's own sheet goes inside this one, which stays open from one site to the other;
  * the episodes / chapters the library already has, from any site, show there as downloaded.
+ * « Remplacer » on a film: the very film on movix, for the file shown (`file`, one of its versions).
  */
-export default function LibraryDownloadSheet({ media, open, onClose }: { media: { id: string; title: string }; open: boolean; onClose: () => void }) {
+export default function LibraryDownloadSheet({ media, file, open, onClose }: {
+  media: Pick<MediaItem, 'id' | 'title' | 'type'>; file?: string; open: boolean; onClose: () => void
+}) {
   const { device } = useShell()
+  const film = media.type === 'film'
   const phone = device === 'phone'
   // null: the site the server picks (where the files came from)
   const [site, setSite] = useState<DownloadSource | null>(null)
@@ -42,7 +47,7 @@ export default function LibraryDownloadSheet({ media, open, onClose }: { media: 
   const siteName = current ? SOURCE_INFO[current].site : 'le site'
 
   const library: FromLibrary | undefined = useMemo(
-    () => (data ? { mediaId: media.id, episodes: data.library, chapters: data.chapters, footer } : undefined), [data, media.id, footer])
+    () => (data ? { mediaId: media.id, episodes: data.library, chapters: data.chapters, files: data.files, file, footer } : undefined), [data, media.id, file, footer])
   const result = data?.source === current ? data?.result ?? null : null
   const searching = isLoading || (isFetching && !result)
 
@@ -55,7 +60,7 @@ export default function LibraryDownloadSheet({ media, open, onClose }: { media: 
           {!result && (
             <>
               {!phone && <Button onClick={onClose}>Annuler</Button>}
-              <Button variant="primary" size={phone ? 'large' : 'regular'} disabled>Télécharger</Button>
+              <Button variant="primary" size={phone ? 'large' : 'regular'} disabled>{film ? 'Remplacer' : 'Télécharger'}</Button>
             </>
           )}
           <span ref={setFooter} className="contents" />
@@ -76,9 +81,11 @@ export default function LibraryDownloadSheet({ media, open, onClose }: { media: 
                 <p className="text-caption text-label2">Recherche de « {media.title} » sur {siteName}…</p>
               </div>
             </div>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(52px,1fr))] gap-1.5">
-              {Array.from({ length: 18 }).map((_, i) => <Skeleton key={i} className="h-9 rounded-control" />)}
-            </div>
+            {film ? <Skeleton className="h-24 rounded-group" /> : (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(52px,1fr))] gap-1.5">
+                {Array.from({ length: 18 }).map((_, i) => <Skeleton key={i} className="h-9 rounded-control" />)}
+              </div>
+            )}
           </div>
         )}
         {!searching && isError && (

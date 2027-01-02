@@ -4,6 +4,12 @@ All notable changes to Nexus will be documented here.
 
 ## [Unreleased]
 
+### Added — « Remplacer » on every film of the library
+- On a film's page, and on its poster (long press, right click on a computer: several films in a row without leaving the library): its file gives way to a better picture of the very same film on movix, which no longer has to be searched in *Téléchargements*
+- What the file is comes first (« VF · 720p · 1,2 Go »), with what it really shows when it is too compressed for its size. A file already in 1080p only gives way to the 4K, when movix has it. The language that is missing is added to the film from there too
+- A film with several versions: the one shown, or « Remplacer cette version… » in its menu
+- A « user » account has it on the films it downloaded itself. A film Nexus did not recognise does not have it: nothing says which film it is
+
 ### Fixed — movix: films and series in 360p
 - The first source that answered was taken, and it was nearly always one in 360p; another one, often in 1080p, was always refused. Every source's picture is now read, the best is downloaded, 1080p when there is, and the next one when it stops on the way
 - The picture obtained is written on the finished download and in its notification: « 24 téléchargés · 1080p (20), 720p (4) »

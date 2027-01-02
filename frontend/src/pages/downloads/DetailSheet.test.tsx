@@ -3,9 +3,10 @@ import { AxiosError, type AxiosResponse } from 'axios'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import toast from 'react-hot-toast'
-import { downloadsService, type Details, type DetailSeason, type Download, type NewDownload, type SearchResult } from '@/services/downloadsService'
+import { downloadsService, type Details, type DetailSeason, type Download, type LibraryFile, type NewDownload, type SearchResult } from '@/services/downloadsService'
 import { ConfirmProvider } from '@/components/ui/ConfirmDialog'
 import DetailSheet from './DetailSheet'
+import type { FromLibrary } from './SheetFrame'
 
 const season = (id: number, episodes: number, more: DetailSeason['more'] = {}): DetailSeason => ({
   id, label: `Saison ${id}`, langs: ['VF', 'VOSTFR'], more,
@@ -20,11 +21,11 @@ const sent: NewDownload[] = []
 let answer: (body: NewDownload) => Promise<Download>
 const onClose = vi.fn()
 
-function open(result: SearchResult, details: Partial<Details>) {
+function open(result: SearchResult, details: Partial<Details>, library?: FromLibrary) {
   vi.spyOn(downloadsService, 'details').mockResolvedValue({ id: result.id, kind: result.kind, title: result.title, ...details })
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ConfirmProvider><DetailSheet result={result} onClose={onClose} /></ConfirmProvider>
+      <ConfirmProvider><DetailSheet result={result} onClose={onClose} library={library} /></ConfirmProvider>
     </QueryClientProvider>)
 }
 const button = (name: string | RegExp) => screen.findByRole('button', { name })
@@ -86,6 +87,64 @@ describe('movix: the picture', () => {
     await tap('Télécharger')
     await waitFor(() => expect(sent).toHaveLength(2))
     expect(sent[1]).not.toHaveProperty('replace')
+  })
+})
+
+describe('« Remplacer » on a film’s page', () => {
+  const file = (over: Partial<LibraryFile> = {}): LibraryFile =>
+    ({ id: 'vf', label: 'VF · 720p', langs: ['VF'], shows: '720p', size: 1.2 * 1024 ** 3, replaceable: true, ...over })
+  const from = (files: LibraryFile[], langs: Details['langs'], shown?: string) =>
+    open(film, { langs }, { mediaId: 'the-film', episodes: [], chapters: [], files, file: shown, footer: document.body })
+  const both = [{ lang: 'VF', more: '4K' }, { lang: 'VOSTFR', more: null }]
+  const says = (text: RegExp) => screen.findByText((_, el) => el?.tagName === 'P' && text.test((el.textContent ?? '').replace(/\u00a0/g, ' ')))
+  const off = async (name: string) => (await button(name) as HTMLButtonElement).disabled
+
+  it('one tap: what the file is, no question; the language that is not there joins the film', async () => {
+    from([file()], both)
+    expect(await says(/^Fichier actuelVF · 720p · 1,2 Go$/)).toBeTruthy()
+    expect(await says(/^Nexus cherche une meilleure image sur movix\. L’ancien fichier reste en place/)).toBeTruthy()
+    await tap('Remplacer')
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(sent[0]).toMatchObject({ id: film.id, lang: 'VF', replace: true, media: 'vf' })
+    expect(sent[0]).not.toHaveProperty('quality')
+    fireEvent.click(radio('VOSTFR'))
+    expect(await says(/^Pas encore en VOSTFR : elle s’ajoute au film, qui garde sa VF\.$/)).toBeTruthy()
+    await tap('Ajouter la VOSTFR')
+    await waitFor(() => expect(sent).toHaveLength(2))
+    expect(sent[1]).toMatchObject({ lang: 'VOSTFR', media: 'the-film' })
+    expect(sent[1]).not.toHaveProperty('replace')
+  })
+
+  it('as good already: only what movix has above it', async () => {
+    from([file({ label: 'MULTi · 1080p', langs: ['VF', 'VOSTFR'], shows: '1080p' })], both)
+    expect(await says(/^Déjà en 1080p : seule la 4K serait mieux\.$/)).toBeTruthy()
+    expect(await off('Remplacer')).toBe(true)
+    fireEvent.click(radio('4K'))
+    expect(await off('Remplacer')).toBe(false)
+    await tap('Remplacer')
+    await waitFor(() => expect(sent[0]).toMatchObject({ lang: 'VF', quality: '4K', replace: true }))
+    fireEvent.click(radio('VOSTFR'))
+    expect(await says(/^Déjà en 1080p : movix n’a rien de mieux\.$/)).toBeTruthy()
+    expect(await off('Remplacer')).toBe(true)
+  })
+
+  it('the version shown on the page; one that weighs nothing is told', async () => {
+    from([file({ shows: '1080p' }), file({ id: 'vostfr', label: 'VOSTFR · 1080p', langs: ['VOSTFR'], shows: '480p' })], both, 'vostfr')
+    expect(await says(/^Très compressé : l’image vaut plutôt du 480p\. Nexus cherche/)).toBeTruthy()
+    expect(radio('VOSTFR').getAttribute('aria-checked')).toBe('true')
+    await tap('Remplacer')
+    await waitFor(() => expect(sent[0]).toMatchObject({ lang: 'VOSTFR', replace: true, media: 'vostfr' }))
+  })
+
+  it('a film movix has in the other language only; a file another account downloaded', async () => {
+    from([file()], [{ lang: 'VF', available: false }, { lang: 'VOSTFR', available: true }])
+    expect(await says(/^movix n’a ce film qu’en VOSTFR : elle s’ajoute au film, qui garde sa VF\.$/)).toBeTruthy()
+    expect(await off('Ajouter la VOSTFR')).toBe(false)
+    cleanup()
+    from([file({ replaceable: false })], both)
+    expect(await says(/^Ce n’est pas toi qui l’as téléchargé : seul un admin peut le remplacer\.$/)).toBeTruthy()
+    expect(await off('Remplacer')).toBe(true)
   })
 })
 

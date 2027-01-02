@@ -2985,6 +2985,83 @@ test('movix: « Remplacer » the episodes there by a better picture, what was se
   }
 })
 
+test('« Remplacer » a film: on its page the version shown, in the versions’ menu another one, from a poster without leaving the shelves', async () => {
+  const dir = path.join(cfg.media, 'films', 'Film 9200 (2024) [tmdbid-9200]')
+  const files = { vf: path.join(dir, 'Film 9200 (2024) VFF 720p.mp4'), vostfr: path.join(dir, 'Film 9200 (2024) VOSTFR.mp4') }
+  fs.mkdirSync(dir, { recursive: true })
+  fs.copyFileSync(path.join(cfg.media, 'films', 'Deux Versions (2022)', 'Deux.Versions.2022.VFF.720p.mp4'), files.vf)
+  // (its French subtitles beside it, as movix leaves them: without them it is a « VO »)
+  for (const ext of ['.mp4', '.fr.srt']) fs.copyFileSync(path.join(cfg.media, 'films', 'VOSTFR', `Deux_Versions_2022${ext}`), files.vostfr.replace('.mp4', ext))
+  const date = (k) => fs.statSync(files[k]).mtimeMs
+  const rows = () => sql(`SELECT string_agg(id::text, ',' ORDER BY file_path) FROM media_items WHERE file_path LIKE '${dir}/%'`)
+  /** The file made again by what `ask` does, the other one left alone. */
+  const replaced = async (one, other, ask) => {
+    const [before, left] = [date(one), date(other)]
+    await ask()
+    await page.waitForSelector('text=ajouté à la file')
+    for (let i = 0; i < 100 && date(one) === before; i++) await sleep(200)
+    assert(date(one) > before, `${one}: made again, in its place`)
+    eq(date(other), left, `${other}: left alone`)
+    for (let i = 0; i < 50 && sql(`SELECT count(*) FROM downloads WHERE source_id = 'movix:movie:9200' AND status <> 'done'`) !== '0'; i++) await sleep(200)
+  }
+  const inSheet = (text) => page.locator('[role=dialog]').getByText(text, { exact: false }).waitFor({ timeout: 15000 })
+  const page = await newPage(admin)
+  try {
+    const { accessToken: token } = await login('admin', 'Admin1234')
+    eq((await api('/api/media/scan/films', { method: 'POST', token })).status, 200, 'scan')
+    const known = rows()
+    const film = sql(`SELECT id FROM media_items WHERE file_path LIKE '${dir}/%' AND version_of IS NULL`)
+    eq(known.split(',').length, 2, `two files, one film: ${known}`)
+    eq((await api(`/api/media/${film}/progress`, { method: 'POST', token, body: { progress: 2, duration: 6 } })).status, 200, 'progress')
+
+    // Its page: « Remplacer », one tap in the sheet (what the file is, no other question)
+    await page.goto(`${B}/media/${film}`, { waitUntil: 'networkidle' })
+    await page.tap('button:has-text("Remplacer")')
+    await inSheet('VF · 720p')
+    await inSheet('L’ancien fichier reste en place')
+    eq(await page.locator('[role=dialog] [role=radiogroup][aria-label="Site"]').count(), 0, 'movix only: no « Site »')
+    await sleep(400)
+    await page.screenshot({ path: `${SHOTS}/film-replace.png` })
+    await replaced('vf', 'vostfr', () => page.tap('[role=dialog] button:has-text("Remplacer")'))
+
+    // The other version, from its own menu: the sheet opens on its language
+    await page.locator('button[aria-label="VOSTFR · 180p"]').click({ button: 'right' })
+    await page.click('[role="menuitem"]:has-text("Remplacer cette version…")')
+    await inSheet('VOSTFR · 180p')
+    eq(await page.locator('[role=dialog] [role=radio][aria-checked="true"]:has-text("VOSTFR")').count(), 1, 'its language')
+    await replaced('vostfr', 'vf', () => page.tap('[role=dialog] button:has-text("Remplacer")'))
+
+    // From its poster: over the shelves, in 4K
+    await page.goto(`${B}/cinema`, { waitUntil: 'networkidle' })
+    await page.locator('button[aria-label^="Film 9200"]:has([data-art])').first().click({ button: 'right' })
+    await page.click('[role="menuitem"]:has-text("Remplacer…")')
+    await page.click('[role=dialog] [role=radiogroup][aria-label="Qualité"] >> text=4K')
+    await replaced('vf', 'vostfr', () => page.tap('[role=dialog] button:has-text("Remplacer")'))
+    eq(new URL(page.url()).pathname, '/cinema', 'still in the library')
+    eq(sql(`SELECT string_agg(options->>'lang' || COALESCE(' ' || (options->>'quality'), ''), ', ' ORDER BY created_at) FROM downloads WHERE source_id = 'movix:movie:9200'`),
+      'VF, VOSTFR, VF 4K', 'what was asked of movix')
+    eq(rows(), known, 'the same film, the same versions')
+    eq(sql(`SELECT progress FROM watch_history WHERE media_item_id = '${film}'`), '2', 'the film being watched still is')
+
+    // Not for a film TMDB does not know, nor for a « user » account that did not download it
+    const fresh = (await login('admin', 'Admin1234')).accessToken
+    const unknown = sql(`SELECT id FROM media_items WHERE file_path LIKE '%Notfound Movie%'`)
+    eq((await api(`/api/media/${unknown}`, { token: fresh })).json.data.replaceable, undefined, 'a film not recognised')
+    const other = await login('alice', 'User12345')
+    eq((await api(`/api/media/${film}`, { token: other.accessToken })).json.data.replaceable, undefined, 'another account’s film')
+    const hers = await newPage(other)
+    await hers.goto(`${B}/media/${film}`, { waitUntil: 'networkidle' })
+    await hers.waitForSelector('button:has-text("Lecture")')
+    eq(await hers.locator('button:has-text("Remplacer")').count(), 0, 'no « Remplacer » there')
+    await hers.context().close()
+  } finally {
+    await page.context().close()
+    sql(`DELETE FROM downloads WHERE source_id = 'movix:movie:9200'`)
+    sql(`DELETE FROM media_items WHERE file_path LIKE '${dir}/%'`)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('library « Télécharger » on an iPhone: a manga’s chapters already there marked; the name of every site fits in « Site »', async () => {
   const page = await newPage(admin)
   const site = '[role=radiogroup][aria-label="Site"]'

@@ -126,6 +126,14 @@ export interface FilmVersion {
   main: boolean
 }
 
+/** …with what « Remplacer » needs to know of the file (the episodes' are told by their folders and names, never read) */
+export interface FilmFile extends FilmVersion {
+  /** The picture it really shows: a 1080p that weighs nothing shows no more than a 480p (the one to beat) */
+  shows: string | null
+  /** French subtitles, beside it or inside it */
+  subtitled: boolean
+}
+
 /** « 4K » from the picture's size (width first: a 1920×800 film is 1080p) */
 export function qualityOf(width: number | null | undefined, height: number | null | undefined): string | null {
   const w = width ?? 0
@@ -136,6 +144,22 @@ export function qualityOf(width: number | null | undefined, height: number | nul
   if (w >= 1800 || h >= 1000) return '1080p'
   if (w >= 1200 || h >= 700) return '720p'
   return `${h || Math.round(w * 9 / 16)}p`
+}
+
+/** The lines each picture shows, and what a bit shows in a codec (the others, HEVC, AV1, VP9: 1.7): `GRADES`, `WORTH` and `LEAST_WEIGHT`
+ *  of downloaders/movix.py, which only replaces a file by a finer picture (the same cases in both tests). */
+const PICTURES: [string, number][] = [['4K', 1800], ['1440p', 1300], ['1080p', 1000], ['720p', 675], ['480p', 440], ['360p', 0]]
+const WORTH: Record<string, number> = { h264: 1, mpeg4: 0.6, mpeg2video: 0.5 }
+const LEAST_WEIGHT = 0.7
+
+/** The picture a file really shows: a wide one by its width, less than its size says when it weighs too little for it (bits a second). */
+export function pictureShown(p: { width?: number | null; height?: number | null; codec?: string | null; bandwidth?: number | null }): string | null {
+  const width = p.width ?? 0
+  const height = p.height ?? 0
+  const weight = (p.bandwidth ?? 0) * (p.codec ? WORTH[p.codec] ?? 1.7 : 1)
+  const share = weight && width && height ? Math.sqrt(weight / (LEAST_WEIGHT * width * height)) : 1
+  const lines = Math.trunc(Math.max(height, Math.floor(width * 9 / 16)) * Math.min(1, share))
+  return lines ? PICTURES.find(([, least]) => lines >= least)![0] : null
 }
 
 /** « 1080p » / « 4K » from a release name */
@@ -191,7 +215,7 @@ function nameAndFolders(video: string): string {
 }
 
 /** What a film file is: its languages (sound tracks, subtitles, the download's hint, its name), its picture. */
-export async function describeFilm(row: { id: string; file_path: string; file_size: string | number | null; version_of: string | null }): Promise<FilmVersion> {
+export async function describeFilm(row: { id: string; file_path: string; file_size: string | number | null; version_of: string | null }): Promise<FilmFile> {
   const video = row.file_path
   const p = await probe(video).catch(() => null)
   const picture = p?.streams.find((s) => s.codec_type === 'video')
@@ -200,16 +224,19 @@ export async function describeFilm(row: { id: string; file_path: string; file_si
   const languages = languagesOf(p, frenchSubs, await hintLang(video), nameAndFolders(video))
   const quality = qualityOf(picture?.width, picture?.height) ?? qualityInName(path.basename(video))
   const seconds = Number(p?.format?.duration)
+  const size = Number(row.file_size) || null
   return {
     id: row.id,
     filePath: video,
-    fileSize: row.file_size != null && Number(row.file_size) > 0 ? Number(row.file_size) : null,
-    duration: Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : null,
+    fileSize: size,
+    duration: seconds > 0 ? Math.round(seconds) : null,
     label: [languages, quality].filter(Boolean).join(' · '),
     languages,
     quality,
     height: picture?.height ?? null,
+    shows: pictureShown({ width: picture?.width, height: picture?.height, codec: picture?.codec_name, bandwidth: size && seconds > 0 ? size * 8 / seconds : null }),
     audio: languages ? AUDIO_OF[languages] ?? null : null,
+    subtitled: frenchSubs || !!p?.streams.some((s) => s.codec_type === 'subtitle' && tagLang(s.tags?.language) === 'fr'),
     main: row.version_of === null,
   }
 }

@@ -113,7 +113,8 @@ export interface NewDownload {
   replace?: boolean
   /** movix: more than 1080p, when it has it (« 4K », « 1440p ») */
   quality?: string
-  /** From a library title's « Télécharger »: saved next to it (an anime found on movix goes with the anime, a chapter with its manga) */
+  /** From a library title's « Télécharger »: saved next to it (an anime found on movix goes with the anime, a chapter with its manga);
+   *  a film's « Remplacer »: the file that gives way (LibraryFile) */
   media?: string
   /** The show's TMDB id (torrent cards): Nexus finds it in the library, its episodes go in its folder */
   tmdb_id?: number
@@ -125,6 +126,10 @@ export interface LibraryEpisode { season: number; episode: number; langs: string
 /** A chapter a library manga already has: the versions (folders) it is in, « VF », « VF Noir et blanc » (none known = any). */
 export interface LibraryChapter { n: number; versions: string[] }
 
+/** A file of a library film: its languages (« VO »: the original sound without French subtitles; none known = every language) and
+ *  the picture it really shows (a 1080p that weighs nothing: « 480p »), which a finer one can take the place of */
+export interface LibraryFile { id: string; label: string; langs: string[]; shows: string | null; size: number | null; replaceable: boolean }
+
 /** A library title on one download site (« Télécharger » on its page): the sites it can come from, the one used, what it is there. */
 export interface LibraryTarget {
   sources: DownloadSource[]
@@ -133,6 +138,7 @@ export interface LibraryTarget {
   error?: string
   library: LibraryEpisode[]
   chapters: LibraryChapter[]
+  files: LibraryFile[]
 }
 
 /** The poster to send with a job or a follow */

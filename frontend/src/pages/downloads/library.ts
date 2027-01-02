@@ -1,4 +1,4 @@
-import { langLabel, type DetailSeason, type LibraryChapter, type LibraryEpisode } from '@/services/downloadsService'
+import { langLabel, type DetailSeason, type LibraryChapter, type LibraryEpisode, type LibraryFile } from '@/services/downloadsService'
 
 /**
  * The episodes / chapters a library title already has (any site, or put there by hand), for
@@ -108,3 +108,32 @@ export function chapterInLibrary(index: ChapterIndex | null, n: number, lang: st
     return have === language && (!editions || which === edition)
   })
 }
+
+/** The pictures movix.py tells apart, the finest first. */
+export const PICTURES = ['4K', '1440p', '1080p', '720p', '480p', '360p']
+/** A picture that could take the other's place (not known: any could). */
+export const finerThan = (picture: string, other: string | null) => !other || PICTURES.indexOf(picture) < PICTURES.indexOf(other)
+
+/** What a film's « Remplacer » does in a language: a file gives way to a better picture, or nothing is there in it yet and it joins the film. */
+export interface FilmChoice {
+  file: LibraryFile | null
+  action: 'replace' | 'add'
+  /** Nothing to do: the file is as good as what is asked, or another account downloaded it */
+  blocked: 'as-good' | 'foreign' | null
+}
+
+const says = (f: LibraryFile, lang: string) => !f.langs.length || f.langs.includes(lang)
+/** A file in this language, or with its sound (« VO »: a better picture comes with the subtitles it lacks). */
+const inLang = (f: LibraryFile, lang: string) => says(f, lang) || (lang === 'VOSTFR' && f.langs.includes('VO'))
+
+/** `files`: the film's, the one asked for first; `picture`: what is asked of movix (« 1080p », « 4K »). */
+export function filmChoice(files: LibraryFile[], lang: string, picture: string): FilmChoice {
+  const there = files.filter((f) => says(f, lang))
+  const file = there.find((f) => f.replaceable) ?? there[0] ?? files.find((f) => inLang(f, lang)) ?? null
+  const blocked = !file ? null : !file.replaceable ? 'foreign' : finerThan(picture, file.shows) ? null : 'as-good'
+  if (file && (!blocked || says(file, lang))) return { file, action: 'replace', blocked }
+  return { file: null, action: 'add', blocked: null }
+}
+
+/** The language the sheet opens on: the film's own, when the site has it. */
+export const filmLang = (file: LibraryFile | undefined, langs: string[]) => langs.find((l) => file && inLang(file, l)) ?? langs[0] ?? ''

@@ -146,6 +146,8 @@ export interface DownloadRow {
     quality?: string
     /** movix: the library's files of this selection give way to a better picture (services/downloadFiles.ts) */
     replace?: boolean
+    /** …asked from a film's page: that file of it (media_items.id, the title or one of its versions) */
+    film?: string
   }
   selection: { episodes?: number[]; chapters?: number[] }
   status: Status
@@ -183,7 +185,7 @@ export interface CreateInput {
   replace?: unknown
   /** movix: « 4K » or « 1440p » (1080p by default) */
   quality?: unknown
-  /** From a library title's « Télécharger »: its id (saved next to it) */
+  /** From a library title's « Télécharger »: its id (saved next to it); a film's « Remplacer »: the id of that file of it */
   media?: unknown
   /** The show's TMDB id when the site gives one (a torrent card): finds it in the library */
   tmdb_id?: unknown
@@ -241,8 +243,8 @@ function cleanInput(input: CreateInput) {
   return { source, kind, title, poster, options, selection }
 }
 
-/** Where a download is saved (a library title's folder), the picture asked: not what makes it another one. */
-const NOT_THE_WORK = ['folder', 'quality', 'replace']
+/** Where a download is saved (a library title's folder), the picture asked, the file it replaces: not what makes it another one. */
+const NOT_THE_WORK = ['folder', 'quality', 'replace', 'film']
 
 /** Same title + same episodes / chapters already queued, running or done (`done: false`: still to come only). */
 async function findDuplicates(sourceId: string, options: DownloadRow['options'], selection: { episodes?: number[]; chapters?: number[] }, done = true) {
@@ -370,6 +372,7 @@ export async function createDownload(input: CreateInput, userId: string | null, 
       if (mine.length) c.options.replaces = mine.map((r) => r.id)
     }
   } else if (input.replace === true && c.source === 'movix') {
+    if (c.kind === 'film' && input.media != null) c.options.film = String(input.media)     // (an id: libraryDest looked)
     await readyToReplace({ ...c, source_id: String(input.id), dest_path: dest }, userId)
     c.options.replace = true
   } else if (input.force !== true) {

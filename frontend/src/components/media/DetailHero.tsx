@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Check, Download, Play, Plus, Star } from 'lucide-react'
+import { Check, Download, Play, Plus, RefreshCw, Star } from 'lucide-react'
 import type { MediaItem } from '@/types'
 import { useShell } from '@/components/shell/shellContext'
 import { spring } from '@/design/motion'
@@ -19,6 +19,8 @@ interface DetailHeroProps {
   favBusy?:   boolean
   /** Series / anime / manga: « Télécharger » more episodes (round glass button after « + ») */
   onDownload?: () => void
+  /** A film: « Remplacer » its file by a better picture (glass capsule after « Version ») */
+  onReplace?: () => void
   /** Line above the synopsis: the episode up next */
   upNext?:    string | null
   /** A film with several files: its « Version » menu (beside the buttons; under them on iPhone) */
@@ -88,7 +90,7 @@ const BLUR_MASK = 'linear-gradient(0deg, #000 0%, #000 30%, transparent 52%)'
  * the round glass « + », the synopsis beside them. The artwork keeps the
  * `media-art` view-transition name: the poster that was clicked grows into it.
  */
-export default function DetailHero({ media, facts, rating, playLabel, canPlay, onPlay, isFav, onFav, favBusy, upNext, onDownload, versionMenu, deviceButton }: DetailHeroProps) {
+export default function DetailHero({ media, facts, rating, playLabel, canPlay, onPlay, isFav, onFav, favBusy, upNext, onDownload, onReplace, versionMenu, deviceButton }: DetailHeroProps) {
   const { device } = useShell()
   const phone = device === 'phone'
   const art = useRef<HTMLDivElement>(null)
@@ -128,6 +130,22 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
       title="Télécharger d’autres épisodes"
     >
       <Download size={phone ? 22 : 19} strokeWidth={2.25} />
+    </motion.button>
+  )
+
+  // (iPhone: as high as « Version » beside it, 44 px at least to the finger)
+  const replaceButton = onReplace && (
+    <motion.button
+      type="button"
+      onClick={onReplace}
+      whileTap={{ scale: 0.96 }}
+      transition={spring.press}
+      className={cn('shrink-0 inline-flex items-center gap-1.5 rounded-pill glass-clear text-[15px] font-semibold',
+        phone ? 'h-9 px-4 relative after:absolute after:inset-x-0 after:-inset-y-1' : 'h-11 pl-4 pr-[18px]')}
+      title="Remplacer par une meilleure image"
+    >
+      <RefreshCw size={15} strokeWidth={2.25} className="shrink-0" aria-hidden="true" />
+      Remplacer
     </motion.button>
   )
 
@@ -184,7 +202,9 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
             {downloadButton('w-[50px] h-[50px]')}
             {deviceButton?.('w-[50px] h-[50px]')}
           </div>
-          {versionMenu && <div className="self-center mt-3">{versionMenu}</div>}
+          {(versionMenu || replaceButton) && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5 mt-3">{versionMenu}{replaceButton}</div>
+          )}
           {(upNext || media.overview) && (
             <div className="mt-4 text-[15px] leading-[20px] text-white/80">
               {upNext && <p className="font-semibold text-white mb-0.5">{upNext}</p>}
@@ -218,7 +238,7 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
               {facts.join(' · ')}
               {rating && <span className="inline-flex items-center gap-1"><span aria-hidden="true">·</span><Star size={12} strokeWidth={2} aria-hidden="true" />{rating}</span>}
             </p>
-            <div className="flex items-center gap-3 mt-2">
+            <div className="flex flex-wrap items-center gap-3 mt-2">
               <button
                 type="button"
                 onClick={onPlay}
@@ -232,6 +252,7 @@ export default function DetailHero({ media, facts, rating, playLabel, canPlay, o
               {downloadButton('w-11 h-11')}
               {deviceButton?.('w-11 h-11')}
               {versionMenu}
+              {replaceButton}
             </div>
           </div>
           {!phone && (media.overview || upNext) && (

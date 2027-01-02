@@ -5,6 +5,7 @@ import { authenticate, requireAdmin, requireMedia } from '../middleware/auth'
 import { syncImdb } from '../services/imdb'
 import { logger } from '../utils/logger'
 import { MediaService } from '../services/media'
+import { canReplaceFilm } from '../services/downloadFiles'
 import { deleteChapters, deleteEpisodes, deleteMediaEverywhere } from '../services/libraryDelete'
 import { MediaScanner, hasTmdbKey } from '../services/scanner'
 import { isLibraryType, quickScan, scanLibrary } from '../services/libraryScan'
@@ -186,7 +187,9 @@ router.delete('/:id', requireAdmin, asyncHandler(async (req: Request, res: Respo
 router.get('/:id', asyncHandler(async (req: Request, res: Response) => {
   const item = await MediaService.getById(req.params.id)
   if (!item) { res.status(404).json({ success: false, error: 'Not found' }); return }
-  res.json({ success: true, data: item })
+  // « Remplacer » on its page
+  const replaceable = item.type === 'film' && await canReplaceFilm(item, req.user!)
+  res.json({ success: true, data: replaceable ? { ...item, replaceable } : item })
 }))
 
 export default router

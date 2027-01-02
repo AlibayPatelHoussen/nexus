@@ -727,6 +727,18 @@ describe('movix: the picture asked, and the files there that give way to a bette
     // Another language: it joins the file there, as before
     await over(await ask({ lang: 'VOSTFR', replace: true, quality: '1080p' }))
     expect(given('movix:movie:7701').replace).toEqual({})
+    // From the film's page: the version chosen there, whatever the others are
+    const version = path.join(OUT, 'films', 'Refait (2010) [tmdbid-7701]', 'Refait (2010) - VF.mp4')
+    fs.writeFileSync(version, 'old')
+    const { rows: [{ id: chosen }] } = await query<{ id: string }>(
+      `INSERT INTO media_items (type, title, year, tmdb_id, file_path, version_of)
+       SELECT 'film', 'Refait', 2010, 7701, $1, id FROM media_items WHERE file_path = $2 RETURNING id`, [version, film])
+    await over(await ask({ replace: true }))
+    expect(given('movix:movie:7701').replace).toEqual({ film })
+    const own = await over(await ask({ replace: true, media: chosen }))
+    expect(own.options).toEqual({ lang: 'VF', replace: true, film: chosen })
+    expect(given('movix:movie:7701').replace).toEqual({ film: version })
+    expect((await ask({ replace: true, media: '../x' })).status).toBe(422)
     expect((await ask({ lang: 'VOSTA', quality: '8K' })).status).toBe(422)
     // Only movix has the choice
     const anime = await request(app).post('/api/downloads').set(admin).send({ id: 'anisama:manga:qualite', title: 'Q', lang: 'VF', chapters: [1], quality: '4K', replace: true })

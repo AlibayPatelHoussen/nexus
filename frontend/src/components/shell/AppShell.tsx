@@ -11,6 +11,7 @@ import CommandPalette from './CommandPalette'
 import VersionBanner from './VersionBanner'
 import DownloadToasts from './DownloadToasts'
 import TransferToasts from './TransferToasts'
+import ReplaceSheet from '@/components/media/ReplaceSheet'
 import { ShellContext, type ShellState } from './shellContext'
 import { useRouteMotion } from './useRouteMotion'
 import { useAccess } from './access'
@@ -101,7 +102,7 @@ export default function AppShell() {
 
   // A live toast at the end of each download (accounts with the media). Each account hears about its own downloads only
   // Admins: « Fichier reçu » when a file is sent from another of their devices (Aperçu › Transferts)
-  const palette = <>{access.media && <DownloadToasts />}{isAdmin && !access.iptvHost && <TransferToasts />}<CommandPalette open={search} onClose={() => setSearch(false)} onLogout={handleLogout} /></>
+  const palette = <>{access.media && <><DownloadToasts /><ReplaceSheet /></>}{isAdmin && !access.iptvHost && <TransferToasts />}<CommandPalette open={search} onClose={() => setSearch(false)} onLogout={handleLogout} /></>
 
   if (device === 'phone') {
     return (

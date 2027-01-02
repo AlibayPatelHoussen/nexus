@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, Check, ChevronsUpDown, Download, Play, Plus, RotateCw, Star, Trash2, Tv } from 'lucide-react'
+import { AlertTriangle, Check, ChevronsUpDown, Download, Play, Plus, RefreshCw, RotateCw, Star, Trash2, Tv } from 'lucide-react'
 import MediaRow from '@/components/media/MediaRow'
 import DetailHero from '@/components/media/DetailHero'
 import { chaptersCount, mangaPills } from '@/components/media/mangaKind'
@@ -36,6 +36,7 @@ import EmptyState from '@/components/ui/EmptyState'
 import { Group, ListRow } from '@/components/ui/GroupedList'
 import { useAuthStore } from '@/stores/authStore'
 import { rating, useDeleteFromLibrary, useDeleteParts } from '@/components/media/mediaActions'
+import { canReplace, useReplaceStore } from '@/components/media/replaceStore'
 import { cn } from '@/utils'
 import { motion } from 'framer-motion'
 import { spring } from '@/design/motion'
@@ -76,6 +77,7 @@ export default function MediaDetailPage() {
   const versionMenu = useContextMenu()
   const removeFromLibrary = useDeleteFromLibrary()
   const deleteParts = useDeleteParts()
+  const replace = useReplaceStore((s) => s.replace)
   const deviceVideo = useDeviceVideo()
   const deviceState = useOfflineVideoState()
 
@@ -261,8 +263,10 @@ export default function MediaDetailPage() {
       if (next) navigate(`/media/${next.id}`, { replace: true })
     }
   }
+  const replaceable = canReplace(media, isAdmin)
   const versionItems = (v: MediaVersion) => [
     { label: 'Lire cette version', icon: <Play />, onSelect: () => { chooseVersion(v.id); navigate(`/player/${media!.id}?v=${v.id}`) } },
+    ...(replaceable ? [{ label: 'Remplacer cette version…', icon: <RefreshCw />, onSelect: () => replace(media!, v.id) }] : []),
     ...(isAdmin ? [
       { separator: true } as const,
       { label: 'Supprimer cette version…', icon: <Trash2 />, destructive: true, onSelect: () => { void deleteVersion(v) } },
@@ -350,6 +354,7 @@ export default function MediaDetailPage() {
           onFav={() => favorites.toggle(media)}
           favBusy={favorites.busy}
           onDownload={openDownload}
+          onReplace={replaceable ? () => replace(media, currentVersion?.id) : undefined}
           deviceButton={deviceButton}
           upNext={nextEpisode && isShow && watch.started && !watch.finished ? `S${nextEpisode.season ?? 1}, É${nextEpisode.episodeNumber}${nextEpisode.title ? ` · ${nextEpisode.title}` : ''}` : null}
           versionMenu={seriesLang ? (
@@ -492,7 +497,7 @@ export default function MediaDetailPage() {
         </Group>
         {/* A film with several files (the VF from one site, the VOSTFR from another…): one title, its versions here */}
         {currentVersion && (
-          <Group header="Versions" footer={isAdmin ? 'Pour supprimer une version, touche-la longuement (clic droit sur ordinateur).' : undefined}>
+          <Group header="Versions" footer={isAdmin || replaceable ? `Pour ${[replaceable && 'remplacer', isAdmin && 'supprimer'].filter(Boolean).join(' ou ')} une version, touche-la longuement (clic droit sur ordinateur).` : undefined}>
             {versions.map((v) => (
               <ListRow
                 key={v.id}

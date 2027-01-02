@@ -43,7 +43,8 @@ router.get('/follows/media/:mediaId', asyncHandler(async (req: Request, res: Res
 
 // « Télécharger » on a library title: the same title on one site (?source=), by default the one its files came from
 router.get('/media/:mediaId/target', asyncHandler(async (req: Request, res: Response) => {
-  res.json({ success: true, data: await libraryTarget(req.params.mediaId, req.query.source) })
+  const account = req.user!.role === 'admin' ? null : req.user!.userId
+  res.json({ success: true, data: await libraryTarget(req.params.mediaId, req.query.source, account) })
 }))
 
 router.put('/follows', asyncHandler(async (req: Request, res: Response) => {

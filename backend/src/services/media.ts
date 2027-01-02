@@ -144,7 +144,7 @@ export class MediaService {
         `SELECT id, type, title, original_title, poster_path, backdrop_path,
                 genres, year, rating, vote_count, status, overview, duration,
                 file_path, file_size, created_at, channel, imdb_id, imdb_rating, imdb_votes,
-                key_art_path, logo_path, hero_backdrop_path, origin, webtoon
+                key_art_path, logo_path, hero_backdrop_path, origin, webtoon, tmdb_id
                FROM media_items
          ${where}
          ORDER BY ${rank}${validSort} ${validDir} NULLS LAST
@@ -223,7 +223,7 @@ export class MediaService {
     const where = type ? 'WHERE type = $2 AND version_of IS NULL' : 'WHERE version_of IS NULL'
     const params = type ? [limit, type] : [limit]
     const result = await query(
-      `SELECT id, type, title, poster_path, backdrop_path, overview, genres, year, rating, duration
+      `SELECT id, type, title, poster_path, backdrop_path, overview, genres, year, rating, duration, tmdb_id
        FROM media_items
        ${where}
        ORDER BY created_at DESC
@@ -238,7 +238,7 @@ export class MediaService {
     const result = await query(
       `SELECT * FROM (
          SELECT DISTINCT ON (m.id)
-                m.id, m.type, m.title, m.poster_path, m.backdrop_path, m.year, m.rating,
+                m.id, m.type, m.title, m.poster_path, m.backdrop_path, m.year, m.rating, m.tmdb_id,
                 w.progress, w.duration, w.episode_id, w.updated_at,
                 e.season, e.episode_number, e.title as episode_title
          FROM watch_history w

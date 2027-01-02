@@ -75,7 +75,8 @@ elif '--details' in args:
         out(type='details', id=ident, kind='serie', title='Breaking Bad', langs=['VF', 'VOSTFR'], seasons=[
             {'id': s, 'label': f'Saison {s}', 'langs': ['VF', 'VOSTFR'], 'episodes': [{'n': n, 'label': f'E{n:02d}', 'downloaded': []} for n in range(1, 4)]} for s in (1, 2)])
     else:
-        out(type='details', id=ident, kind='film', title='One Piece Film - Red', langs=[{'lang': 'VF', 'downloaded': False, 'more': '4K'}, {'lang': 'VOSTFR', 'downloaded': False, 'more': None}])
+        # (900667: the one the search finds; another: a library film, « Remplacer » on its page)
+        out(type='details', id=ident, kind='film', title='One Piece Film - Red' if ident.endswith(':900667') else f"Film {ident.split(':')[-1]}", langs=[{'lang': 'VF', 'downloaded': False, 'more': '4K'}, {'lang': 'VOSTFR', 'downloaded': False, 'more': None}])
     out(type='done')
 elif '--download' in args:
     ident, dest = arg('--download'), arg('--dest')

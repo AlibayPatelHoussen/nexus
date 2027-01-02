@@ -5,7 +5,7 @@ import toast from 'react-hot-toast'
 import { isAxiosError } from 'axios'
 import {
   SOURCE_INFO, canFollow, downloadsService, followCadence, isTorrent, langLabel, originalImage,
-  type DetailChapter, type NewDownload, type SearchResult, type TorrentGroup,
+  type DetailChapter, type LibraryFile, type NewDownload, type SearchResult, type TorrentGroup,
 } from '@/services/downloadsService'
 import { useShell } from '@/components/shell/shellContext'
 import Sheet from '@/components/ui/Sheet'
@@ -18,12 +18,13 @@ import { useConfirm } from '@/components/ui/useConfirm'
 import Artwork from '@/components/media/Artwork'
 import KindBadge from '@/components/downloads/KindBadge'
 import { chapterNoun } from '@/components/media/mangaKind'
-import { cn } from '@/utils'
+import { cn, formatBytes } from '@/utils'
 import { formatDuration } from './SearchView'
 import TorrentSheet from './TorrentSheet'
 import SheetFrame, { type FromLibrary } from './SheetFrame'
 import {
-  chapterInLibrary, chapterIndex, episodeItems, formatDay, libraryIndex, nextSeason, seasonNumberOf, seasonPlans, today, type Item, type SeasonPlan,
+  PICTURES, chapterInLibrary, chapterIndex, episodeItems, filmChoice, filmLang, finerThan, formatDay, libraryIndex, nextSeason, seasonNumberOf, seasonPlans,
+  today, type FilmChoice, type Item, type SeasonPlan,
 } from './library'
 
 /** Episodes / chapters as number chips (One Piece has 1100+ chapters), with a range and select all.
@@ -87,6 +88,32 @@ function nextOut(items: Item[]) {
   return next ? ` (prochain le ${formatDay(next)})` : ''
 }
 
+/** « Remplacer » on a film's page: the file there, and what becomes of it. */
+function FilmFile({ file, choice, lang, only, more }: {
+  file: LibraryFile; choice: FilmChoice; lang: string
+  /** movix has the film in this language only */
+  only: boolean
+  more: string | null
+}) {
+  const size = PICTURES.find((p) => file.label.includes(p))
+  const poor = file.shows && size && finerThan(size, file.shows) ? `Très compressé : l’image vaut plutôt du ${file.shows}. ` : ''
+  const better = more && finerThan(more, file.shows) ? `seul${more === '4K' ? 'e la' : ' le'} ${more} serait mieux` : 'movix n’a rien de mieux'
+  return (
+    <div className="rounded-group bg-fill2 px-4 py-3">
+      <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-body text-label">
+        Fichier actuel
+        <span className="text-label2 tabular">{[file.label, file.size ? formatBytes(file.size) : null].filter(Boolean).join(' · ')}</span>
+      </p>
+      <p className="text-caption text-label2 mt-0.5">
+        {choice.action === 'add' ? `${only ? `movix n’a ce film qu’en ${lang}` : `Pas encore en ${lang}`} : elle s’ajoute au film, qui garde sa ${file.langs[0]}.`
+          : choice.blocked === 'foreign' ? 'Ce n’est pas toi qui l’as téléchargé : seul un admin peut le remplacer.'
+            : choice.blocked ? `Déjà en ${file.shows} : ${better}.`
+              : `${poor}${BETTER} ${KEPT}`}
+      </p>
+    </div>
+  )
+}
+
 /** « Toutes les saisons » in the season's list (movix): one download per season */
 const EVERY = 'all'
 const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
@@ -94,6 +121,8 @@ const reasonOf = (err: unknown) => (isAxiosError(err) && (err.response?.data?.er
 /** Refused because it was downloaded once already, or waits in the queue: can be asked again (`force`) */
 const isDuplicate = (err: unknown) => isAxiosError(err) && err.response?.status === 409 && !!err.response.data?.details?.duplicate
 const ANYWAY = 'Télécharger quand même ? Les fichiers déjà présents seront gardés.'
+const BETTER = 'Nexus cherche une meilleure image sur movix.'
+const KEPT = 'L’ancien fichier reste en place tant que le nouveau n’est pas complet, et ce que tu as vu reste marqué vu.'
 
 export interface DetailSheetProps { result: SearchResult | null; onClose: () => void; library?: FromLibrary }
 
@@ -175,7 +204,8 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
       const of = (details?.seasons ?? []).filter((s) => season === EVERY || String(s.id) === season).flatMap((s) => s.langs ?? ['VF', 'VOSTFR'])
       return of.length ? ['VF', 'VOSTFR', 'VOSTA'].filter((l) => of.includes(l)) : ['VF', 'VOSTFR']
     }
-    const film = (details?.langs ?? []).filter((l): l is { lang: string; available?: boolean } => typeof l !== 'string' && l.available !== false).map((l) => l.lang)
+    if (!details) return []
+    const film = (details.langs ?? []).filter((l): l is { lang: string; available?: boolean } => typeof l !== 'string' && l.available !== false).map((l) => l.lang)
     return film.length ? film : ['VF', 'VOSTFR']
   }, [details, season, r?.kind])
 
@@ -188,6 +218,8 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
   // What the library already has (any site), and, from its page, the season that comes next there
   const index = useMemo(() => libraryIndex(library?.episodes ?? details?.library), [library, details])
   const chapters = useMemo(() => chapterIndex(library?.chapters), [library])
+  // « Remplacer » on a film's page: its files, the one it was asked for first
+  const files = useMemo(() => [...(library?.files ?? [])].sort((a, b) => Number(b.id === library?.file) - Number(a.id === library?.file)), [library])
   const startSeason = useMemo(() => {
     if (!library?.episodes.length || !details?.seasons) return null
     const numbered = new Map<number, { id: string; episodes: Set<number> }>()
@@ -205,8 +237,8 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
   useEffect(() => { setSeason(''); setLang(''); setSelected(new Set()) }, [r?.id])
   useEffect(() => { if (!season && seasonIds.length) setSeason(startSeason ?? seasonIds[0][0]) }, [seasonIds, season, startSeason])
   useEffect(() => {
-    if (!langsForSeason.includes(lang)) setLang(langsForSeason.includes('VOSTFR') && r?.kind === 'anime' ? 'VOSTFR' : langsForSeason[0] ?? '')
-  }, [langsForSeason, lang, r?.kind])
+    if (!langsForSeason.includes(lang)) setLang(langsForSeason.includes('VOSTFR') && r?.kind === 'anime' ? 'VOSTFR' : filmLang(files[0], langsForSeason))
+  }, [langsForSeason, lang, r?.kind, files])
 
   const current = useMemo(() => (details?.seasons ?? []).find((s) => String(s.id) === season && (r?.kind !== 'anime' || s.lang === lang)),
     [details, season, lang, r?.kind])
@@ -228,10 +260,11 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
 
   const movix = r?.source === 'movix'
   const film = (details?.langs ?? []).find((l) => typeof l !== 'string' && l.lang === lang) as { downloaded?: boolean; more?: string | null } | undefined
-  const filmDone = r?.kind === 'film' && !!film?.downloaded
   // movix: what it has above 1080p of this choice, offered next to it
   const above = r?.kind === 'film' ? [film?.more] : every ? plans.map((s) => s.more) : [current?.more?.[lang]]
   const more = movix ? above.find((q) => q === '4K') ?? above.find(Boolean) ?? null : null
+  const choice = files.length && lang ? filmChoice(files, lang, (finer && more) || '1080p') : null
+  const filmDone = r?.kind === 'film' && (choice ? choice.action === 'replace' : !!film?.downloaded)
 
   const multi = r?.kind === 'anime' || r?.kind === 'serie' || r?.kind === 'manga'
   const total = plans.reduce((n, s) => n + s.all.length, 0)
@@ -246,7 +279,7 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
     id: r!.id, title: details?.title || r!.title, poster_url: originalImage(r!.poster_url ?? r!.thumbnail_url),
     ...(r!.kind !== 'youtube' && r!.source !== 'films' && lang ? { lang } : {}),
     ...(finer && more ? { quality: more } : {}),
-    ...(library ? { media: library.mediaId } : {}),
+    ...(library ? { media: choice?.file?.id ?? library.mediaId } : {}),
     ...what,
   })
 
@@ -308,11 +341,12 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
   }
 
   async function start() {
-    if (there) {
+    // (from a film's page, the sheet itself says it: « Remplacer » is what was asked)
+    if (there && !choice) {
       const chosen = plural(there, 'épisode')
       const ok = await confirm({
         title: r?.kind === 'film' ? 'Remplacer ce film ?' : onlyThere ? `Remplacer ${chosen} ?` : `${chosen} déjà ${there > 1 ? 'téléchargés' : 'téléchargé'}`,
-        message: `${onlyThere ? 'Nexus cherche une meilleure image sur movix.' : `${there > 1 ? 'Les' : 'Le'} remplacer si movix a une meilleure image ?`} L’ancien fichier reste en place tant que le nouveau n’est pas complet, et ce que tu as vu reste marqué vu.`,
+        message: `${onlyThere ? BETTER : `${there > 1 ? 'Les' : 'Le'} remplacer si movix a une meilleure image ?`} ${KEPT}`,
         confirmLabel: 'Remplacer',
       })
       if (!ok) return
@@ -324,9 +358,9 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
 
   // A comic's albums are « tomes » / « numéros »
   const noun = r.kind === 'manga' ? (r.source === 'comics' ? chapterNoun(items.map((i) => i.label)) : 'chapitre') : 'épisode'
-  const verb = onlyThere ? 'Remplacer' : 'Télécharger'
+  const verb = onlyThere || (files.length && !choice) ? 'Remplacer' : choice ? `Ajouter la ${lang}` : 'Télécharger'
   const action = multi && count ? `${verb} ${plural(count, noun)}` : verb
-  const canQueue = !busy && (!needsDetails || !!details) && (!multi || count > 0)
+  const canQueue = !busy && (!needsDetails || !!details) && (!multi || count > 0) && !choice?.blocked
   const video = r.kind === 'youtube'
 
   const footer = (
@@ -364,7 +398,7 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
         {needsDetails && isLoading && (
           <div className="flex flex-col gap-3" aria-label="Chargement de la liste">
             <Skeleton className="h-7 w-64" />
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(52px,1fr))] gap-1.5">{Array.from({ length: 24 }).map((_, i) => <Skeleton key={i} className="h-9 rounded-control" />)}</div>
+            {multi && <div className="grid grid-cols-[repeat(auto-fill,minmax(52px,1fr))] gap-1.5">{Array.from({ length: 24 }).map((_, i) => <Skeleton key={i} className="h-9 rounded-control" />)}</div>}
           </div>
         )}
         {needsDetails && isError && (
@@ -417,7 +451,8 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
             {multi && !(every && total) && (items.length
               ? <ItemPicker items={items} selected={selected} onChange={setSelected} noun={noun} replaceable={movix} />
               : <p className="text-subhead text-label2">Rien de disponible pour ce choix.</p>)}
-            {filmDone && <p className="flex items-center gap-1.5 text-subhead text-ok-text"><Check size={14} strokeWidth={2.5} />Déjà téléchargé en {lang}</p>}
+            {choice ? <FilmFile file={choice.file ?? files[0]} choice={choice} lang={lang} only={langsForSeason.length === 1} more={more} />
+              : filmDone && <p className="flex items-center gap-1.5 text-subhead text-ok-text"><Check size={14} strokeWidth={2.5} />Déjà téléchargé en {lang}</p>}
             {followable && (
               <div className="flex items-start justify-between gap-4 rounded-[10px] bg-fill2 px-3 py-2.5">
                 <div className="min-w-0">
