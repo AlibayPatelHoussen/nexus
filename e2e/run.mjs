@@ -667,6 +667,56 @@ test('library: an admin deletes one episode, then a selection; one chapter, then
   }
 })
 
+test('UI: a series deleted whole, downloaded again under another name: « vu » is there again, for each account', async () => {
+  const before = path.join(cfg.media, 'series', 'Retour Test')
+  const after = path.join(cfg.media, 'series', 'Retour Test (2007)')
+  const put = (dir, name) => { for (const n of [1, 2, 3]) { const f = path.join(dir, name(n)); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x') } }
+  // (signed in again each time: access tokens only live 40 s in this environment)
+  const scan = async () => eq((await api('/api/media/scan/series', { method: 'POST', token: (await login('admin', 'Admin1234')).accessToken })).status, 200, 'scan')
+  const fresh = await login('alice', 'User12345')
+  const of = (dir) => sql(`SELECT id FROM media_items WHERE file_path = '${dir}'`)
+  const page = await newPage(admin)
+  const phone = await newPage(fresh)
+  const shows = (text) => phone.waitForFunction((t) => document.body.innerText.includes(t), text, { timeout: 10000 })
+  try {
+    put(before, (n) => `VF/Saison_1/E0${n}.mp4`)
+    await scan()
+    const show = of(before)
+    await phone.goto(`${B}/media/${show}`, { waitUntil: 'networkidle' })
+    await phone.locator('button[aria-label*="Saison 1 épisode 1 :"]').click({ button: 'right' })
+    await phone.click('[role="menuitem"]:has-text("Marquer comme vu")')
+    await shows('Lire · S1 É2')
+    // Deleted by the admin: long press on its poster
+    await page.goto(`${B}/cinema?type=series`, { waitUntil: 'networkidle' })
+    await page.locator(`button[aria-label^="${sql(`SELECT title FROM media_items WHERE id = '${show}'`)}"]:has([data-art])`).first().click({ button: 'right' })
+    await page.click('[role="menuitem"]:has-text("Supprimer de la bibliothèque…")')
+    const dlg = page.locator('[role="alertdialog"]')
+    await dlg.getByText('Nexus retient ce que chacun a vu', { exact: false }).waitFor({ timeout: 10000 })
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${SHOTS}/series-delete-confirm.png` })
+    // (the server's own answer: the confirmation already says « supprimé », and the files go before the rows)
+    const [done] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes(`/api/media/${show}`)),
+      dlg.getByRole('button', { name: 'Supprimer' }).click()])
+    eq(done.status(), 200, 'deleted')
+    eq([of(before), fs.existsSync(before)], ['', false], 'the series is gone')
+    // Another site, another name, another folder
+    put(after, (n) => `Season 01/Retour Test S01E0${n}.mkv`)
+    await scan()
+    const again = of(after)
+    assert(again && again !== show, 'the series is there again')
+    await phone.goto(`${B}/media/${again}`, { waitUntil: 'networkidle' })
+    await shows('Lire · S1 É2')
+    assert((await phone.locator('button[aria-label*="Saison 1 épisode 1 :"]').getAttribute('aria-label')).endsWith(', vu'), 'the first episode is still « vu »')
+    await phone.screenshot({ path: `${SHOTS}/series-seen-again.png` })
+    await page.goto(`${B}/media/${again}`, { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => document.body.innerText.includes('Lire le premier épisode'), null, { timeout: 10000 })
+  } finally {
+    await page.context().close(); await phone.context().close()
+    for (const d of [before, after]) { sql(`DELETE FROM media_items WHERE file_path = '${d}'`); fs.rmSync(d, { recursive: true, force: true }) }
+    sql(`DELETE FROM seen_memory WHERE user_id = '${fresh.user.id}'`)
+  }
+})
+
 test('UI: series — episodes marked as watched (one, a selection, a season), the play button follows', async () => {
   const show = mediaId('Série 48727')
   const aliceId = sql(`SELECT id FROM users WHERE username = 'alice'`)

@@ -107,7 +107,9 @@ export async function refresh(req: Request, res: Response): Promise<void> {
 export async function register(req: Request, res: Response): Promise<void> {
   validate(req)
   const { username, email, password, expiresAt, access } = req.body
-  const user = await AuthService.register({ username, email: email || null, password, access, expiresAt: expiresAt ? new Date(expiresAt) : null })
+  const user = await AuthService.register({
+    username, email: email || null, password, access, expiresAt: expiresAt ? new Date(expiresAt) : null, by: req.user!.username,
+  })
   res.status(201).json({ success: true, data: user })
 }
 

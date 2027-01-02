@@ -13,6 +13,7 @@ import axios from 'axios'
 import { catalogueSynopsis, tagFr } from './frenchMeta'
 import { groupFilmVersions, handOverVersions, languagesInName } from './filmVersions'
 import { groupEpisodeVersions, handOverEpisodes } from './episodeVersions'
+import { recallSeen } from './seenMemory'
 import { missingTitles } from './missingTitles'
 
 /** No online lookup may hold a scan (and every scan waiting behind it) longer than this. */
@@ -489,18 +490,21 @@ export async function scanShowEpisodes(
 
   const sizes = await Promise.all(parsed.map((p) => getFileSize(p.file)))
 
+  let added = false
   await withTransaction(async (client) => {
     for (const [i, p] of parsed.entries()) {
-      await client.query(
+      const { rows } = await client.query<{ added: boolean }>(
         `INSERT INTO episodes (media_item_id, season, episode_number, file_path, file_size)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (file_path) DO UPDATE SET
            media_item_id  = EXCLUDED.media_item_id,
            season         = EXCLUDED.season,
            episode_number = EXCLUDED.episode_number,
-           file_size      = EXCLUDED.file_size`,
+           file_size      = EXCLUDED.file_size
+         RETURNING xmax = 0 AS added`,
         [mediaItemId, p.season, p.episode, p.file, sizes[i]],
       )
+      added ||= !!rows[0]?.added
     }
     // An episode whose file went: its other version (VF / VOSTFR) keeps the users' progress
     const gone = opts.keep ? [] : (await client.query<{ id: string }>(
@@ -513,6 +517,8 @@ export async function scanShowEpisodes(
     // Same season and number in VF and in VOSTFR: one episode, two versions
     await groupEpisodeVersions(mediaItemId, client)
   })
+  // Episodes seen before they were deleted (or whose file was moved, replaced): still « vu »
+  if (added) await recallSeen(mediaItemId)
 
   if (tmdbId) await fillEpisodesFromTmdb(mediaItemId, tmdbId, opts)
 
@@ -998,7 +1004,7 @@ export class MediaScanner {
             logger.info(`Film « ${row.title} » is « ${item?.title ?? title} » (${videoPath})`)
           }
 
-          await query(
+          const { rows: [saved] } = await query<{ id: string }>(
             `INSERT INTO media_items
              (type, title, original_title, file_path, tmdb_id, overview,
               poster_path, backdrop_path, genres, year, rating, vote_count,
@@ -1018,7 +1024,8 @@ export class MediaScanner {
                status         = COALESCE(EXCLUDED.status,         media_items.status),
                language       = COALESCE(EXCLUDED.language,       media_items.language),
                file_size      = EXCLUDED.file_size,
-               last_scanned   = NOW()`,
+               last_scanned   = NOW()
+             RETURNING id`,
             [
               'film',
               item?.title || item?.name || title,
@@ -1038,6 +1045,7 @@ export class MediaScanner {
               await getFileSize(videoPath),
             ],
           )
+          if (!row) await recallSeen(saved.id)
           count++
           logger.info(`Scanned film: ${title}`)
         }
@@ -1047,6 +1055,7 @@ export class MediaScanner {
     }
     // The files of one film (same TMDB id) are one title with its versions
     await groupFilmVersions().catch((err: Error) => logger.error(`Film versions: ${err.message}`))
+    await recallSeen()
 
     return count
   }
@@ -1181,6 +1190,8 @@ export class MediaScanner {
     } catch (err) {
       MediaScanner.skipped(dir, err)
     }
+    // (a title whose ids are only known now may be one that was deleted)
+    await recallSeen()
 
     return count
   }
@@ -1290,6 +1301,8 @@ export class MediaScanner {
     } catch (err) {
       MediaScanner.skipped(dir, err)
     }
+    // (a title whose ids are only known now may be one that was deleted)
+    await recallSeen()
 
     return count
   }
@@ -1379,6 +1392,7 @@ export class MediaScanner {
     }
     // Comics: their synopsis (Google Books) and genres (Grand Comics Database) in the background, gently
     enrichComicsSoon()
+    await recallSeen()
 
     return count
   }
@@ -1399,7 +1413,7 @@ export class MediaScanner {
 
   /** `keep`: the library's disk looks absent, no chapter is forgotten */
   static async scanChapters(mangaPath: string, _mangaName: string, keep = false): Promise<void> {
-    const { rows } = await query(
+    const { rows } = await query<{ id: string }>(
       'SELECT id FROM media_items WHERE file_path = $1',
       [mangaPath],
     )
@@ -1422,9 +1436,10 @@ export class MediaScanner {
     // Upsert on folder_path so existing chapters keep their id (and therefore
     // users' read_history), then drop chapters whose folder disappeared.
     // Done atomically so a failing scan never leaves a manga without chapters.
+    let added = false
     await withTransaction(async (client) => {
       for (const { chapPath, chapNum, pageCount, version, title } of chapterRows) {
-        await client.query(
+        const { rows: saved } = await client.query<{ added: boolean }>(
           `INSERT INTO chapters (media_item_id, chapter_number, title, folder_path, page_count, language)
            VALUES ($1, $2, $6, $3, $4, $5)
            ON CONFLICT (folder_path) DO UPDATE SET
@@ -1432,9 +1447,11 @@ export class MediaScanner {
              chapter_number = EXCLUDED.chapter_number,
              title          = EXCLUDED.title,
              page_count     = EXCLUDED.page_count,
-             language       = EXCLUDED.language`,
+             language       = EXCLUDED.language
+           RETURNING xmax = 0 AS added`,
           [mediaId, chapNum, chapPath, pageCount, version, title],
         )
+        added ||= !!saved[0]?.added
       }
       // (a folder that could not be read: its chapters are unknown, not gone)
       if (!keep) await client.query(
@@ -1443,6 +1460,8 @@ export class MediaScanner {
         [mediaId, chapterRows.map((r) => r.chapPath), unread],
       )
     })
+    // Chapters read before they were deleted (or moved): still « lu »
+    if (added) await recallSeen(mediaId)
 
     logger.info(`scanChapters: ${chapterRows.length} chapters for ${mangaPath}`)
   }
@@ -1536,6 +1555,7 @@ export class MediaScanner {
         MediaScanner.skipped(video, err)
       }
     }
+    await recallSeen()
     return count
   }
 

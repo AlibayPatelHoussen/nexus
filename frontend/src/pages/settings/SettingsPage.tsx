@@ -62,8 +62,8 @@ export default function SettingsPage() {
       const ok = await confirm({
         title: `Retirer ${titles} ?`,
         message: absent
-          ? `${titles} sur ${total} : le disque des médias est peut-être débranché. Dans ce cas, annule : tout reviendra avec lui. Sinon, leur progression et leurs favoris sont effacés aussi.`
-          : `${missing > 1 ? 'Leurs fichiers n’existent' : 'Son fichier n’existe'} plus sur le disque. La progression et les favoris de ${missing > 1 ? 'ces titres' : 'ce titre'} sont effacés aussi.`,
+          ? `${titles} sur ${total} : le disque des médias est peut-être débranché. Dans ce cas, annule : tout reviendra avec lui. Sinon, ils quittent la bibliothèque ; Nexus retient ce que chacun en a vu.`
+          : `${missing > 1 ? 'Leurs fichiers n’existent' : 'Son fichier n’existe'} plus sur le disque. Nexus retient ce que chacun a vu de ${missing > 1 ? 'ces titres' : 'ce titre'}, au cas où ${missing > 1 ? 'ils reviendraient' : 'il reviendrait'}.`,
         confirmLabel: 'Retirer',
         danger: true,
       })

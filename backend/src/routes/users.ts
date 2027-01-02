@@ -42,7 +42,7 @@ router.patch('/:id', asyncHandler(async (req: Request, res: Response) => {
 }))
 
 router.delete('/:id', asyncHandler(async (req: Request, res: Response) => {
-  await deleteAccount(req.params.id, req.user!.userId)
+  await deleteAccount(req.params.id, req.user!)
   res.json({ success: true })
 }))
 

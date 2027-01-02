@@ -37,6 +37,15 @@ export async function holdCatalogue(): Promise<() => Promise<void>> {
 }
 
 /**
+ * Between two tests whose titles have the same names: what was seen of those of the first one, now deleted
+ * (seen_memory), is not given back to the second one's.
+ */
+export async function forgetSeen(...titles: string[]): Promise<void> {
+  const { query } = await import('../src/config/database')
+  await query('DELETE FROM seen_memory WHERE name IN (SELECT nexus_fold(t) FROM unnest($1::text[]) t)', [titles])
+}
+
+/**
  * « Is its file still there? » (each scan, « Nettoyer ») looks at the whole library: here, at the titles of `dir` only.
  * The files of tests run side by side on one database, and one that scans would forget the titles that the others made up
  * without a file. Undone by jest.restoreAllMocks().

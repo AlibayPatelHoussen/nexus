@@ -14,8 +14,8 @@ import { handOverEpisodes } from './episodeVersions'
 
 /*
  * « Supprimer de la bibliothèque » removes the title everywhere: its files on the disk
- * (so a scan never brings it back), its row (episodes, chapters, progress, « Reprendre »,
- * favourites and ratings go with it), the downloads that made it (stopped if running),
+ * (so a scan never brings it back), its row (episodes, chapters, « Reprendre »; what each account
+ * had seen of it is kept aside: seenMemory.ts), the downloads that made it (stopped if running),
  * its follow (so new episodes are not downloaded again), the conversions being played
  * and the keyframe indexes. Deleting library files in the file manager also removes
  * what pointed to them (forgetPaths). A film with several versions goes with all of them; « Supprimer
@@ -200,8 +200,8 @@ const stopPlaying = (files: string[]) => {
 
 /**
  * « Supprimer » on episodes of a series / anime (admins): each episode with all its versions (VF, VOSTFR…),
- * its files and their subtitles on the disk, and its row (« vu », progress). The show, its other episodes,
- * its downloads and its follow stay (a follow knows what the site had: a deleted episode is not fetched again).
+ * its files and their subtitles on the disk, and its row (« vu » kept aside: seenMemory.ts). The show, its other
+ * episodes, its downloads and its follow stay (a follow knows what the site had: a deleted episode is not fetched again).
  */
 export async function deleteEpisodes(mediaId: string, ids: unknown): Promise<{ files: string[]; episodes: number }> {
   if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new NotFoundError('Titre')
@@ -223,7 +223,7 @@ export async function deleteEpisodes(mediaId: string, ids: unknown): Promise<{ f
 
 /**
  * « Supprimer » on chapters of a manga (admins): each chapter of the version chosen (its .pdf / .cbz or its
- * folder of pages) and its row (reading progress). The manga, its other chapters and versions stay.
+ * folder of pages) and its row (« lu » kept aside: seenMemory.ts). The manga, its other chapters and versions stay.
  */
 export async function deleteChapters(mediaId: string, ids: unknown): Promise<{ files: string[]; chapters: number }> {
   if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new NotFoundError('Titre')

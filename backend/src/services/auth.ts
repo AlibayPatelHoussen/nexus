@@ -313,6 +313,8 @@ export class AuthService {
     expiresAt?: Date | null
     /** What the account opens (default: media and IPTV) */
     access?: Access
+    /** The admin who makes it (for the log) */
+    by?: string
   }) {
     const email = data.email || null
     const existing = await query(
@@ -333,6 +335,7 @@ export class AuthService {
        RETURNING id, username, email, role, theme, expires_at, can_media, can_iptv`,
       [data.username, email, hashed, data.expiresAt ?? null, access.media, access.iptv],
     )
+    logger.info(`Accounts: « ${data.username} » made by « ${data.by ?? '?'} »`)
 
     return result.rows[0]
   }
@@ -419,6 +422,7 @@ export class AuthService {
 
     await query('UPDATE users SET username = $1 WHERE id = $2', [username, userId])
     forgetSessions(userId)
+    logger.info(`Accounts: « ${user.username} » is now called « ${username} »`)
     return {
       accessToken: this.generateAccessToken({ userId, username, role: user.role, sid: current?.sid, sv: current?.sv ?? user.session_version }),
       user: publicUser({ ...user, username }),

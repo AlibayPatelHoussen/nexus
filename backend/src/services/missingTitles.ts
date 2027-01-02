@@ -7,8 +7,8 @@ import { rootOf, TITLE_KINDS, type TitleKind } from '../utils/libraryFolders'
 /*
  * Titles whose file is not on the disk any more, and whether to believe it. A media disk that is
  * not mounted, a cable that came loose or a folder Nexus may no longer read look like a library
- * deleted by hand, and a title forgotten takes everyone's progress, favourites and ratings with
- * it. So nothing is forgotten on a doubt:
+ * deleted by hand, and a title forgotten leaves everyone's library (what each one has seen of it is
+ * kept aside, seenMemory.ts, but not its versions, its match or its place). So nothing is forgotten on a doubt:
  * - a title only counts as gone when the system says its file does not exist (never on another error);
  * - no scan forgets anything in a library whose folder is missing or empty (what a disk not mounted
  *   leaves), nor when a large part of it goes at once: a download made while the disk is absent

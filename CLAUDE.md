@@ -247,6 +247,11 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   `components/media/watchState.ts` (watched, `next` = in progress else after the furthest watched, specials aside) drives the play
   button (`MediaDetailPage`) and `PlayerPage` without `?ep`; long-press menu and « Sélectionner » in `EpisodesSection`
   (iPhone toolbar `components/ui/SelectionBar.tsx`, shared with the chapters). Admins delete episodes (each with its versions and subtitles) or chapters there too, one or a selection (`deleteEpisodes` / `deleteChapters` in `services/libraryDelete.ts`, `POST /api/media/:id/episodes|chapters/delete`, `useDeleteParts` in `components/media/mediaActions.tsx`, sudo password when needed): the title, its downloads and its follow stay.
+- **What was seen outlives the files** (progress, « vu », « lu », « Ma liste », ratings): whatever deletes the row of a title, an
+  episode or a chapter (Nexus, a scan, « Nettoyer », the renamer), the triggers `remember_seen` (migration 038) copy what each account
+  had of it to `seen_memory`. `services/seenMemory.ts` `recallSeen` gives it back (the scanner when it adds a film, an episode or a chapter
+  and at the end of each scan; the renamer after a merge) to the title that returned: same TMDB id and kind, AniList or MangaDex id, else the
+  same folded name with no other id and a year apart at most; then the season and number. Given back = out of the memory: « non vu » stays.
 - **Reading progress** (mangas, per account): `read_history` (page reached per chapter, `completed`), `services/readProgress.ts`
   (`GET|POST /api/media/:id/reading` « Marquer comme lu / non lu » — non lu clears that number in every version —,
   `POST /api/media/chapters/:id/reading` from the reader, debounced; the last page = read). Frontend:
