@@ -31,12 +31,13 @@ export interface Origin { lang: string | null; by: string | null }
  * The download each file of a library title came from — the first that wrote it — known by the names the
  * file had before it was renamed for Jellyfin. Its download left the queue: the language folder it was in
  * (« VF/Saison_1/E01.mp4 »), if any. Nothing for a file put there by hand.
+ * `media`: the title, a film's versions with it (each was renamed under its own id).
  */
-export async function originsOf(mediaId: string, files: string[]): Promise<Map<string, Origin>> {
+export async function originsOf(media: string | string[], files: string[]): Promise<Map<string, Origin>> {
   const out = new Map<string, Origin>()
   if (!files.length) return out
   const { rows: renames } = await query<{ from_path: string; to_path: string }>(
-    'SELECT from_path, to_path FROM media_renames WHERE media_item_id = $1 AND undone_at IS NULL', [mediaId])
+    'SELECT from_path, to_path FROM media_renames WHERE media_item_id = ANY($1::uuid[]) AND undone_at IS NULL', [[media].flat()])
   const before = new Map<string, string[]>()
   for (const r of renames) before.set(r.to_path, [...(before.get(r.to_path) ?? []), r.from_path])
   const now = new Map<string, string>()     // each name a file had → the file
@@ -74,7 +75,10 @@ export async function originsOf(mediaId: string, files: string[]): Promise<Map<s
 /** A file of the library that may be the one asked: the episode's number (« film »), its languages (null: not known) */
 interface Candidate { key: string; path: string; lang: string | null; height?: number | null }
 
-async function episodeFiles(row: Job): Promise<{ mediaId: string; files: Candidate[] } | null> {
+/** What the library has of it: the files, the titles they belong to (a film's versions are titles of their own) */
+interface There { media: string[]; files: Candidate[] }
+
+async function episodeFiles(row: Job): Promise<There | null> {
   const numbers = (row.selection.episodes ?? []).filter(Number.isInteger)
   if (!row.options.folder || !row.dest_path || !numbers.length) return null
   const show = await renamedTo(path.join(row.dest_path, row.options.folder))
@@ -84,19 +88,21 @@ async function episodeFiles(row: Job): Promise<{ mediaId: string; files: Candida
       WHERE m.file_path = $1 AND COALESCE(e.season, 1) = $2 AND e.episode_number = ANY($3::int[])
       ORDER BY e.episode_number, (e.version_of IS NULL) DESC, e.created_at`, [show, Number(row.options.season), numbers])
   if (!rows.length) return null
-  return { mediaId: rows[0].media, files: rows.map((r) => ({ key: String(r.n), path: r.file_path, lang: describeEpisodeVersion(r, show).languages })) }
+  return { media: [rows[0].media], files: rows.map((r) => ({ key: String(r.n), path: r.file_path, lang: describeEpisodeVersion(r, show).languages })) }
 }
 
-async function filmFiles(row: Job): Promise<{ mediaId: string; files: Candidate[] } | null> {
+async function filmFiles(row: Job): Promise<There | null> {
   const { rows } = await query<{ id: string; file_path: string; file_size: string | null; version_of: string | null }>(
     `SELECT id, file_path, file_size, version_of FROM media_items WHERE type = 'film' AND tmdb_id = $1
       ORDER BY (version_of IS NULL) DESC, created_at`, [Number(row.source_id.split(':')[2])])
   if (!rows.length) return null
-  const versions = await Promise.all(rows.map(describeFilm))
+  // From the film's page: that very file, as long as it is there
+  const asked = rows.filter((r) => r.id === row.options.film)
+  const versions = await Promise.all((asked.length ? asked : rows).map(describeFilm))
   // Two files in the same language: the best picture is the one to beat
   const files = versions.map((v) => ({ key: 'film', path: v.filePath, lang: v.languages, height: v.height }))
     .sort((a, b) => (b.height ?? 0) - (a.height ?? 0))
-  return { mediaId: rows[0].id, files }
+  return { media: rows.map((r) => r.id), files }
 }
 
 type Job = Pick<DownloadRow, 'kind' | 'source_id' | 'dest_path' | 'options' | 'selection'>
@@ -121,7 +127,7 @@ export async function filesToReplace(row: Job, account: string | null): Promise<
   if (!found || !row.dest_path) return out
   const root = path.resolve(row.dest_path) + path.sep
   const inside = found.files.filter((f) => path.resolve(f.path).startsWith(root))
-  const origins = await originsOf(found.mediaId, inside.filter((f) => account || !f.lang).map((f) => f.path))
+  const origins = await originsOf(found.media, inside.filter((f) => account || !f.lang).map((f) => f.path))
   const byKey = new Map<string, Candidate[]>()
   for (const f of inside) {
     const lang = f.lang ?? origins.get(f.path)?.lang ?? null
@@ -139,4 +145,13 @@ export async function filesToReplace(row: Job, account: string | null): Promise<
     else out.files[key] = file.path
   }
   return out
+}
+
+/** Whether a film's page has « Remplacer »: a film TMDB knows (movix has it by that), for an admin or the account that downloaded a file of it. */
+export async function canReplaceFilm(film: { id: string; tmdbId: number | null }, user: { userId: string; role: string }): Promise<boolean> {
+  if (!film.tmdbId) return false
+  if (user.role === 'admin') return true
+  const { rows } = await query<{ id: string; file_path: string }>('SELECT id, file_path FROM media_items WHERE id = $1 OR version_of = $1', [film.id])
+  const origins = await originsOf(rows.map((r) => r.id), rows.map((r) => r.file_path))
+  return [...origins.values()].some((o) => o.by === user.userId)
 }

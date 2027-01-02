@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, Info, Play, Plus, Trash2 } from 'lucide-react'
+import { Check, Info, Play, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import type { MediaItem } from '@/types'
 import { useFavorites } from '@/hooks/useFavorites'
@@ -10,6 +10,7 @@ import { useConfirm } from '@/components/ui/useConfirm'
 import { filesService } from '@/services/filesService'
 import { serverError, showError } from '@/utils/errorToast'
 import type { MenuItem } from '@/components/ui/ContextMenu'
+import { canReplace, useReplaceStore } from './replaceStore'
 
 export const isReading = (t: string) => t === 'manga' || t === 'webtoon'
 export const rating = (r: number | null | undefined) =>
@@ -149,6 +150,7 @@ export function useMediaActions() {
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
   const favorites = useFavorites()
   const remove = useDeleteFromLibrary()
+  const replace = useReplaceStore((s) => s.replace)
 
   return (item: MediaItem): MenuItem[] => [
     { label: isReading(item.type) ? 'Lire' : 'Lecture', icon: <Play />, onSelect: () => navigate(isReading(item.type) ? `/media/${item.id}` : `/player/${item.id}`) },
@@ -156,6 +158,7 @@ export function useMediaActions() {
     favorites.isFav(item.id)
       ? { label: 'Retirer de ma liste', icon: <Check />, onSelect: () => favorites.toggle(item) }
       : { label: 'Ajouter à ma liste', icon: <Plus />, onSelect: () => favorites.toggle(item) },
+    ...(canReplace(item, isAdmin) ? [{ label: 'Remplacer…', icon: <RefreshCw />, onSelect: () => replace(item) }] : []),
     ...(isAdmin ? [
       { separator: true } as const,
       { label: 'Supprimer de la bibliothèque…', icon: <Trash2 />, destructive: true, onSelect: () => { void remove(item) } },

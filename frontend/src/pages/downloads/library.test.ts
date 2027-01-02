@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { chapterInLibrary, chapterIndex, episodeItems, inLibrary, libraryIndex, libraryLangs, nextSeason, seasonNumberOf, seasonPlans } from './library'
+import type { LibraryFile } from '@/services/downloadsService'
+import { chapterInLibrary, chapterIndex, episodeItems, filmChoice, filmLang, inLibrary, libraryIndex, libraryLangs, nextSeason, seasonNumberOf, seasonPlans } from './library'
 
 const eps = [
   { season: 1, episode: 1, langs: ['VF'] },
@@ -49,6 +50,42 @@ describe('the episodes to choose, and « Toutes les saisons »', () => {
   it('what each season has, what is missing; a season with nothing to get is left out', () => {
     expect(seasonPlans([one, two], 'VF', index)).toEqual([{ id: '1', label: 'Saison 1', all: [1, 4, 5], missing: [5], more: '4K' }])
     expect(seasonPlans([one], 'VOSTFR', null)).toEqual([{ id: '1', label: 'Saison 1', all: [1, 4, 5, 6], missing: [1, 4, 5, 6], more: null }])
+  })
+})
+
+describe('« Remplacer » a film', () => {
+  const file = (id: string, langs: string[], shows: string | null, replaceable = true): LibraryFile => ({ id, label: id, langs, shows, size: 1, replaceable })
+  const what = (files: LibraryFile[], lang: string, picture = '1080p') => {
+    const c = filmChoice(files, lang, picture)
+    return [c.file?.id ?? null, c.action, c.blocked]
+  }
+
+  it('its file in the language, when what is asked is finer (a picture not known always gives way)', () => {
+    const files = [file('vf', ['VF'], '720p'), file('vostfr', ['VOSTFR'], '1080p')]
+    expect(what(files, 'VF')).toEqual(['vf', 'replace', null])
+    expect(what(files, 'VOSTFR')).toEqual(['vostfr', 'replace', 'as-good'])
+    expect(what(files, 'VOSTFR', '4K')).toEqual(['vostfr', 'replace', null])
+    expect(what([file('x', [], null)], 'VOSTFR')).toEqual(['x', 'replace', null])
+    expect(what([file('x', ['VF'], '4K')], 'VF', '4K')).toEqual(['x', 'replace', 'as-good'])
+  })
+
+  it('not there in it: it joins the film; an original sound without subtitles gives way, or gets them', () => {
+    expect(what([file('vf', ['VF'], '360p')], 'VOSTFR')).toEqual([null, 'add', null])
+    expect(what([file('vo', ['VO'], '720p')], 'VOSTFR')).toEqual(['vo', 'replace', null])
+    expect(what([file('multi', ['VF', 'VO'], '1080p')], 'VOSTFR')).toEqual([null, 'add', null])
+  })
+
+  it('a « user » account: its own version rather than another’s, else it is told', () => {
+    const files = [file('theirs', ['VF'], '480p', false), file('mine', ['VF'], '480p')]
+    expect(what(files, 'VF')).toEqual(['mine', 'replace', null])
+    expect(what(files.slice(0, 1), 'VF')).toEqual(['theirs', 'replace', 'foreign'])
+  })
+
+  it('opens on the film’s own language, when the site has it', () => {
+    const both = ['VF', 'VOSTFR']
+    expect([['VF'], ['VOSTFR'], ['VO'], ['VF', 'VOSTFR'], [], ['VOSTA']].map((langs) => filmLang(file('x', langs, null), both)))
+      .toEqual(['VF', 'VOSTFR', 'VOSTFR', 'VF', 'VF', 'VF'])
+    expect([filmLang(file('x', ['VF'], null), ['VOSTFR']), filmLang(undefined, both), filmLang(undefined, [])]).toEqual(['VOSTFR', 'VF', ''])
   })
 })
 

@@ -7,6 +7,7 @@ import { collect, parseSourceId, type ScriptEvent, type Source } from './downloa
 import { SEARCH_TIMEOUT, getDetails, libraryShowFor, withImages } from './downloads'
 import { originsOf } from './downloadFiles'
 import { describeEpisodeVersion } from './episodeVersions'
+import { describeFilm, distinctLabels } from './filmVersions'
 import { comicsHint } from './comics'
 
 /**
@@ -18,13 +19,16 @@ import { comicsHint } from './comics'
  * The episodes / chapters already in the library — downloaded from any site, or put there
  * by hand — go with it (season, number, languages; number, versions): the sheet shows them
  * as downloaded whatever the site.
+ * « Remplacer » on a film: the very film on movix, the only site that puts a better picture in
+ * the place of a file, with what each of its files is (languages, picture, size).
  */
 
-type LibraryKind = 'serie' | 'anime' | 'manga'
+type LibraryKind = 'film' | 'serie' | 'anime' | 'manga'
 
 /** The sites that have this kind (anime-sama: animes and scans only; movix: every TMDB series, animes included;
- *  scan-manga: mangas and webtoons; *  comics-tracker: comics, first for a comic of the library). */
+ *  scan-manga: mangas and webtoons; comics-tracker: comics, first for a comic of the library). */
 export const SITES_FOR: Record<LibraryKind, Source[]> = {
+  film:  ['movix'],
   serie: ['movix', 'oxtorrent', 'torrent911'],
   anime: ['anisama', 'movix', 'oxtorrent', 'torrent911'],
   manga: ['anisama', 'scanmanga', 'comics'],
@@ -40,6 +44,19 @@ const SITE_NAME: Partial<Record<Source, string>> = {
 export interface LibraryEpisode { season: number; episode: number; langs: string[] }
 /** One chapter of the library: the versions it is there in (« VF », « VF Noir et blanc »); none known = any version. */
 export interface LibraryChapter { n: number; versions: string[] }
+/** One file of a film of the library. */
+export interface LibraryFile {
+  id: string
+  /** « VF · 1080p » */
+  label: string
+  /** « VF », « VOSTFR », « VOSTA », « VO » (the original sound without subtitles); none known = every language */
+  langs: string[]
+  /** The picture it really shows (filmVersions.ts `pictureShown`): a finer one can take its place */
+  shows: string | null
+  size: number | null
+  /** By this account: an admin, or the one that downloaded it */
+  replaceable: boolean
+}
 
 export interface LibraryTarget {
   sources: Source[]
@@ -50,6 +67,8 @@ export interface LibraryTarget {
   library: LibraryEpisode[]
   /** A manga's */
   chapters: LibraryChapter[]
+  /** A film's, the one shown first */
+  files: LibraryFile[]
 }
 
 interface MediaRow {
@@ -70,13 +89,15 @@ export function sameName(a: string, b: string): 0 | 1 | 2 {
 
 async function loadMedia(mediaId: string): Promise<MediaRow & { kind: LibraryKind }> {
   if (!/^[0-9a-f-]{36}$/i.test(mediaId)) throw new NotFoundError('Titre')
+  // (a version of a film: the film)
   const { rows } = await query<MediaRow>(
-    'SELECT id, type, title, original_title, year, tmdb_id, tmdb_kind, file_path, origin FROM media_items WHERE id = $1', [mediaId])
+    `SELECT id, type, title, original_title, year, tmdb_id, tmdb_kind, file_path, origin FROM media_items
+      WHERE id = (SELECT COALESCE(version_of, id) FROM media_items WHERE id = $1)`, [mediaId])
   const media = rows[0]
   if (!media) throw new NotFoundError('Titre')
   const kind = media.type === 'webtoon' ? 'manga' : media.type
-  if (kind !== 'anime' && kind !== 'manga' && kind !== 'serie') throw new ValidationError('Seuls les animes, séries et mangas ont des épisodes ou chapitres à télécharger')
-  return { ...media, kind }
+  if (!(kind in SITES_FOR)) throw new ValidationError('Aucun site de téléchargement pour ce titre')
+  return { ...media, kind: kind as LibraryKind }
 }
 
 /**
@@ -103,6 +124,24 @@ export async function originOf(media: { file_path: string }, sources: Source[]):
     if (hint.scan_manga && sources.includes('scanmanga')) return 'scanmanga'
   } catch { /* no hint */ }
   return null
+}
+
+/** A film's files in the library, with what each one is. `account`: a « user » account's id, null for an admin. */
+export async function libraryFiles(filmId: string, account: string | null): Promise<LibraryFile[]> {
+  const { rows } = await query<{ id: string; file_path: string; file_size: string | null; version_of: string | null }>(
+    `SELECT id, file_path, file_size, version_of FROM media_items
+      WHERE id = $1 OR version_of = $1 ORDER BY (version_of IS NULL) DESC, created_at, id`, [filmId])
+  const files = await Promise.all(rows.map(describeFilm))
+  distinctLabels(files)
+  const origins = await originsOf(rows.map((r) => r.id), rows.map((r) => r.file_path))
+  return files.map((f) => {
+    const from = origins.get(f.filePath)
+    const lang = f.languages ?? from?.lang
+    return {
+      id: f.id, label: f.label, shows: f.shows, size: f.fileSize, replaceable: !account || from?.by === account,
+      langs: lang === 'MULTi' ? ['VF', f.subtitled ? 'VOSTFR' : 'VO'] : lang ? [lang] : [],
+    }
+  })
 }
 
 /** The episodes in the library (every version), with the languages their folders / names tell, else their download's
@@ -195,6 +234,13 @@ export function pickResult(results: ScriptEvent[], media: { names: string[]; yea
 
 /** The title on one site (a search result of that site, as its sheet needs it), or why not. */
 async function findOn(source: Source, media: MediaRow & { kind: LibraryKind }): Promise<Record<string, unknown>> {
+  // A film is the very one TMDB knows, or none: another of that name must never take the place of its file
+  if (media.kind === 'film') {
+    if (!media.tmdb_id) throw new NotThere('Nexus n’a pas reconnu ce film : impossible de savoir lequel prendre sur movix')
+    const id = `movix:movie:${media.tmdb_id}`
+    const d = await getDetails(id).catch((err: Error) => { throw new NotThere(`movix : ${err.message}`) })
+    return { id, source, kind: 'film', title: String(d.title || media.title), poster_url: d.poster_url ?? null, year: d.year ?? media.year }
+  }
   // movix's ids are TMDB's: no search needed when the library knows the series' id
   if (source === 'movix' && media.tmdb_id && media.tmdb_kind !== 'movie') {
     const id = `movix:tv:${media.tmdb_id}`
@@ -233,24 +279,28 @@ async function findOn(source: Source, media: MediaRow & { kind: LibraryKind }): 
   throw new NotThere(failed ? `${site} : ${failed}` : `« ${media.title} » est introuvable sur ${site}`)
 }
 
-/** GET /api/downloads/media/:id/target?source= — no source: the site the files came from. */
-export async function libraryTarget(mediaId: string, wanted?: unknown): Promise<LibraryTarget> {
+/** GET /api/downloads/media/:id/target?source= — no source: the site the files came from.
+ *  `account`: a « user » account's id, null for an admin (the files of a film it may replace). */
+export async function libraryTarget(mediaId: string, wanted?: unknown, account: string | null = null): Promise<LibraryTarget> {
   const media = await loadMedia(mediaId)
   const sources = sitesFor(media)
   if (wanted != null && wanted !== '' && !sources.includes(wanted as Source)) throw new ValidationError('Site invalide pour ce titre')
   const source = (wanted as Source | undefined) || (await originOf(media, sources)) || sources[0]
-  const library = media.kind === 'manga' ? [] : await libraryEpisodes(media)
-  const chapters = media.kind === 'manga' ? await libraryChapters(media.id, source) : []
+  const there = {
+    library: media.kind === 'serie' || media.kind === 'anime' ? await libraryEpisodes(media) : [],
+    chapters: media.kind === 'manga' ? await libraryChapters(media.id, source) : [],
+    files: media.kind === 'film' ? await libraryFiles(media.id, account) : [],
+  }
   const key = `${media.id}:${source}`
   const kept = targets.get(key)
-  if (kept && Date.now() - kept.at < KEEP_MS) return { sources, source, result: kept.result, library, chapters }
+  if (kept && Date.now() - kept.at < KEEP_MS) return { sources, source, result: kept.result, ...there }
   try {
     const result = await findOn(source, media)
     for (const [k, v] of targets) if (Date.now() - v.at >= KEEP_MS) targets.delete(k)
     targets.set(key, { at: Date.now(), result })
-    return { sources, source, result, library, chapters }
+    return { sources, source, result, ...there }
   } catch (err) {
     if (!(err instanceof NotThere)) logger.warn(`Library download ${media.id} on ${source}: ${(err as Error).message}`)
-    return { sources, source, result: null, error: err instanceof NotThere ? err.message : 'Recherche impossible pour le moment', library, chapters }
+    return { sources, source, result: null, error: err instanceof NotThere ? err.message : 'Recherche impossible pour le moment', ...there }
   }
 }

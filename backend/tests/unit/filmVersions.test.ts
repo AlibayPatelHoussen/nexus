@@ -1,4 +1,4 @@
-import { distinctLabels, languagesInName, languagesOf, qualityInName, qualityOf } from '../../src/services/filmVersions'
+import { distinctLabels, languagesInName, languagesOf, pictureShown, qualityInName, qualityOf } from '../../src/services/filmVersions'
 import type { ProbeResult } from '../../src/services/transcode'
 
 const probe = (...langs: (string | undefined)[]): ProbeResult => ({
@@ -19,6 +19,17 @@ describe('film versions: what each file is', () => {
     expect(qualityInName('Film.2010.1440p.mkv')).toBe('1440p')
     expect(qualityInName('Film.2010.1080p.mkv')).toBe('1080p')
     expect(qualityInName('Film 2010.mkv')).toBeNull()
+  })
+
+  it('the picture it really shows: what movix.py replaces it by has to be finer (the cases of test_movix.py, test_its_grade)', () => {
+    const shows = (width: number | null, height: number | null, mbits?: number, codec = 'h264') =>
+      pictureShown({ width, height, codec, bandwidth: mbits && mbits * 1e6 })
+    expect([[1920, 1080], [1920, 800], [1440, 1080], [1280, 720], [1280, 536], [864, 488], [640, 360], [3840, 1608], [2560, 1068]].map(([w, h]) => shows(w, h)))
+      .toEqual(['1080p', '1080p', '1080p', '720p', '720p', '480p', '360p', '4K', '1440p'])
+    expect(shows(null, null, 5)).toBeNull()
+    expect([shows(1920, 804, 2.2), shows(3840, 1608, 5.7, 'hevc')]).toEqual(['1080p', '4K'])
+    expect([shows(1920, 1080, 0.5), shows(1920, 1080, 0.5, 'hevc')]).toEqual(['480p', '720p'])
+    expect([shows(1280, 720, 0.9), shows(1280, 720, 0.9, 'mpeg4')]).toEqual(['720p', '480p'])
   })
 
   it('languages from the sound tracks: French + another = MULTi, French = VF, other + French subtitles = VOSTFR', () => {

@@ -182,6 +182,10 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   when the job starts: the library's file in that language — never one known to be in another —, `--replace`; a « user » account: the
   files it downloaded itself), « Toutes les saisons » (one job per season). The queue says what was obtained
   (`progress.qualities`, `items_kept`: « 3 gardés : rien de mieux sur movix », `outcome` in `QueueView.tsx`), so does the notification.
+  « Remplacer » on a library film (its page, a version's menu, a card's menu for admins; `components/media/replaceStore.ts` → `ReplaceSheet` in the shell):
+  the same `LibraryDownloadSheet`, movix only, by its TMDB id — never by name; none = no button —, with its `files` (`libraryFiles`: language, the picture
+  it really shows — `pictureShown` in `filmVersions.ts`, the twin of movix.py's `grade` —, whether this account may: `canReplaceFilm`, `replaceable`). The job's
+  `media` is the file's own id (`options.film`): that very file gives way; `filmChoice` in `pages/downloads/library.ts` says replace, add the language, or why not.
   The films site and movix move domains: `films.py` / `movix.py` keep the working address in `downloaders/data/<films|movix>_site.json`
   and follow the site themselves (`site_url()`; films: redirect, « nouvelle adresse » page, front page, addresses seen before; movix: redirect,
   else the address its official page gives — movix.online, « Nos URLs » —, never a domain that page lists as a clone or blocked,

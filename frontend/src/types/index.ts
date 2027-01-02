@@ -141,6 +141,8 @@ export interface MediaItem {
   versions?:     MediaVersion[]
   /** A series in VF and in VOSTFR: each language and how many episodes it has (« Version ») */
   versionLanguages?: { label: string; episodes: number }[]
+  /** A film's own page: this account can have a better picture put in the place of its file (« Remplacer ») */
+  replaceable?:  boolean
   createdAt:     string
   updatedAt:     string
 }

@@ -78,8 +78,10 @@ export async function startCheck(userId: string, id: unknown) {
     if (e.type === 'screen') tellUser(userId, 'check:screen', { id, image: e.image, width: e.width, height: e.height })
     else if (e.type === 'passed') {
       run.passed = passed = true
-      tellUser(userId, 'check:end', { id, ok: true, error: null })
-      told = setNeeded(false).then(tell).then(sayCheckPassed)
+      // Saved first: a page told that it passed may ask again at once
+      told = setNeeded(false)
+        .finally(() => tellUser(userId, 'check:end', { id, ok: true, error: null }))
+        .then(tell).then(sayCheckPassed)
         .catch((err: Error) => { logger.warn(`scan-manga check: ${err.message}`) })
     } else if (e.type === 'done') ok = true
     else if (e.type === 'error') error = String(e.message || 'Erreur')

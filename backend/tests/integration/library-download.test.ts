@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -7,7 +8,7 @@ import { query } from '../../src/config/database'
 import { _test, libraryKind } from '../../src/services/downloads'
 import type { DownloadRow } from '../../src/services/downloads'
 import { destFor } from '../../src/services/downloadScripts'
-import { makeToken } from '../helpers'
+import { FIXTURES, makeToken } from '../helpers'
 
 /**
  * « Télécharger » on a library title: the same title on every site (movix, OxTorrent,
@@ -50,6 +51,9 @@ elif '--details' in args:
     if name == 'comicstracker' and arg('--details') == 'comics:manga:bone_1995~t':
         out(type='details', id=arg('--details'), kind='manga', title='Bone (1995)', poster_url='https://comics-tracker.net/api/image-proxy/image/b.webp?w=600',
             langs=[{'lang': 'VF', 'label': 'VF', 'chapters': [{'n': 1, 'pages': 138, 'label': 'Tome 1', 'downloaded': True}]}])
+    elif arg('--details') == 'movix:movie:7711':
+        out(type='details', id=arg('--details'), kind='film', title='Retrouvé', year=2011, poster_url='https://image.tmdb.org/t/p/w342/r.jpg',
+            langs=[{'lang': 'VF', 'downloaded': True, 'available': True, 'more': '4K'}, {'lang': 'VOSTFR', 'downloaded': True, 'available': True, 'more': None}])
     elif arg('--details') == 'movix:tv:94605':
         out(type='details', id=arg('--details'), kind='serie', title='Arcane', poster_url='https://image.tmdb.org/t/p/w342/a.jpg', seasons=[])
     elif arg('--details') == 'movix:tv:101352':     # an Indian series: no VF anywhere, French subtitles for one episode
@@ -329,5 +333,65 @@ describe('Library « Télécharger »: every site', () => {
     expect(await folderOf({ id: 'movix:tv:1', title: 'Arcane', lang: 'VF', season: '1', episodes: [1] })).toEqual({ dest: series, folder: null })
     expect(await folderOf({ id: 'oxtorrent:serie:77-the-bear-s01', title: 'The Bear' })).toEqual({ dest: series, folder: null })
     expect(await folderOf({ id: 'movix:movie:94605', title: 'Arcane', lang: 'VF' })).toEqual({ dest: destFor('film'), folder: null })
+  })
+})
+
+describe('« Remplacer » on a film of the library', () => {
+  const other = { Authorization: `Bearer ${makeToken('user', 'access', FIXTURES.other.id)}` }
+  const films = path.join(OUT, 'films')
+  const dir = path.join(films, 'Retrouvé (2011) [tmdbid-7711]')
+  let film = ''
+  let version = ''
+  let unknown = ''
+  const targetOf = async (id: string, as = admin) => (await request(app).get(`/api/downloads/media/${id}/target`).set(as)).body.data
+  const shownTo = async (id: string, as: typeof admin) => (await request(app).get(`/api/media/${id}`).set(as)).body.data.replaceable
+
+  beforeAll(async () => {
+    // Its VF put there by hand, its VOSTFR downloaded by a « user » account then renamed (under its own id)
+    fs.mkdirSync(dir, { recursive: true })
+    const vf = path.join(dir, 'Retrouvé (2011).mp4')
+    const vostfr = path.join(dir, 'Retrouvé (2011) - VOSTFR.mp4')
+    const made = path.join(films, 'VOSTFR', 'Retrouve_2011.mp4')
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=s=1280x720:d=2', '-f', 'lavfi', '-i', 'sine=d=2', '-metadata:s:a:0', 'language=fre', vf])
+    fs.writeFileSync(vostfr, 'x')
+    const row = async (title: string, file: string, tmdb: number | null, size: number, of: string | null = null) => (await query<{ id: string }>(
+      `INSERT INTO media_items (type, title, year, tmdb_id, file_path, file_size, version_of) VALUES ('film', $1, 2011, $2, $3, $4, $5) RETURNING id`,
+      [title, tmdb, file, size, of])).rows[0].id
+    film = await row('Retrouvé', vf, 7711, 225_000)                    // (0.9 Mb/s: a real 720p)
+    version = await row('Retrouvé', vostfr, 7711, 1, film)
+    unknown = await row('Film de vacances', path.join(films, 'Vacances 2011.mp4'), null, 1)
+    await query(`INSERT INTO media_renames (batch_id, media_item_id, title, from_path, to_path, seq) VALUES (uuid_generate_v4(), $1, 'Retrouvé', $2, $3, 0)`, [version, made, vostfr])
+    await query(
+      `INSERT INTO downloads (kind, source_script, source_id, title, status, options, progress, dest_path, created_by)
+       VALUES ('film', 'movix', 'movix:movie:7711', 'Retrouvé', 'done', '{"lang": "VOSTFR"}', $1, $2, $3)`, [JSON.stringify({ files: [made] }), films, FIXTURES.user.id])
+  })
+  afterAll(async () => {
+    await query('DELETE FROM media_renames WHERE media_item_id = $1', [version])
+    await query('DELETE FROM media_items WHERE id = ANY($1::uuid[])', [[version, film, unknown]])
+  })
+
+  it('the very film on movix, found by its TMDB id, and what each of its files is', async () => {
+    const target = await targetOf(film)
+    expect(target).toMatchObject({ sources: ['movix'], source: 'movix', library: [], chapters: [], result: { id: 'movix:movie:7711', kind: 'film', title: 'Retrouvé', year: 2011 } })
+    expect(target.files).toEqual([
+      { id: film, label: 'VF · 720p', langs: ['VF'], shows: '720p', size: 225_000, replaceable: true },
+      { id: version, label: 'VOSTFR', langs: ['VOSTFR'], shows: null, size: 1, replaceable: true },
+    ])
+    expect(calls().some((c) => c[0] === 'movix' && c.includes('--search') && c.includes('Retrouvé'))).toBe(false)
+    // Opened from a version: the film
+    expect(await targetOf(version)).toEqual(target)
+    // A 720p that weighs nothing shows less than its size says
+    await query('UPDATE media_items SET file_size = 20000 WHERE id = $1', [film])
+    expect((await targetOf(film)).files[0]).toMatchObject({ label: 'VF · 720p', shows: '360p' })
+  })
+
+  it('the button: an admin everywhere, a « user » account on what it downloaded', async () => {
+    expect([await shownTo(film, admin), await shownTo(film, user), await shownTo(film, other)]).toEqual([true, true, undefined])
+    expect((await targetOf(film, user)).files.map((f: { replaceable: boolean }) => f.replaceable)).toEqual([false, true])
+  })
+
+  it('a film TMDB does not know: nothing can take its place, not even a film of that name', async () => {
+    expect(await shownTo(unknown, admin)).toBeUndefined()
+    expect(await targetOf(unknown)).toMatchObject({ result: null, error: 'Nexus n’a pas reconnu ce film : impossible de savoir lequel prendre sur movix' })
   })
 })
