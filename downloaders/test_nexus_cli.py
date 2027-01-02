@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -580,6 +581,17 @@ class HlsDownload(unittest.TestCase):
                         "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "vod", "-var_stream_map", "v:0,agroup:s a:0,agroup:s",
                         "-hls_segment_filename", "%v_%03d.ts", "%v.m3u8"], cwd=late, check=True)
 
+        # An episode of a minute: « film » with its two sounds, the second one starting 0.4 s after the picture; « copy », the same
+        # pictures put in a file by another site, a bit smaller
+        for name, kbps in (("film", 300), ("copy", 280)):
+            d = Path(root, name)
+            d.mkdir()
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24,noise=alls=20:allf=t",
+                            "-f", "lavfi", "-i", "sine=frequency=440", "-itsoffset", "0.4", "-f", "lavfi", "-i", "sine=frequency=880", "-t", "60",
+                            "-map", "0:v", "-map", "1:a", "-map", "2:a", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", f"{kbps}k", "-g", "48",
+                            "-c:a", "aac", "-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod", "-var_stream_map", "v:0,agroup:s a:0,agroup:s a:1,agroup:s",
+                            "-hls_segment_filename", "%v_%03d.ts", "%v.m3u8"], cwd=d, check=True)
+
         one = Path(root, "one")              # every piece in one file, its head too
         one.mkdir()
         subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10", "-t", "12", "-c:v", "libx264", "-g", "10",
@@ -785,6 +797,58 @@ class HlsDownload(unittest.TestCase):
         self.assertTrue(res)
         (_, picture, _), (_, sound, _) = self.streams(out)
         self.assertAlmostEqual(sound - picture, 0.5, delta=0.06)
+
+    def film(self, name, sound, out=None, fmt="mp4"):
+        """An episode downloaded with one of its sounds (the 1st or the 2nd)."""
+        res, out, _ = self.download(f"/{name}/0.m3u8", out=out, more_inputs=[f"{self.base}/{name}/{sound}.m3u8"],
+                                    output_args=["-map", "0:v:0", "-map", "1:a:0"], fmt=fmt)
+        self.assertTrue(res)
+        return out
+
+    def same(self, path, name, sound=2):
+        return nexus_cli.same_video(path, f"{self.base}/{name}/0.m3u8", f"{self.base}/{name}/{sound}.m3u8", {"Referer": "https://player.example/"})
+
+    def test_a_file_is_the_video_of_a_stream_or_not(self):
+        """One size, one length: only the weight of its pictures tells a copy from another, whose sound would slip."""
+        there = self.film("film", 1)
+        start = [x[1] for x in self.streams(there)]
+        before = len(self.hits)
+        late = self.same(there, "film")
+        # The second of the file that sound starts at: 0.4 s after the picture
+        self.assertAlmostEqual(late - start[0], 0.4, delta=0.03)
+        fetched = [h for h in self.hits[before:] if h.endswith(".ts")]
+        self.assertLessEqual(len(fetched), 5)                        # a few pieces of it, not the episode
+        self.assertIsNone(self.same(there, "copy"))
+        self.assertIsNone(self.same(there, "gone"))
+        # In another container too
+        self.assertAlmostEqual(self.same(self.film("film", 1, out=Path(tempfile.mkdtemp(dir=self.root), ".part-film.mkv"), fmt="matroska"), "film") or 0,
+                               late, delta=0.03)
+
+    def test_a_sound_put_in_the_file_there(self):
+        there, out = self.film("film", 1), Path(tempfile.mkdtemp(dir=self.root), "both.mp4")
+        res, sound, _ = self.download("/film/2.m3u8", out=out.with_name("sound.m4a"))
+        late, old, nexus_cli._OUT = self.same(there, "film"), nexus_cli._OUT, io.StringIO()
+        try:
+            self.assertTrue(nexus_cli.ffmpeg_download(there, out, "Film", more_inputs=[sound], late=late, output_args=["-map", "0:v:0", "-map", "0:a:0", "-map", "1:a:0"]))
+        finally:
+            nexus_cli._OUT = old
+        (_, picture, _), (_, first, _), (_, second, _) = self.streams(out)
+        self.assertAlmostEqual(second - picture, 0.4, delta=0.03)
+        self.assertAlmostEqual(first - picture, 0, delta=0.05)
+
+    def test_two_files_of_one_video(self):
+        vf, vo, copy = self.film("film", 1), self.film("film", 2), self.film("copy", 2)
+        self.assertAlmostEqual(nexus_cli.same_film(vf, vo), 0, delta=0.03)
+        self.assertIsNone(nexus_cli.same_film(vf, copy))
+        self.assertIsNone(nexus_cli.same_film(vf, Path(self.root, "gone.mp4")))
+
+    def test_pictures_that_say_nothing(self):
+        weigh = random.Random(1)
+        heavy = [(i / 24, weigh.randint(1600, 9000)) for i in range(200)]
+        self.assertAlmostEqual(nexus_cli.same_pictures([(s + 10, n) for s, n in heavy[50:90]], heavy), -10)
+        self.assertAlmostEqual(nexus_cli.same_pictures([(s, n + 6) for s, n in heavy[50:90]], heavy), 0)          # what MPEG-TS adds
+        self.assertIsNone(nexus_cli.same_pictures([(s, n + 200) for s, n in heavy[50:90]], heavy))
+        self.assertIsNone(nexus_cli.same_pictures([(s, 40) for s, _ in heavy[:90]], [(s, 40) for s, _ in heavy]))  # a black screen
 
     def test_pieces_of_another_stream_are_never_mixed_in(self):
         """The first source stops on the way, the next one has pieces of the same names: a film made of both."""

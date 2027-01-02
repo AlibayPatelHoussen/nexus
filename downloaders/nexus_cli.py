@@ -129,6 +129,8 @@ def parser(description: str) -> argparse.ArgumentParser:
     p.add_argument("--quality", choices=("1080p", "max"), default="1080p", help="movix: « max » takes a 4K / 1440p the title has (1080p otherwise)")
     p.add_argument("--replace", metavar="JSON", help="movix: the files there that a better picture replaces, by episode ({\"5\": \"/…/S07E05.mp4\"}; "
                    "a film: {\"film\": \"/…/Film.mp4\"})")
+    p.add_argument("--others", metavar="JSON", help="movix: the files there of the episodes in other languages, which this one joins: "
+                   "{\"5\": [[\"/…/S07E05.mp4\", \"VF\", true]]} (true: it may go once another one has its language)")
     p.add_argument("--limit", type=int, default=0)
     return p
 
@@ -479,12 +481,13 @@ PLAYER_GONE = re.compile(
     r"(?:n.existe|n.est) (?:pas|plus) disponible|n.existe (?:pas|plus)|a [ée]t[ée] supprim[ée]e?", re.I)
 
 
-def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_input=(), more_inputs=(), output_args=(), fmt="mp4"):
+def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_input=(), more_inputs=(), output_args=(), fmt="mp4", late=None):
     """ffmpeg -i <m3u8> -c copy <output>, with progress lines. True when the file is written. NoRoom: it does not fit.
     more_inputs: other streams read with the same headers (an audio track apart), taken by output_args (-map…).
-    fmt: the container written (« matroska » for a film kept in its .mkv)."""
+    fmt: the container written (« matroska » for a film kept in its .mkv). late: the seconds to add to the clock of more_inputs for it to
+    be the first one's (same_video, same_film); None: each one starts at zero."""
     duration, codec = _length_and_codec(input_url, headers_arg)
-    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y"]
+    cmd = ["ffmpeg", *(["-copyts"] if late is not None else []), "-hide_banner", "-nostats", "-loglevel", "error", "-y"]
 
     def source(url):
         args = ["-headers", headers_arg] if headers_arg else []
@@ -496,7 +499,7 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
         return args + ["-rw_timeout", str(FFMPEG_RW_TIMEOUT_S * 1_000_000)]
     cmd += source(input_url) + list(extra_before_input) + ["-i", input_url]
     for url in more_inputs:
-        cmd += source(url) + ["-i", url]
+        cmd += source(url) + (["-itsoffset", f"{late:.6f}"] if late is not None else []) + ["-i", url]
     cmd += list(output_args) + ["-c", "copy", *_hevc_args(codec, fmt), "-progress", "pipe:1", "-f", fmt, str(output)]
     t0 = time.monotonic()
     throttle = Throttle()
@@ -535,7 +538,9 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
     proc.wait()
     done = proc.returncode == 0 and Path(output).exists() and Path(output).stat().st_size > 0
     # A segment that never comes (the timeout above) ends the stream there, and ffmpeg says « done »:
-    # a film cut in the middle must not count as downloaded
+    # a film cut in the middle must not count as downloaded. (A kept clock: ffmpeg counts from its first report)
+    if late is not None:
+        out_time = probe_duration(output) or 0.0
     if done and duration and out_time < duration * 0.95:
         print(f"ffmpeg: stopped at {out_time:.0f} s of {duration:.0f} s (the host stopped answering)")
         return False
@@ -948,17 +953,16 @@ def hls_download(url, output, item, headers=None, workers=HLS_WORKERS, more_inpu
         return False
 
     emit("progress", item="Assemblage de la vidéo…", percent=100)
-    local = ("-allowed_extensions", "ALL", "-protocol_whitelist", "file,crypto")
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y"]
     for folder, entries in zip(folders, inputs):
         (folder / "local.m3u8").write_text(hls_local_playlist(entries), encoding="utf-8")
-        cmd += [*local, "-i", str(folder / "local.m3u8")]
+        cmd += [*_LOCAL, "-i", str(folder / "local.m3u8")]
     # Picture and sound apart start where their first pieces say: together only on the same clock (ffmpeg starts each
     # input at zero). A clock that jumps (a discontinuity) is put right by ffmpeg, which it does not do for a kept one
     if len(inputs) > 1 and not any(e == ("line", "#EXT-X-DISCONTINUITY") for entries in inputs for e in entries):
         cmd[1:1] = ["-copyts"]
         output_args = [*output_args, "-avoid_negative_ts", "make_zero"]
-    codec = _length_and_codec(work / "local.m3u8", before=local)[1]
+    codec = _length_and_codec(work / "local.m3u8", before=_LOCAL)[1]
     cmd += [*output_args, "-c", "copy", *_hevc_args(codec, fmt), "-f", fmt, str(output)]
     try:
         done = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=sys.stderr).returncode == 0
@@ -968,6 +972,138 @@ def hls_download(url, output, item, headers=None, workers=HLS_WORKERS, more_inpu
     done = done and output.exists() and output.stat().st_size > 0
     shutil.rmtree(work, ignore_errors=True)
     return done
+
+
+# ── One video or another ─────────────────────────────────────────────────────
+# « Same size, same length » is also true of the copies two sites made of one episode: a sound taken with one would slip on
+# the other. Copies of one stream have the same pictures, each of the same weight, but for the few bytes a container adds to it.
+
+SAME_BYTES, SAME_SHARE = 48, 0.01       # what those marks are, at most
+HEAD = 400                              # …with what one picture in ten, that stands by itself, carries of its stream's head
+HEAVY, ENOUGH = 1500, 12                # as many pictures of that weight tell a video from another (a black screen says nothing)
+LOOKED_AT = (0.5, 0.25, 0.75, 0.4, 0.6)  # where, in the order they are tried: two places must agree
+_LOCAL = ("-allowed_extensions", "ALL", "-protocol_whitelist", "file,crypto")
+
+
+def _packets(source, stream, part="", before=()):
+    """[(second, bytes)] of the packets of one stream of a file, in the order they are written."""
+    out = []
+    for line in _ffprobe(source, "packet=pts_time,size", before=(
+            *before, "-select_streams", stream, *(("-read_intervals", part) if part else ()), "-of", "csv=p=0")).splitlines():
+        try:
+            second, size = line.split(",")[:2]
+            out.append((float(second), int(size)))
+        except ValueError:              # a picture without its time
+            return []
+    return out
+
+
+def picture_weights(path, start, seconds):
+    """[(second, bytes)] of the pictures of a part of a video: from the last one before `start` that stands by itself."""
+    return _packets(path, "v:0", f"{max(start, 0):.3f}%+{seconds:.3f}")
+
+
+def same_pictures(few, many):
+    """Where the pictures `few` are among `many`: the seconds from one clock to the other. None when they are not, or weigh too
+    little to say."""
+    if sum(size > HEAVY for _, size in few) < ENOUGH:
+        return None
+    found = []
+    for k in range(len(many) - len(few) + 1):
+        others = whole = 0
+        for i, (_, size) in enumerate(few):
+            differ = abs(size - many[k + i][1])
+            others, whole = others + (differ > max(SAME_BYTES, size * SAME_SHARE)), whole + differ
+            if (differ > HEAD and differ > size * SAME_SHARE) or others * 10 > len(few):
+                break
+        else:
+            found.append((whole, many[k][0] - few[0][0]))
+    return min(found)[1] if found else None
+
+
+def _clock(path, seconds, pictures):
+    """What to add to a clock for it to be that of `path`, a video of that length, when two places of it say the same. pictures(at): the
+    pictures the other video has from second `at` of the film on, and that second on its clock."""
+    said = None
+    for share in LOOKED_AT if seconds else ():
+        few, at = pictures(seconds * share)
+        if not few:
+            return None                 # it does not answer: nothing is sure
+        around = seconds * share + few[0][0] - at       # (the film's second they are at, give or take a piece)
+        shift = same_pictures(few, picture_weights(path, around - 15, few[-1][0] - few[0][0] + 30))
+        if shift is None and sum(size > HEAVY for _, size in few) < ENOUGH:
+            continue                    # a still picture says nothing: elsewhere
+        if shift is None or (said is not None and abs(shift - said) > 0.02):
+            return None
+        if said is not None:
+            return said
+        said = shift
+    return None
+
+
+def same_film(path, other):
+    """The seconds to add to the clock of a file for it to be that of `path`, when both are the same video for sure; else None."""
+    return _clock(path, probe_duration(path), lambda at: (picture_weights(other, at, 4), at))
+
+
+def _hls_part(entries, at, pieces=2):
+    """(the playlist's entries of a few pieces of a stream from second `at` on, with what they are read by, the second they start at)."""
+    now, seconds, start, number, head, part = 0.0, 0.0, 0.0, 0, {}, []
+    for e in entries:
+        if e[0] == "line":
+            name, _, said = e[1].partition(":")
+            if name == "#EXTINF":
+                seconds = float(said.split(",")[0])
+            elif name == "#EXT-X-MEDIA-SEQUENCE":
+                number = int(said)
+        elif e[0] == "seg":
+            if part or now + seconds > at:
+                if not part:            # (a key that says no more is used with the number of its piece)
+                    start, part = now, [("line", "#EXTM3U"), ("line", "#EXT-X-TARGETDURATION:60"), ("line", f"#EXT-X-MEDIA-SEQUENCE:{number}"), *head.values()]
+                part += [("line", f"#EXTINF:{seconds},"), e]
+                pieces -= 1
+                if not pieces:
+                    break
+            now, number = now + seconds, number + 1
+        else:
+            head[e[0]] = e
+            if part:
+                part.append(e)
+    return [*part, ("line", "#EXT-X-ENDLIST")] if part else [], start
+
+
+def _hls_packets(entries, headers, at, stream, pieces):
+    """(the packets of a few pieces of a stream from second `at` on, the second the first piece starts at)."""
+    import tempfile
+    part, start = _hls_part(entries, at, pieces)
+    with tempfile.TemporaryDirectory(prefix="nexus-") as d:
+        for name, src, span in _hls_files(part):
+            _hls_save(Path(d) / name, src, headers, span, HLS_MAX_KEY if name.startswith("key") else HLS_MAX_SEGMENT)
+        local = Path(d) / "local.m3u8"
+        local.write_text(hls_local_playlist(part), encoding="utf-8")
+        return _packets(local, stream, before=_LOCAL), start
+
+
+def same_video(path, url, sound, headers, texts=None):
+    """When a file is the video of a stream for sure: the second of the file a sound of that stream (its playlist, apart) begins at; else
+    None. A few pieces are fetched for it. texts: hls_download's."""
+    try:
+        video, voice = _hls_entries(url, headers, texts), _hls_entries(sound, headers, texts)
+        if not video or not voice:
+            return None
+
+        def pictures(at):
+            found, start = _hls_packets(video, headers, at, "v:0", 2)
+            # (the last ones may be cut with their piece)
+            return found[:-3], found[0][0] + at - start if found else 0
+        clock = _clock(path, probe_duration(path), pictures)
+        if clock is None:
+            return None
+        first = _hls_packets(voice, headers, 0, "a:0", 1)[0]
+        return first[0][0] + clock if first else None
+    except Exception as e:
+        print(f"même vidéo ? {e}")
+        return None
 
 
 def http_download(session, url, output, item, headers=None, timeout=30):

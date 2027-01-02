@@ -51,6 +51,8 @@ class NoNetwork:
     public_url = staticmethod(lambda *a: True)
     hls_download = staticmethod(lambda *a, **k: None)             # left to ffmpeg
     probe_picture = staticmethod(lambda *a, **k: None)
+    same_video = staticmethod(lambda *a: 0.0)                     # what looks the same is
+    same_film = staticmethod(lambda *a: 0.0)
 
 
 class Answers:
@@ -648,6 +650,7 @@ stream-0.m3u8
 """
 HOME = "https://vodix.top/media/9ph/e1f/tok/"
 BASE = HOME + "index.m3u8?v=0"
+SRT = "1\n00:00:01,000 --> 00:00:02,000\nSalut\n"
 
 
 def vtt(n, lang="Réplique"):
@@ -1565,7 +1568,9 @@ class NexusMode(unittest.TestCase):
         langs, seasons = self.series(title_players=players, _api=lists)      # both seasons have a list: nothing sampled
         self.assertEqual((langs, seasons[0], len(asked)), (["VOSTFR"], [(1, ["VOSTFR"], True), (2, None, True)], 2))
 
-    def download(self, id_, lang, title, there=(), replace={}, **args):
+    env = {}
+
+    def download(self, id_, lang, title, there=(), replace={}, others={}, goes=True, **args):
         asked = []
 
         async def one(part, final, asked_lang, ref, original, item, both=False, runtime=None, out=True, **how):
@@ -1577,14 +1582,15 @@ class NexusMode(unittest.TestCase):
                 f.write(b"better")
         mx = self.names(download_title=one, get_episodes=lambda _, s: [
             {"num": 1, "title": "E01 - Gram Panchayat Phulera", "air_date": "2020-04-03", "runtime": 34},
-            {"num": 2, "title": "E02 - Épisode 2", "air_date": "2099-01-01"}])
+            {"num": 2, "title": "E02 - Épisode 2", "air_date": "2099-01-01"}], **self.env)
         for path in there:                                       # the files of the library
             os.makedirs(os.path.dirname(os.path.join(self.d, path)), exist_ok=True)
             with open(os.path.join(self.d, path), "wb") as f:
                 f.write(b"old")
         replace = {k: p if os.path.isabs(p) else os.path.join(self.d, p) for k, p in replace.items()}
+        others = {"1": [[os.path.join(self.d, p), said, goes] for p, said in others.items()]}
         args = types.SimpleNamespace(**{"download": id_, "lang": lang, "dest": self.d, "season": None, "episodes": None, "folder": None,
-                                        "quality": "1080p", "replace": replace and json.dumps(replace), **args})
+                                        "quality": "1080p", "replace": replace and json.dumps(replace), "others": json.dumps(others), **args})
         lines, code = self.lines(lambda: asyncio.run(mx["json_download"](args)))
         files = sorted(os.path.relpath(os.path.join(r, f), self.d) for r, _, fs in os.walk(self.d) for f in fs if not f.startswith("."))
         return asked, [l for l in lines if l["type"] != "progress"], files, code
@@ -1594,7 +1600,7 @@ class NexusMode(unittest.TestCase):
         self.assertEqual(asked, [("VOSTA", (7, None, None), "hi", "Panchayat (2020)", True, None, True)])
         self.assertEqual((files, code, lines[-1]["ok"]), (["VOSTA/Panchayat_2020.mp4"], 0, 1))
         asked, lines, files, code = self.download("movix:tv:101352", "vosta", None, season="1", episodes="1")
-        self.assertEqual(asked, [("VOSTA", (101352, 1, 1), "hi", "S01E01", False, 34, True)])
+        self.assertEqual(asked, [("VOSTA", (101352, 1, 1), "hi", "S01E01", True, 34, True)])           # (its other sound too)
         self.assertEqual((files, code), (["Panchayat/VOSTA/Saison_1/E01_-_Gram_Panchayat_Phulera.mp4"], 0))
 
     def content(self, path):
@@ -1635,6 +1641,101 @@ class NexusMode(unittest.TestCase):
         old = "VF/Panchayat_2020.avi"
         _, lines, files, _ = self.download("movix:movie:7", "VF", None, there=[old], replace={"film": old})
         self.assertEqual((files, self.how["fmt"]), (["VF/Panchayat_2020.mp4"], "mp4"))
+
+    # One file per episode, whatever its languages (owner, January 2027: 1.4 GB for the VF and as much for the VOSTFR)
+
+    VF, VOSTFR = "Panchayat [tmdbid-7]/VF/Saison_1/E01.mp4", "Panchayat [tmdbid-7]/VOSTFR/Saison_1/E01.mp4"
+    SUBS = VF.replace(".mp4", ".fr.srt")
+
+    def join(self, lang, there, answer, title="Rien de mieux sur movix", holds={}, after=("fre", "eng"), **args):
+        """An episode asked in `lang` with the files `there`. answer: add_language's, a path or why not; holds: {path: the sounds of the
+        file} (else what Nexus says of it), `after`: those of the file it was added to."""
+        now = dict(holds)
+        self.joined = []
+
+        async def add(watch_url, existing, asked, original, ref, item, more=(), top=False, told=None, beside=None):
+            short = lambda p: p and os.path.relpath(p, self.d)
+            self.joined.append((short(existing), asked, told, beside and (short(beside[0]), beside[1])))
+            self.more, self.watch = more, (watch_url, ref, top)
+            if isinstance(answer, tuple):
+                return answer
+            now[answer] = after
+            return os.path.join(self.d, answer), None
+        stream = {"sources": [{"name": "MULTI 720p", "url": "https://pur.example/s/1/1"}, {"name": "VF 720p", "url": "https://pur.example/vf"}]}
+        self.env = {"add_language": add, "probe_film": lambda path: {"audio": now.get(os.path.relpath(path, self.d), [None]), "subs": []},
+                    "_api": lambda path, params=None: stream if "purstream" in path else None}
+        try:
+            return self.download("movix:tv:7", lang, title, season="1", episodes="1", there=there, **{"folder": "Panchayat [tmdbid-7]", **args})
+        finally:
+            self.env = {}
+
+    def test_a_language_joins_the_file_there(self):
+        asked, lines, files, code = self.join("VOSTFR", [self.VF], self.VF, others={self.VF: "VF"})
+        self.assertEqual((asked, self.joined, files, code), ([], [(self.VF, "VOSTFR", "VF", None)], [self.VF], 0))
+        self.assertEqual([(l["type"], l.get("joined")) for l in lines], [("item_start", None), ("item_done", True), ("done", None)])
+        # purstream's stream with both sounds, then Vodix's page if it must be
+        self.assertEqual([x[:2] for x in self.more], [("https://pur.example/s/1/1", "MULTI")])
+        self.assertEqual(self.watch, ("https://movix.ninja/watch/tv/7/s/1/e/1", (7, 1, 1), False))
+        # Nothing has both, with as good a picture: a file of its own; no room, a host that stopped: said
+        asked, lines, files, code = self.join("VOSTFR", [self.VF], (None, None), title=None, others={self.VF: "VF"})
+        self.assertEqual((len(asked), len(files), code), (1, 2, 0))
+        asked, lines, files, code = self.join("VOSTA", [self.VF], (None, "Pas assez de place"), others={self.VF: "VF"})
+        self.assertEqual((asked, lines[1]["type"], lines[1]["message"], code), ([], "error", "Pas assez de place", 2))
+
+    def test_a_file_that_has_the_language_already(self):
+        ask = {"others": {self.VF: "MULTi"}, "holds": {self.VF: ["fre", "eng"]}}
+        self.join("VOSTFR", [self.VF], self.VF, **ask)
+        self.assertEqual(len(self.joined), 1)                                    # its VO, not its subtitles
+        _, lines, _, code = self.join("VOSTFR", [self.VF, self.SUBS], self.VF, **ask)
+        self.assertEqual((self.joined, code, lines[0]["type"], lines[0]["reason"], os.path.relpath(lines[0]["path"], self.d)),
+                         ([], 0, "item_skipped", "exists", self.VF))
+
+    def test_what_the_script_has_just_made(self):
+        # The library does not know it yet
+        made = "Panchayat/VF/Saison_1/E01_-_Gram_Panchayat_Phulera.mp4"
+        self.join("VOSTFR", [made], made, folder=None)
+        self.assertEqual(self.joined, [(made, "VOSTFR", "VF", None)])
+
+    def test_two_files_become_one(self):
+        both = [self.VF, self.SUBS, self.VOSTFR, self.VOSTFR.replace(".mp4", ".fr.default.srt")]
+        ask = {"replace": {"1": self.VF}, "others": {self.VOSTFR: "VOSTFR"}}
+        asked, lines, files, code = self.join("VF", both, self.VF, **ask)
+        self.assertEqual((asked, self.joined, code), ([], [(self.VF, "VOSTFR", "VF", (self.VOSTFR, "VOSTFR"))], 0))
+        self.assertEqual([(l["type"], l.get("joined")) for l in lines[1:2]], [("item_done", True)])
+        self.assertEqual(files, [self.SUBS, self.VF])
+        self.assertFalse(os.path.exists(os.path.join(self.d, "Panchayat [tmdbid-7]/VOSTFR")))                 # nor its empty folders
+        # What the new one holds is read before the other goes: without its VO, both stay
+        asked, lines, files, _ = self.join("VF", both, self.VF, after=["fre"], **ask)
+        self.assertEqual((files, lines[1]["type"], lines[1]["reason"]), (sorted(both), "item_skipped", "best"))
+        # Nothing to make one of: as before, the VF alone is looked for in a better picture
+        asked, lines, files, _ = self.join("VF", both, (None, None), title=None, **ask)
+        self.assertEqual((len(asked), files, self.content(self.VF), self.content(self.VOSTFR)), (1, sorted(both), b"better", b"old"))
+        # The finest stays, with the language of the other
+        finer = lambda path, *a: {**video("1920x1080" if "VOSTFR" in str(path) else "640x360")[0], "duration": 1200.0, "audio": [None]}
+        with mock.patch.object(nexus_cli, "probe_picture", finer):
+            _, _, files, _ = self.join("VF", both, self.VOSTFR, **ask)
+        self.assertEqual(self.joined, [(self.VOSTFR, "VF", "VOSTFR", (self.VF, "VF"))])
+        self.assertEqual(files, sorted(both[2:]))
+
+    def test_a_file_the_other_makes_needless(self):
+        # The one there has both: the VOSTFR beside it goes, then a finer picture is looked for
+        both = [self.VF, self.SUBS, self.VOSTFR]
+        ask = {"replace": {"1": self.VF}, "others": {self.VOSTFR: "VOSTFR"}, "holds": {self.VF: ["fre", "eng"]}}
+        asked, lines, files, code = self.join("VF", both, (None, None), **ask)
+        self.assertEqual((self.joined, files, len(asked), code), ([], [self.SUBS, self.VF], 1, 0))
+        self.assertEqual((lines[1]["type"], lines[1]["joined"], self.how["beat"]["both"]), ("item_done", True, True))
+        # Another account's file never goes
+        asked, lines, files, code = self.join("VF", both, (None, None), goes=False, **ask)
+        self.assertEqual((files, lines[1]["type"]), (sorted(both), "item_skipped"))
+
+    def test_only_files_of_the_library_are_joined(self):
+        mx = self.names()
+        for text in ('[1]', '{', '{"1": 3}', '{"1": [["/etc/x.mp4", "VF", true]]}', '{"x": []}', json.dumps({"1": [[f"{self.d}/a.mp4", 3, True]]}),
+                     json.dumps({"1": [[f"{self.d}/../x.mp4", "VF", True]]}), json.dumps({"1": [[f"{self.d}/a.txt", "VF", True]]})):
+            with self.assertRaises(SystemExit, msg=text):
+                self.lines(lambda: mx["_others"](text, self.d))
+        gone = json.dumps({"1": [[f"{self.d}/gone.mp4", "VF", True]]})
+        self.assertEqual((mx["_others"](gone, self.d), mx["_others"](None, self.d)), ({1: []}, {}))
 
     def test_only_files_of_the_library_are_replaced(self):
         outside = tempfile.mkdtemp()
@@ -1716,16 +1817,20 @@ class OneFilePerFilm(unittest.TestCase):
         self.assertEqual(sc["_iso3"]("en"), "eng")
         self.assertIsNone(sc["_iso3"]("und"))
 
-    def flow(self, existing, info, lang, streams=(BASE,), files=None, subs_site=None, free=100 * 10 ** 9, **args):
-        calls = []
+    def flow(self, existing, info, lang, streams=(BASE,), files=None, subs_site=None, free=100 * 10 ** 9, same=True, labels=None, late=0.25, ref=(155, None, None),
+             **args):
+        calls, self.opened = [], 0
         formats = self.formats = []
 
         class Cli(NoNetwork):
             probe_picture = staticmethod(lambda path, *a: {k: info.get(k) for k in ("width", "height", "codec")} if info.get("width") else None)
 
+            same_video = staticmethod(lambda path, url, sound, *a: late if same and url.endswith("stream-0.m3u8") else None)
+
             @staticmethod
-            def ffmpeg_download(url, part, item, headers, more_inputs=(), output_args=(), fmt="mp4"):
+            def ffmpeg_download(url, part, item, headers, more_inputs=(), output_args=(), fmt="mp4", late=None):
                 calls.append((url, list(more_inputs), list(output_args)))
+                self.late = late
                 formats.append(fmt)
                 with open(part, "wb") as f:
                     f.write(b"both")
@@ -1733,20 +1838,25 @@ class OneFilePerFilm(unittest.TestCase):
 
         async def streams_of(url, original, wanted):
             self.wanted = wanted
+            self.opened += 1
             return [(u, "MULTI") for u in streams]
+
+        async def nobody_s(*_):
+            return None
         wing = []
         files = files if files is not None else {
             BASE: MASTER, "https://vodix.top/media/9ph/e1f/tok/stream-0.m3u8": "#EXTM3U\n" + "#EXTINF:6.0,\ns\n" * 1522,
             "https://vodix.top/media/9ph/e1f/tok/subtitles.json":
                 json.dumps([{"label": "VFF Full (texte)", "language": "fre", "format": "text", "url": "sub-2.vtt"}]),
             "https://vodix.top/media/9ph/e1f/tok/sub-2.vtt": vtt(30)}
-        sc = movix(vodix_streams=streams_of, nexus_cli=Cli, probe_film=lambda p: info, step=lambda *a: None,
-                   site_subtitles=lambda *a, **k: wing.append((a, k)) or subs_site)
+        labels = ({"MULTI": ["4K"]} if streams else {}) if labels is None else labels
+        sc = movix(vodix_streams=streams_of, nexus_cli=Cli, probe_film=lambda p: info, step=lambda *a: None, vodix_labels=lambda *a: labels,
+                   site_subtitles=lambda *a, **k: wing.append((a, k)) or subs_site, player_subtitles=nobody_s)
         fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
         # (`free`: not the disk of this computer, MASTER's film weighs 7.5 GB)
         with mock.patch.object(shutil, "disk_usage", return_value=types.SimpleNamespace(free=free)):
             out = asyncio.run(sc["add_language"]("https://movix.ninja/watch/movie/155", existing, lang, "en",
-                                                 (155, None, None), "The Dark Knight (2008)", fetch, **args))
+                                                 ref, "The Dark Knight (2008)", fetch, **args))
         return out, calls, wing
 
     def test_vf_joins_the_vodix_vo_there_only_its_sound_downloaded(self):
@@ -1759,13 +1869,31 @@ class OneFilePerFilm(unittest.TestCase):
         self.assertEqual(calls[1][0], film)                                                     # put in the file there
         self.assertEqual(calls[1][2], ["-map", "0:v:0",
                                        "-map", "1:a:0", "-metadata:s:a:0", "language=fre", "-disposition:a:0", "default",
-                                       "-map", "0:a:0", "-metadata:s:a:1", "language=eng", "-disposition:a:1", "0"])
-        self.assertEqual(len(calls), 2)                                                         # no video downloaded
+                                       "-map", "0:a:0", "-metadata:s:a:1", "language=eng", "-disposition:a:1", "0", "-map", "0:s?"])
+        self.assertEqual((len(calls), self.late), (2, 0.25))                                    # no video downloaded; the sound at its place
         with open(film, "rb") as f:
             self.assertEqual(f.read(), b"both")
         self.assertFalse(os.path.exists(subs))                                                  # not shown with the French sound
         self.assertTrue(os.path.exists(subs.replace(".fr.default.srt", ".fr.srt")))
         self.assertEqual([n for n in os.listdir(os.path.dirname(film)) if n.startswith(".")], [])
+
+    def test_an_episode_goes_on_in_the_language_it_had(self):
+        # The sound asked comes second: nothing changes for those who watch the series in the other one
+        there = {"duration": 9133.0, "codec": "hevc", "width": 3840, "height": 2160, "audio": [None]}
+        order = lambda args: [x[len("language="):] for x in args if x.startswith("language=")]
+        vf = self.touch("Dark/VF/Saison_1/E01.mp4", b"vf")
+        (path, why), calls, _ = self.flow(vf, there, "VOSTFR", ref=(1, 1, 1), told="VF")
+        self.assertEqual((path, why, order(calls[1][2]), calls[1][2][-4:]), (vf, None, ["fre", "eng"], ["-disposition:a:1", "0", "-map", "0:s?"]))
+        self.assertTrue(os.path.exists(vf.replace(".mp4", ".fr.srt")))
+        # The whole again: the same. (Its only sound says « eng », the folder VF: a French dub all the same)
+        (path, _), calls, _ = self.flow(vf, {**there, "audio": ["eng"], "height": 1600}, "VOSTFR", ref=(1, 1, 1), told="VF")
+        self.assertEqual((path, len(calls), order(calls[0][2])), (vf, 1, ["fre", "eng"]))
+        vo = self.touch("Dark/VOSTFR/Saison_1/E01.mp4", b"vo")
+        (path, _), calls, _ = self.flow(vo, {**there, "height": 1600}, "VF", ref=(1, 1, 1), told="VOSTFR")
+        self.assertEqual((path, order(calls[0][2])), (vo, ["eng", "fre"]))
+        # Its subtitles were written on the picture: the ones of the new video are needed, else it is left as it is
+        pages = {BASE: MASTER, HOME + "stream-0.m3u8": "#EXTM3U\n#EXTINF:9132,\ns\n"}
+        self.assertEqual(self.flow(vo, {**there, "height": 1600}, "VF", ref=(1, 1, 1), told="VOSTFR", files=pages)[:2], ((None, None), []))
 
     def test_vostfr_retakes_a_film_from_another_player_with_both_sounds(self):
         film = self.touch("VF/the_dark_knight_2008.mp4", b"vf")
@@ -1784,7 +1912,7 @@ class OneFilePerFilm(unittest.TestCase):
         film = self.touch("VF/the_dark_knight_2008.mp4", b"vf")
         other = {"duration": 9120.0, "codec": "h264", "width": 1920, "height": 800, "audio": [None]}
         (path, why), calls, _ = self.flow(film, other, "VOSTFR", free=7.5 * 10 ** 9)
-        self.assertEqual((path, why), (None, "Pas assez de place sur le disque pour reprendre le film avec les deux langues"))
+        self.assertEqual((path, why), (None, "Pas assez de place sur le disque pour reprendre la vidéo avec les deux langues"))
         self.assertEqual(calls, [])
         with open(film, "rb") as f:
             self.assertEqual(f.read(), b"vf")
@@ -1797,6 +1925,20 @@ class OneFilePerFilm(unittest.TestCase):
         pages = {BASE: hd, HOME + "stream-0.m3u8": "#EXTM3U\n#EXTINF:6990,\ns\n", HOME + "subtitles.json": TheSoundAsked.FRENCH, HOME + "sub-2.vtt": vtt(30)}
         self.assertEqual(self.flow(film, uhd, "VOSTFR", files=pages)[:2], ((None, None), []))
         self.assertEqual(self.wanted[0], "4K")                          # …its 4K is asked for
+        # Nor another cut: a file of two episodes, a longer version
+        two = {**uhd, "width": 1280, "height": 720, "duration": 14000.0}
+        self.assertEqual(self.flow(film, two, "VOSTFR", files=pages)[:2], ((None, None), []))
+
+    def test_what_looks_the_same_may_not_be(self):
+        # Two copies of a film, of one size and one length: the sound of one would slip on the other
+        film = self.touch("VF/film_2008.mp4", b"vf")
+        twin = {"duration": 9132.0, "codec": "hevc", "width": 3840, "height": 2160, "audio": ["fre"]}
+        (path, why), calls, _ = self.flow(film, twin, "VOSTFR", same=False)
+        self.assertEqual((path, why, calls[0][0], len(calls)), (film, None, HOME + "stream-0.m3u8", 1))         # the whole again
+        # What is there is kept when it is finer
+        finer = {**twin, "width": 3840, "height": 2160}
+        pages = {BASE: MASTER.replace("RESOLUTION=3840x2160", "RESOLUTION=1280x720"), HOME + "stream-0.m3u8": "#EXTM3U\n#EXTINF:9132,\ns\n"}
+        self.assertEqual(self.flow(film, finer, "VOSTFR", files=pages, same=False, subs_site=SRT)[:2], ((None, None), []))
 
     def test_the_finest_of_those_with_both_sounds(self):
         # purstream's stream does as well as Vodix's
@@ -1804,20 +1946,29 @@ class OneFilePerFilm(unittest.TestCase):
         size = lambda wxh: MASTER.replace("RESOLUTION=3840x2160", f"RESOLUTION={wxh}")
         pages = {BASE: size("1280x720"), pulse: size("1920x1080"), **{h + "stream-0.m3u8": "#EXTM3U\n#EXTINF:6990,\ns\n" for h in (HOME, "https://pur.example/movies/")}}
         poor = {"duration": 7000.0, "codec": "h264", "width": 640, "height": 360, "audio": ["fre"]}
-        (path, why), calls, _ = self.flow(film, poor, "VOSTFR", files=pages, more=[(pulse, "MULTI")], subs_site="1\n00:00:01,000 --> 00:00:02,000\nSalut\n")
-        self.assertEqual((path, why, calls[0][0]), (film, None, "https://pur.example/movies/stream-0.m3u8"))
-        self.assertEqual(self.wanted[0], "1080p")
+        ask = {"files": pages, "more": [(pulse, "MULTI")], "subs_site": SRT}
+        (path, why), calls, _ = self.flow(film, poor, "VOSTFR", labels={"MULTI": ["720p"]}, **ask)
+        self.assertEqual((path, why, calls[0][0], self.opened), (film, None, "https://pur.example/movies/stream-0.m3u8", 0))     # Vodix's page: for nothing
+        # …unless it says it has better
+        pages[pulse] = size("1280x720")
+        pages[BASE] = size("1920x1080")
+        (path, why), calls, _ = self.flow(film, poor, "VOSTFR", labels={"MULTI": ["1080p"]}, **ask)
+        self.assertEqual((path, calls[0][0], self.opened, self.wanted[0]), (film, HOME + "stream-0.m3u8", 1, "1080p"))
+        # The finest before the very video there: its picture gets better too
+        pulse_there = {"duration": 6990.0, "codec": "hevc", "width": 1280, "height": 720, "audio": ["fre"]}
+        (path, why), calls, _ = self.flow(film, pulse_there, "VOSTFR", labels={"MULTI": ["1080p"]}, **ask)
+        self.assertEqual((path, calls[0][0], len(calls)), (film, HOME + "stream-0.m3u8", 1))
 
     def test_an_mkv_stays_an_mkv(self):
         # An OxTorrent VF (.mkv), VOSTFR asked: the film from Vodix keeps its name (same film in Nexus, progress kept)
         film = self.touch("Heat (1995) [tmdbid-949]/Heat (1995).mkv", b"vf")
-        (path, why), calls, _ = self.flow(film, {"duration": 10.0, "codec": "h264", "width": 1920, "height": 800, "audio": ["fre"]}, "VOSTFR")
+        (path, why), calls, _ = self.flow(film, {"duration": 9100.0, "codec": "h264", "width": 1920, "height": 800, "audio": ["fre"]}, "VOSTFR")
         self.assertEqual(path, film)
         self.assertEqual(self.formats, ["matroska"])
         with open(film, "rb") as f:
             self.assertEqual(f.read(), b"both")
         avi = self.touch("VOSTFR/heat_1995.avi", b"vo")
-        (path, why), calls, _ = self.flow(avi, {"duration": 10.0, "codec": "mpeg4", "width": 1280, "height": 720, "audio": ["eng"]}, "VF")
+        (path, why), calls, _ = self.flow(avi, {"duration": 9100.0, "codec": "mpeg4", "width": 1280, "height": 720, "audio": ["eng"]}, "VF")
         self.assertEqual(path, avi[:-4] + ".mp4")                     # HEVC does not go in an AVI
         self.assertEqual(self.formats, ["mp4"])
         self.assertFalse(os.path.exists(avi))
@@ -1825,7 +1976,7 @@ class OneFilePerFilm(unittest.TestCase):
     def test_the_vo_there_only_its_subtitles_missing(self):
         film = self.touch("Film.2008.MULTi.mkv", b"multi")
         (path, why), calls, wing = self.flow(film, {"duration": 7000.0, "codec": "h264", "width": 1920, "height": 800,
-                                                    "audio": ["fre", "eng"]}, "VOSTFR", subs_site="1\n00:00:01,000 --> 00:00:02,000\nSalut\n")
+                                                    "audio": ["fre", "eng"]}, "VOSTFR", subs_site=SRT)
         self.assertEqual((path, why), (film, None))
         self.assertEqual(calls, [])                                     # nothing downloaded
         self.assertEqual(wing, [(("fr", 155, None, None), {"duration": 7000.0})])
@@ -1871,11 +2022,11 @@ class OneFilePerFilmWithFfmpeg(unittest.TestCase):
             probe_picture = staticmethod(nexus_cli.probe_picture)
 
             @staticmethod
-            def ffmpeg_download(url, part, item, headers=None, more_inputs=(), output_args=(), fmt="mp4"):
+            def ffmpeg_download(url, part, item, headers=None, **how):
                 # The sound from Vodix: a local file here; the rest is the real thing
                 if url.startswith("https://"):
                     url, headers = fre, None
-                return nexus_cli.ffmpeg_download(url, part, item, headers, more_inputs=more_inputs, output_args=output_args, fmt=fmt)
+                return nexus_cli.ffmpeg_download(url, part, item, headers, **how)
         info = movix()["probe_film"](film)
         self.assertEqual((info["codec"], info["width"], info["audio"]), ("h264", 320, ["eng"]))
         master = MASTER.replace("RESOLUTION=3840x2160", "RESOLUTION=320x180").replace("hvc1.2.4.L150.90", "avc1.64000d")
@@ -1885,7 +2036,7 @@ class OneFilePerFilmWithFfmpeg(unittest.TestCase):
             return [(BASE, "MULTI")]
         sc = movix(vodix_streams=streams_of, nexus_cli=Cli, step=lambda *a: None)
         fetch = lambda url, **kw: Res(files[url], url=url) if url in files else Res("no", 404, url)
-        path, why = asyncio.run(sc["add_language"]("https://movix.ninja/watch/movie/1", film, "VF", "en", (), "Film", fetch))
+        path, why = asyncio.run(sc["add_language"]("https://movix.ninja/watch/movie/1", film, "VF", "en", (), "Film", fetch, more=[(BASE, "MULTI")]))
         self.assertEqual((path, why), (film, None))
         out = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_tags=language:stream_disposition=default",
                                          "-of", "json", film], capture_output=True, text=True).stdout)["streams"]
@@ -1893,6 +2044,43 @@ class OneFilePerFilmWithFfmpeg(unittest.TestCase):
                          [("video", "und", 1), ("audio", "fre", 1), ("audio", "eng", 0)])
         self.assertEqual(sc["film_versions"](film), {"VF": True, "VOSTFR": True, "VOSTA": False, "vo": True})
         self.assertEqual(sorted(os.listdir(d)), ["Film (2008).fr.srt", "Film (2008).mp4", "source-fre.m4a"])
+
+    def episode(self, rate):
+        """An episode there twice, a file for each language: (the folder, the VF, the VOSTFR), the second one's video at `rate` kb/s."""
+        d = tempfile.mkdtemp()
+        self.addCleanup(lambda: shutil.rmtree(d, ignore_errors=True))
+        vf, vo = os.path.join(d, "VF/Saison_1/E01.mp4"), os.path.join(d, "VOSTFR/Saison_1/E01.mp4")
+        for path, kbps, sound in ((vf, 300, 440), (vo, rate, 880)):
+            os.makedirs(os.path.dirname(path))
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24,noise=alls=20:allf=t", "-f", "lavfi",
+                            "-i", f"sine=frequency={sound}", "-t", "40", "-c:v", "libx264", "-preset", "ultrafast", "-b:v", f"{kbps}k", "-g", "48",
+                            "-pix_fmt", "yuv420p", "-c:a", "aac", path], check=True)
+        for path, end in ((vf, ".fr.forced.srt"), (vo, ".fr.default.srt")):
+            with open(path[:-4] + end, "w") as f:
+                f.write(SRT)
+        sc = movix(step=lambda *a: None, vodix_labels=lambda *a: {}, _api=lambda *a: None)
+        files = [sc["There"](vf, "VF", True), sc["There"](vo, "VOSTFR", True)]
+        out, old = io.StringIO(), nexus_cli._OUT
+        nexus_cli._OUT = out
+        try:
+            answer = asyncio.run(sc["merge_files"]((1, 1, 1), files, "en", "S01E01", False, d))
+        finally:
+            nexus_cli._OUT = old
+        return sc, answer, vf, sorted(os.path.relpath(os.path.join(r, f), d) for r, _, fs in os.walk(d) for f in fs), sorted(os.listdir(d))
+
+    def test_two_files_of_one_video_become_one(self):
+        sc, answer, vf, files, folders = self.episode(300)
+        self.assertEqual(answer, (vf, True, None))
+        self.assertEqual((files, folders), (["VF/Saison_1/E01.fr.forced.srt", "VF/Saison_1/E01.fr.srt", "VF/Saison_1/E01.mp4"], ["VF"]))
+        self.assertEqual(sc["film_versions"](vf), {"VF": True, "VOSTFR": True, "VOSTA": False, "vo": True})
+        info = sc["probe_film"](vf)
+        self.assertEqual(info["audio"], ["fre", "eng"])
+        self.assertAlmostEqual(info["duration"], 40, delta=0.2)
+
+    def test_two_copies_stay_apart(self):
+        # The same size, the same length, made by two sites: no stream has both here
+        _, answer, _, files, folders = self.episode(280)
+        self.assertEqual((answer, len(files), folders), ((None, False, None), 4, ["VF", "VOSTFR"]))
 
 
 class StreamAddresses(unittest.TestCase):
