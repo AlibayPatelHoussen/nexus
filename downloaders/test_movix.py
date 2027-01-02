@@ -242,7 +242,7 @@ class SignedStreams(unittest.TestCase):
             asked.append(url)
             return types.SimpleNamespace(status_code=200 if url in pages else 403, url=url, text=pages.get(url, "403 Forbidden"))
         self.mx = mx = movix(nexus_cli=Cli, _vodix_fetch=fetch)
-        return mx["_read"](mx["Stream"](self.HOST + "master.m3u8?s=a&e=2"), None, mx["WANTED"], fetch), asked
+        return mx["_read"](mx["Stream"](self.HOST + "master.m3u8?s=a&e=2"), None, mx["WANTED"], fetch)[1:], asked
 
     def test_the_signature_is_passed_on(self):
         master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x800,CODECS=\"avc1.640028,mp4a.40.2\"\nv_hd/index.m3u8\n"
@@ -273,6 +273,64 @@ class SignedStreams(unittest.TestCase):
         self.assertEqual((self.probed, t["width"]), ([self.HOST + "seg0.ts?s=a&e=2"], 1920))
 
 
+class RefusedFromAPage(unittest.TestCase):
+    """purstream's host, January 2027: 403 to a request that says which page it comes from, 200 to one that does not."""
+    HOST = "https://free.example/tv/1418/S07/E05/"
+    MASTER = ('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Français",DEFAULT=YES,LANGUAGE="fr",URI="audio_fr/playlist.m3u8"\n'
+              '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="en",URI="audio_en/playlist.m3u8"\n'
+              '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="s",NAME="Français",LANGUAGE="fre",FORCED=NO,URI="subs_fre.vtt"\n'
+              '#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,CODECS="avc1.640028,mp4a.40.2",AUDIO="a",SUBTITLES="s"\n720p/playlist.m3u8\n')
+    PAGES = {"master.m3u8": MASTER, "720p/playlist.m3u8": "#EXTM3U\n" + "#EXTINF:10,\ns.ts\n" * 120,
+             "subs_fre.vtt": "WEBVTT\n\n" + "\n\n".join(f"00:{i:02d}:01.000 --> 00:{i:02d}:02.000\nLigne {i}" for i in range(20))}
+
+    def setUp(self):
+        self.asked = []
+        self.mx = movix(_stream_ok=lambda url: True)
+
+    def fetch(self, url, headers=None, **kw):
+        named = bool({"Referer", "Origin"} & set(headers or self.mx["VODIX_HEADERS"]))
+        self.asked.append((url[len(self.HOST):], "named" if named else "plain"))
+        text = self.PAGES.get(url[len(self.HOST):])
+        code = 403 if named else 200 if text else 404
+        return types.SimpleNamespace(status_code=code, url=url, text=text or "", content=(text or "").encode())
+
+    def read(self, name="master.m3u8"):
+        return self.mx["_read"](self.mx["Stream"](self.HOST + name, "MULTI"), "en", self.mx["WANTED"], self.fetch)
+
+    def test_asked_again_without_naming_the_page(self):
+        stream, t, text, base, seconds = self.read()
+        self.assertEqual((t["height"], t["fr"], t["vo"], seconds),
+                         (720, (self.HOST + "audio_fr/playlist.m3u8", "fre"), (self.HOST + "audio_en/playlist.m3u8", "eng"), 1200.0))
+        self.assertEqual(self.asked, [("master.m3u8", "named"), ("master.m3u8", "plain"), ("720p/playlist.m3u8", "plain")])
+        # What it was read with is what it is downloaded with (its pieces, its sounds, its subtitles)
+        self.assertEqual(stream.headers, {"User-Agent": self.mx["UA"]})
+        self.assertIn("Ligne 7", self.mx["_own_subtitles"]("fr", stream, text, base, self.mx["_asker"](stream, self.fetch)))
+        # The next episode: asked so at once
+        self.asked.clear()
+        self.assertTrue(self.read())
+        self.assertEqual(self.asked[0], ("master.m3u8", "plain"))
+
+    def test_a_refusal_is_one(self):
+        self.PAGES = {}
+        self.assertIsNone(self.read())
+        self.assertEqual(self.asked, [("master.m3u8", "named"), ("master.m3u8", "plain")])
+        self.assertEqual(self.mx["_PLAIN_HOSTS"], set())
+
+    def test_the_best_picture_is_downloaded_plainly(self):
+        saved = []
+
+        def save(url, out, item, headers, **k):
+            saved.append((url, headers, k["more_inputs"]))
+            with open(out, "w") as f:
+                return f.write("x") > 0
+        self.mx["_save"] = save
+        with tempfile.TemporaryDirectory() as d:
+            title = self.mx["Title"](os.path.join(d, "p"), os.path.join(d, "f.mp4"), "VF", "en", (1418, 7, 5), "S07E05", runtime=20, fetch=self.fetch)
+            asyncio.run(title.look_at({self.HOST + "master.m3u8": "MULTI"}))
+            self.assertTrue(asyncio.run(title.take()))
+        self.assertEqual(saved, [(self.HOST + "720p/playlist.m3u8", {"User-Agent": self.mx["UA"]}, [self.HOST + "audio_fr/playlist.m3u8"])])
+
+
 class OneTitle(unittest.TestCase):
     """The best picture of all that movix has of a title, 1080p when nothing else is asked, and never another language than
     the one asked (owner, December 2026: a VF for a VOSTFR)."""
@@ -299,7 +357,7 @@ class OneTitle(unittest.TestCase):
                 if stream.url not in by_video:
                     looked.append(stream.url)
                 got = by_video.get(stream.url) or has.get(stream.url)
-                return got and ({**got[0], "video": stream.url + "#v"}, *got[1:])
+                return got and (stream, {**got[0], "video": stream.url + "#v"}, *got[1:])
 
             async def open_players(urls, read_page, stop, patience):
                 for i, url in enumerate(urls):
@@ -1004,7 +1062,7 @@ class VodixThroughThePage(unittest.TestCase):
         self.assertEqual(sorted(self.asked), sorted(self.TEXTS))
         # …then never asked again
         refused = lambda url, **k: self.fail(url)
-        t, text, base, seconds = self.mx["_read"](stream, "en", self.mx["WANTED"], refused)
+        _, t, text, base, seconds = self.mx["_read"](stream, "en", self.mx["WANTED"], refused)
         self.assertEqual((t["video"], t["vo"][1], t["width"], seconds), (folder + "stream-0.m3u8", "eng", 3840, 6.0))
         self.assertIn("Réplique 30", self.mx["_own_subtitles"]("fr", stream, text, base, self.mx["_asker"](stream, refused)) or "")
 

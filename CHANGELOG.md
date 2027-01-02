@@ -13,6 +13,9 @@ All notable changes to Nexus will be documented here.
 ### Fixed — scan-manga's check
 - Once the box is ticked, it is saved before the page is told: on a busy server, a page that asked again at once was still asked for the check
 
+### Fixed — movix: its main source refused Nexus
+- The server most series come from (VF, VO and French subtitles in one video) refuses since January 2027 the requests that say which page they come from: Nexus got nothing from it and fell back on poorer players. It is asked without that now
+
 ### Fixed — movix: films and series in 360p
 - The first source that answered was taken, and it was nearly always one in 360p; another one, often in 1080p, was always refused. Every source's picture is now read, the best is downloaded, 1080p when there is, and the next one when it stops on the way
 - The picture obtained is written on the finished download and in its notification: « 24 téléchargés · 1080p (20), 720p (4) »
