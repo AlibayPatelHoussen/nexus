@@ -1,5 +1,5 @@
 """Fake download script for the E2E tests: same --json protocol as downloaders/, no internet."""
-import json, os, re, sys, time
+import json, os, re, shutil, sys, time
 args = sys.argv[1:]
 name = os.path.basename(sys.argv[0]).split('.')[0]
 IMG = 'http://localhost:4010/img'
@@ -65,12 +65,17 @@ elif '--details' in args:
             seeds=40, leech=3, langs=['MULTI'], quality='1080p', season=1, downloadable=True, description='Saison 1 complète.')
     elif ident == 'movix:tv:37854':
         out(type='details', id=ident, kind='serie', title='One Piece', langs=['VF', 'VOSTFR'], seasons=[{'id': 1, 'label': 'Saison 1', 'episodes': [{'n': n, 'label': f'E{n:02d}', 'downloaded': []} for n in range(1, 9)]}])
+    elif ident == 'movix:tv:9100':
+        # « Remplacer », « Toutes les saisons »: more than 1080p in VF for the second one
+        out(type='details', id=ident, kind='serie', title='Série 9100', langs=['VF', 'VOSTFR'], seasons=[
+            {'id': s, 'label': f'Saison {s}', 'langs': ['VF', 'VOSTFR'], 'more': {'VF': '4K'} if s == 2 else {},
+             'episodes': [{'n': n, 'label': f'E{n:02d}', 'downloaded': []} for n in range(1, s + 2)]} for s in (1, 2)])
     elif ident.startswith('movix:tv'):
         # A library series found by its TMDB id (« Télécharger » on its page): two seasons of three episodes
         out(type='details', id=ident, kind='serie', title='Breaking Bad', langs=['VF', 'VOSTFR'], seasons=[
             {'id': s, 'label': f'Saison {s}', 'langs': ['VF', 'VOSTFR'], 'episodes': [{'n': n, 'label': f'E{n:02d}', 'downloaded': []} for n in range(1, 4)]} for s in (1, 2)])
     else:
-        out(type='details', id=ident, kind='film', title='One Piece Film - Red', langs=[{'lang': 'VF', 'downloaded': False}, {'lang': 'VOSTFR', 'downloaded': False}])
+        out(type='details', id=ident, kind='film', title='One Piece Film - Red', langs=[{'lang': 'VF', 'downloaded': False, 'more': '4K'}, {'lang': 'VOSTFR', 'downloaded': False, 'more': None}])
     out(type='done')
 elif '--download' in args:
     ident, dest = arg('--download'), arg('--dest')
@@ -79,9 +84,18 @@ elif '--download' in args:
     for part in sel.split(','):
         a, _, b = part.partition('-')
         nums += list(range(int(a), int(b or a) + 1))
+    # « Remplacer »: the library's files that give way to a better picture (none for the second episode)
+    old, made = json.loads(next((a[10:] for a in args if a.startswith('--replace=')), '{}')), 0
     for i, n in enumerate(nums, 1):
         item = f'Chapitre {n}' if ident.startswith('anisama:manga') else 'One.Piece.S01.MULTi.1080p.WEB.x264' if ident.startswith(('oxtorrent:', 'torrent911:')) else f'Episode {n}'
         out(type='item_start', name=item, index=i, total=len(nums))
+        there = old.get('film' if ident.startswith('movix:movie') else str(n))
+        out(type='progress', item=item, percent=None, note='Recherche de la meilleure image…')
+        time.sleep(1)
+        if there and n == 2:
+            out(type='item_skipped', name=item, reason='best', path=there)
+            continue
+        made += 1
         for step in range(1, 6):
             time.sleep(0.25)
             if ident.startswith('anisama:manga'):
@@ -90,6 +104,11 @@ elif '--download' in args:
                 out(type='progress', item=item, percent=step * 20, downloaded_mb=step * 60.0, total_mb=300.0, speed='4.2 MB/s', eta=f'{(5 - step)}s')
         path = os.path.join('/tmp/nexus-e2e-downloads', os.path.basename(dest), f'{item}.bin')   # never in the test library
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        open(path, 'w').write('x')
-        out(type='item_done', name=item, path=path)
-    out(type='done', ok=len(nums), failed=0, skipped=0)
+        if there:
+            shutil.copyfile(there, path)
+            shutil.copyfile(path, there)
+            path = there
+        else:
+            open(path, 'w').write('x')
+        out(type='item_done', name=item, path=path, quality='4K' if arg('--quality') == 'max' else '1080p')
+    out(type='done', ok=made, failed=0, skipped=len(nums) - made)

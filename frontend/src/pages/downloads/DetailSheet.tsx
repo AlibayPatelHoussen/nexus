@@ -5,7 +5,7 @@ import toast from 'react-hot-toast'
 import { isAxiosError } from 'axios'
 import {
   SOURCE_INFO, canFollow, downloadsService, followCadence, isTorrent, langLabel, originalImage,
-  type DetailChapter, type DetailEpisode, type SearchResult, type TorrentGroup,
+  type DetailChapter, type NewDownload, type SearchResult, type TorrentGroup,
 } from '@/services/downloadsService'
 import { useShell } from '@/components/shell/shellContext'
 import Sheet from '@/components/ui/Sheet'
@@ -22,13 +22,15 @@ import { cn } from '@/utils'
 import { formatDuration } from './SearchView'
 import TorrentSheet from './TorrentSheet'
 import SheetFrame, { type FromLibrary } from './SheetFrame'
-import { chapterInLibrary, chapterIndex, inLibrary, libraryIndex, nextSeason, seasonNumberOf } from './library'
+import {
+  chapterInLibrary, chapterIndex, episodeItems, formatDay, libraryIndex, nextSeason, seasonNumberOf, seasonPlans, today, type Item, type SeasonPlan,
+} from './library'
 
-/** off = shown but cannot be chosen (movix: not out yet, or not in this language); date = TMDB air date */
-interface Item { n: number; label?: string; done: boolean; off?: string; date?: string | null }
-
-/** Episodes / chapters as number chips (One Piece has 1100+ chapters), with a range and select all. */
-function ItemPicker({ items, selected, onChange, noun }: { items: Item[]; selected: Set<number>; onChange: (s: Set<number>) => void; noun: string }) {
+/** Episodes / chapters as number chips (One Piece has 1100+ chapters), with a range and select all.
+ *  replaceable: those already there can be chosen again, for a better picture (movix). */
+function ItemPicker({ items, selected, onChange, noun, replaceable }: {
+  items: Item[]; selected: Set<number>; onChange: (s: Set<number>) => void; noun: string; replaceable?: boolean
+}) {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const all = items.map((i) => i.n)
@@ -43,7 +45,7 @@ function ItemPicker({ items, selected, onChange, noun }: { items: Item[]; select
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="small" onClick={() => onChange(new Set(missing))}>Tout sélectionner</Button>
+        <Button size="small" onClick={() => onChange(new Set(missing.length || !replaceable ? missing : out))}>Tout sélectionner</Button>
         <Button size="small" variant="plain" onClick={() => onChange(new Set())} disabled={!selected.size}>Aucun</Button>
         <span className="flex items-center gap-1.5 text-subhead text-label2 ml-auto">
           De
@@ -79,14 +81,19 @@ function ItemPicker({ items, selected, onChange, noun }: { items: Item[]; select
   )
 }
 
-const today = () => new Date().toISOString().slice(0, 10)
-const formatDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
-
 /** « (prochain le 12 janvier 2027) » when the next episode has a date. */
 function nextOut(items: Item[]) {
   const next = items.filter((i) => i.off && i.date && i.date > today()).map((i) => i.date!).sort()[0]
   return next ? ` (prochain le ${formatDay(next)})` : ''
 }
+
+/** « Toutes les saisons » in the season's list (movix): one download per season */
+const EVERY = 'all'
+const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
+const reasonOf = (err: unknown) => (isAxiosError(err) && (err.response?.data?.error as string | undefined)) || 'Impossible d’ajouter ce téléchargement.'
+/** Refused because it was downloaded once already, or waits in the queue: can be asked again (`force`) */
+const isDuplicate = (err: unknown) => isAxiosError(err) && err.response?.status === 409 && !!err.response.data?.details?.duplicate
+const ANYWAY = 'Télécharger quand même ? Les fichiers déjà présents seront gardés.'
 
 export interface DetailSheetProps { result: SearchResult | null; onClose: () => void; library?: FromLibrary }
 
@@ -114,6 +121,9 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
   const [season, setSeason] = useState<string>('')
   const [lang, setLang] = useState<string>('')
   const [selected, setSelected] = useState<Set<number>>(new Set())
+  // movix: more than the 1080p taken by default (asked when it has it); « Toutes les saisons »: those already there too
+  const [finer, setFiner] = useState(false)
+  const [again, setAgain] = useState(false)
   const [busy, setBusy] = useState(false)
   // Automatic downloads of what comes next (every account)
   const followable = !!r && canFollow(r)
@@ -128,7 +138,8 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
     try {
       await downloadsService.setFollow({
         id: r.id, enabled: on, title: details?.title || r.title, poster_url: originalImage(r.poster_url), lang,
-        ...(r.kind !== 'manga' ? { season } : {}),
+        // « Toutes les saisons »: what comes next is after the last one
+        ...(r.kind !== 'manga' ? { season: season === EVERY ? seasonIds.at(-1)![0] : season } : {}),
       })
       await refetchFollow()
       toast.success(on ? 'Les nouveautés seront téléchargées automatiquement' : 'Téléchargement automatique désactivé')
@@ -160,7 +171,10 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
     if (r?.kind === 'anime') return (details?.seasons ?? []).filter((s) => String(s.id) === season).map((s) => s.lang!).filter(Boolean)
     if (r?.kind === 'manga') return (details?.langs ?? []).map((l) => (typeof l === 'string' ? l : l.lang))
     // movix: the languages the sources really have (season, film), else both
-    if (r?.kind === 'serie') return (details?.seasons ?? []).find((s) => String(s.id) === season)?.langs ?? ['VF', 'VOSTFR']
+    if (r?.kind === 'serie') {
+      const of = (details?.seasons ?? []).filter((s) => season === EVERY || String(s.id) === season).flatMap((s) => s.langs ?? ['VF', 'VOSTFR'])
+      return of.length ? ['VF', 'VOSTFR', 'VOSTA'].filter((l) => of.includes(l)) : ['VF', 'VOSTFR']
+    }
     const film = (details?.langs ?? []).filter((l): l is { lang: string; available?: boolean } => typeof l !== 'string' && l.available !== false).map((l) => l.lang)
     return film.length ? film : ['VF', 'VOSTFR']
   }, [details, season, r?.kind])
@@ -171,8 +185,8 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
     return (typeof entry === 'object' && entry?.label) || langLabel(l)
   }, [details])
 
-  // From the library: what it already has, and the season that comes next there
-  const index = useMemo(() => libraryIndex(library?.episodes), [library])
+  // What the library already has (any site), and, from its page, the season that comes next there
+  const index = useMemo(() => libraryIndex(library?.episodes ?? details?.library), [library, details])
   const chapters = useMemo(() => chapterIndex(library?.chapters), [library])
   const startSeason = useMemo(() => {
     if (!library?.episodes.length || !details?.seasons) return null
@@ -194,6 +208,8 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
     if (!langsForSeason.includes(lang)) setLang(langsForSeason.includes('VOSTFR') && r?.kind === 'anime' ? 'VOSTFR' : langsForSeason[0] ?? '')
   }, [langsForSeason, lang, r?.kind])
 
+  const current = useMemo(() => (details?.seasons ?? []).find((s) => String(s.id) === season && (r?.kind !== 'anime' || s.lang === lang)),
+    [details, season, lang, r?.kind])
   const items: Item[] = useMemo(() => {
     if (!details) return []
     if (r?.kind === 'manga') {
@@ -204,69 +220,119 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
         done: c.downloaded || chapterInLibrary(chapters, c.n, lang, langsForSeason),
       }))
     }
-    const s = (details.seasons ?? []).find((x) => String(x.id) === season && (r?.kind !== 'anime' || x.lang === lang))
-    const number = seasonNumberOf(season)
-    return (s?.episodes ?? []).map((e: DetailEpisode) => ({
-      n: e.n, label: e.label,
-      // Found by the site's script in its own folders, or in the library (any site): same season, number and language
-      done: (Array.isArray(e.downloaded) ? e.downloaded.includes(lang) : !!e.downloaded) || inLibrary(index, number, e.n, lang),
-      ...(e.available === false
-        ? { off: `pas encore disponible${e.air_date && e.air_date > today() ? ` (sortie le ${formatDay(e.air_date)})` : ''}`, date: e.air_date }
-        : e.langs && !e.langs.includes(lang) ? { off: `pas disponible en ${lang} (seulement ${e.langs.join(', ')})` } : {}),
-    }))
-  }, [details, season, lang, r?.kind, index, chapters, langsForSeason])
-  useEffect(() => { setSelected(new Set()) }, [season, lang])
+    return episodeItems(current, lang, index)
+  }, [details, current, lang, r?.kind, index, chapters, langsForSeason])
+  const every = season === EVERY
+  const plans = useMemo(() => (every ? seasonPlans(details?.seasons, lang, index) : []), [every, details, lang, index])
+  useEffect(() => { setSelected(new Set()); setFiner(false); setAgain(false) }, [season, lang])
 
-  const filmDone = r?.kind === 'film' && (details?.langs ?? []).some((l) => typeof l !== 'string' && l.lang === lang && l.downloaded)
+  const movix = r?.source === 'movix'
+  const film = (details?.langs ?? []).find((l) => typeof l !== 'string' && l.lang === lang) as { downloaded?: boolean; more?: string | null } | undefined
+  const filmDone = r?.kind === 'film' && !!film?.downloaded
+  // movix: what it has above 1080p of this choice, offered next to it
+  const above = r?.kind === 'film' ? [film?.more] : every ? plans.map((s) => s.more) : [current?.more?.[lang]]
+  const more = movix ? above.find((q) => q === '4K') ?? above.find(Boolean) ?? null : null
 
-  async function queue(force = false) {
+  const multi = r?.kind === 'anime' || r?.kind === 'serie' || r?.kind === 'manga'
+  const total = plans.reduce((n, s) => n + s.all.length, 0)
+  const missing = plans.reduce((n, s) => n + s.missing.length, 0)
+  const withThere = again || !missing                     // « Toutes les saisons »: the episodes already there too
+  const count = every ? (withThere ? total : missing) : selected.size
+  // Chosen and already there: movix gives them a better picture, once asked
+  const there = !movix ? 0 : r?.kind === 'film' ? Number(filmDone) : every ? (withThere ? total - missing : 0) : items.filter((i) => i.done && selected.has(i.n)).length
+  const onlyThere = there > 0 && (r?.kind === 'film' || there === count)
+
+  const send = (what: Partial<NewDownload>) => downloadsService.create({
+    id: r!.id, title: details?.title || r!.title, poster_url: originalImage(r!.poster_url ?? r!.thumbnail_url),
+    ...(r!.kind !== 'youtube' && r!.source !== 'films' && lang ? { lang } : {}),
+    ...(finer && more ? { quality: more } : {}),
+    ...(library ? { media: library.mediaId } : {}),
+    ...what,
+  })
+
+  async function queue(how: { force?: boolean; replace?: boolean } = {}) {
     if (!r) return
-    const multi = r.kind === 'anime' || r.kind === 'serie' || r.kind === 'manga'
-    if (multi && !selected.size) { toast('Choisis au moins un élément.'); return }
+    if (multi && !count) { toast('Choisis au moins un élément.'); return }
     setBusy(true)
     try {
-      await downloadsService.create({
-        id: r.id, title: details?.title || r.title, poster_url: originalImage(r.poster_url ?? r.thumbnail_url),
-        ...(r.kind !== 'youtube' && r.source !== 'films' && lang ? { lang } : {}),
+      await send({
         ...(r.kind === 'anime' || r.kind === 'serie' ? { season, episodes: [...selected] } : {}),
         ...(r.kind === 'manga' ? { chapters: [...selected] } : {}),
-        ...(library ? { media: library.mediaId } : {}),
-        force,
+        ...how,
       })
       void qc.invalidateQueries({ queryKey: ['downloads'] })
       toast.success(`${r.title} ajouté à la file`)
       onClose()
     } catch (err) {
-      if (isAxiosError(err) && err.response?.status === 409 && err.response.data?.details?.duplicate) {
+      if (isDuplicate(err)) {
         setBusy(false)
-        const ok = await confirm({
-          title: 'Déjà téléchargé',
-          message: `${err.response.data.error}. Télécharger quand même ? Les fichiers déjà présents seront gardés.`,
-          confirmLabel: 'Télécharger',
-        })
-        if (ok) await queue(true)
+        if (await confirm({ title: 'Déjà téléchargé', message: `${reasonOf(err)}. ${ANYWAY}`, confirmLabel: 'Télécharger' })) await queue({ force: true })
         return
       }
-      toast.error(isAxiosError(err) ? err.response?.data?.error ?? 'Impossible d’ajouter ce téléchargement.' : 'Impossible d’ajouter ce téléchargement.')
+      toast.error(reasonOf(err))
     } finally {
       setBusy(false)
     }
   }
 
+  // « Toutes les saisons »: a season refused (already in the queue…) does not hold the others back
+  async function queueSeasons(replace: boolean) {
+    if (!r) return
+    setBusy(true)
+    const refused: string[] = []
+    let added = 0
+    const add = async (list: SeasonPlan[], how: { force?: boolean; replace?: boolean }) => {
+      const known: SeasonPlan[] = []
+      for (const s of list) {
+        const episodes = withThere ? s.all : s.missing
+        if (!episodes.length) continue
+        try {
+          await send({ season: s.id, episodes, quality: (finer && s.more) || undefined, ...how })
+          added++
+        } catch (err) {
+          if (isDuplicate(err)) known.push(s)
+          else refused.push(`${s.label} : ${reasonOf(err)}`)
+        }
+      }
+      return known
+    }
+    const known = await add(plans, replace ? { replace } : {})
+    if (known.length && await confirm({
+      title: 'Déjà téléchargé', message: `${known.map((s) => s.label).join(', ')} : déjà téléchargé ou en file, au moins en partie. ${ANYWAY}`, confirmLabel: 'Télécharger',
+    })) await add(known, { force: true })
+    setBusy(false)
+    void qc.invalidateQueries({ queryKey: ['downloads'] })
+    if (added) toast.success(`${r.title} : ${plural(added, 'saison')} ${added > 1 ? 'ajoutées' : 'ajoutée'} à la file`)
+    if (refused.length) toast.error(`${refused[0]}${refused.length > 1 ? ` (et ${plural(refused.length - 1, 'autre')})` : ''}`)
+    if (added) onClose()
+  }
+
+  async function start() {
+    if (there) {
+      const chosen = plural(there, 'épisode')
+      const ok = await confirm({
+        title: r?.kind === 'film' ? 'Remplacer ce film ?' : onlyThere ? `Remplacer ${chosen} ?` : `${chosen} déjà ${there > 1 ? 'téléchargés' : 'téléchargé'}`,
+        message: `${onlyThere ? 'Nexus cherche une meilleure image sur movix.' : `${there > 1 ? 'Les' : 'Le'} remplacer si movix a une meilleure image ?`} L’ancien fichier reste en place tant que le nouveau n’est pas complet, et ce que tu as vu reste marqué vu.`,
+        confirmLabel: 'Remplacer',
+      })
+      if (!ok) return
+    }
+    await (every ? queueSeasons(there > 0) : queue(there ? { replace: true } : {}))
+  }
+
   if (!r) return library ? null : <Sheet open={false} onClose={onClose} />
 
-  const multi = r.kind === 'anime' || r.kind === 'serie' || r.kind === 'manga'
-  const count = selected.size
   // A comic's albums are « tomes » / « numéros »
   const noun = r.kind === 'manga' ? (r.source === 'comics' ? chapterNoun(items.map((i) => i.label)) : 'chapitre') : 'épisode'
-  const action = multi ? `Télécharger${count ? ` ${count} ${noun}${count > 1 ? 's' : ''}` : ''}` : 'Télécharger'
+  const verb = onlyThere ? 'Remplacer' : 'Télécharger'
+  const action = multi && count ? `${verb} ${plural(count, noun)}` : verb
   const canQueue = !busy && (!needsDetails || !!details) && (!multi || count > 0)
   const video = r.kind === 'youtube'
 
   const footer = (
     <>
       {!phone && <Button onClick={onClose}>Annuler</Button>}
-      <Button variant="primary" size={phone ? 'large' : 'regular'} loading={busy} disabled={!canQueue} onClick={() => queue()}>{action}</Button>
+      <Button variant="primary" size={phone ? 'large' : 'regular'} loading={busy} disabled={!canQueue} onClick={() => { void start() }}>{action}</Button>
     </>
   )
 
@@ -314,6 +380,7 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
                   <span className="sr-only">Saison</span>
                   <select value={season} onChange={(e) => setSeason(e.target.value)}
                     className="h-8 pl-3.5 pr-8 rounded-pill bg-fill text-label text-body appearance-none outline-hidden">
+                    {movix && seasonIds.length > 1 && <option value={EVERY}>Toutes les saisons</option>}
                     {seasonIds.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                   </select>
                   <span className="pointer-events-none absolute right-2.5 text-label2 text-caption" aria-hidden="true">▾</span>
@@ -323,12 +390,32 @@ function StandardSheet({ result, onClose, library }: DetailSheetProps) {
                 <SegmentedControl label={r.kind === 'manga' ? 'Version' : 'Langue'} value={lang} onChange={setLang} options={langsForSeason.map((l) => ({ value: l, label: langName(l) }))} />
               )}
               {langsForSeason.length === 1 && <span className="text-subhead text-label2">{langName(langsForSeason[0])}</span>}
+              {more && (
+                <SegmentedControl label="Qualité" value={finer ? more : '1080p'} onChange={(q) => setFiner(q === more)}
+                  options={['1080p', more].map((q) => ({ value: q, label: q }))} />
+              )}
             </div>
+            {finer && (
+              <p className="text-subhead text-label2">
+                {more === '4K' && r.kind === 'film' ? 'En 4K, un film pèse de 7 à 35 Go' : 'Plus lourd qu’en 1080p'}, et certains appareils ne le lisent qu’après conversion par le serveur.
+              </p>
+            )}
             {lang === 'VOSTA' && (
               <p className="text-subhead text-label2">Son original avec des sous-titres anglais : proposé quand il n’y en a pas en français.</p>
             )}
-            {multi && (items.length
-              ? <ItemPicker items={items} selected={selected} onChange={setSelected} noun={noun} />
+            {every && total > 0 && (
+              <div className="flex flex-col items-start gap-3">
+                <p className="text-subhead text-label2">
+                  {plural(total, 'épisode')} en {lang}{total > missing && (missing ? `, dont ${total - missing} déjà là` : ', tous déjà là')}. Compte 0,5 à 1 Go par épisode de 20 minutes en 1080p.
+                </p>
+                {missing > 0 && total > missing && (
+                  <SegmentedControl label="Épisodes" value={again ? 'all' : 'missing'} onChange={(v) => setAgain(v === 'all')}
+                    options={[{ value: 'missing', label: `Ceux qui manquent (${missing})` }, { value: 'all', label: `Tous (${total})` }]} />
+                )}
+              </div>
+            )}
+            {multi && !(every && total) && (items.length
+              ? <ItemPicker items={items} selected={selected} onChange={setSelected} noun={noun} replaceable={movix} />
               : <p className="text-subhead text-label2">Rien de disponible pour ce choix.</p>)}
             {filmDone && <p className="flex items-center gap-1.5 text-subhead text-ok-text"><Check size={14} strokeWidth={2.5} />Déjà téléchargé en {lang}</p>}
             {followable && (

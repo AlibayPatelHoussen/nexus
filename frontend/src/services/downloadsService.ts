@@ -56,16 +56,22 @@ export interface DetailEpisode { n: number; label: string; downloaded: boolean |
 /** label: comics-tracker names its albums (« Tome 1 · La Forêt sans retour », « Numéro 22 »); pages may be unknown */
 export interface DetailChapter { n: number; pages: number | null; downloaded: boolean; label?: string }
 
+/** anime: one entry per season + language; serie: one per season (langs on top).
+ *  more: what movix has above 1080p, per language (« 4K », « 1440p ») */
+export interface DetailSeason { id: string | number; lang?: string; langs?: string[]; label: string; episodes: DetailEpisode[]; more?: Record<string, string | null> }
+
 export interface Details {
   id:           string
   kind:         DownloadKind
   title:        string
   poster_url?:  string | null
   description?: string | null
-  /** anime: one entry per season + language; serie: one per season (langs on top) */
-  seasons?:     { id: string | number; lang?: string; langs?: string[]; label: string; episodes: DetailEpisode[] }[]
-  /** manga: one entry per language / edition (label: « Couleur », « Noir et blanc · VF »); film: availability per language */
-  langs?:       ({ lang: string; label?: string; chapters?: DetailChapter[]; downloaded?: boolean; available?: boolean } | string)[]
+  seasons?:     DetailSeason[]
+  /** manga: one entry per language / edition (label: « Couleur », « Noir et blanc · VF »); film: availability per language,
+   *  what movix has above 1080p */
+  langs?:       ({ lang: string; label?: string; chapters?: DetailChapter[]; downloaded?: boolean; available?: boolean; more?: string | null } | string)[]
+  /** The episodes the library has of this series / anime, from any site, whatever their files are called */
+  library?:     LibraryEpisode[]
 }
 
 export interface DownloadProgress {
@@ -75,6 +81,8 @@ export interface DownloadProgress {
   /** What the script waits for while nothing comes (torrents: « Recherche de sources… ») */
   note?: string
   items_done?: number; items_skipped?: number; files?: string[]; errors?: string[]
+  /** movix: files to replace whose picture is the best it has; the pictures obtained (« 1080p »: 20) */
+  items_kept?: number; qualities?: Record<string, number>
   result?: { ok?: number; failed?: number; skipped?: number }
 }
 
@@ -85,7 +93,7 @@ export interface Download {
   source_id:     string
   title:         string
   poster_url:    string | null
-  options:       { lang?: string; season?: string; part?: string; version?: { label: string } }
+  options:       { lang?: string; season?: string; part?: string; version?: { label: string }; quality?: string; replace?: boolean }
   selection:     { episodes?: number[]; chapters?: number[] }
   status:        DownloadStatus
   progress:      DownloadProgress
@@ -99,8 +107,12 @@ export interface Download {
 export interface NewDownload {
   id: string; title: string; poster_url?: string | null
   lang?: string; season?: string | number; episodes?: number[]; chapters?: number[]; force?: boolean
-  /** oxtorrent: version chosen, « S01E03 », what it stands for (duplicates across versions), replace the other versions */
-  version?: { resolution: string | null; language: string | null }; part?: string; item?: string; replace?: boolean
+  /** oxtorrent: version chosen, « S01E03 », what it stands for (duplicates across versions) */
+  version?: { resolution: string | null; language: string | null }; part?: string; item?: string
+  /** What is there gives way: the other versions of a torrent, the same file with a better picture (movix) */
+  replace?: boolean
+  /** movix: more than 1080p, when it has it (« 4K », « 1440p ») */
+  quality?: string
   /** From a library title's « Télécharger »: saved next to it (an anime found on movix goes with the anime, a chapter with its manga) */
   media?: string
   /** The show's TMDB id (torrent cards): Nexus finds it in the library, its episodes go in its folder */

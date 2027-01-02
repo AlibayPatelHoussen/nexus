@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chapterInLibrary, chapterIndex, inLibrary, libraryIndex, libraryLangs, nextSeason, seasonNumberOf } from './library'
+import { chapterInLibrary, chapterIndex, episodeItems, inLibrary, libraryIndex, libraryLangs, nextSeason, seasonNumberOf, seasonPlans } from './library'
 
 const eps = [
   { season: 1, episode: 1, langs: ['VF'] },
@@ -30,6 +30,25 @@ describe('episodes already in the library', () => {
     expect(libraryLangs(index, 1, 2)).toBe('VF, VOSTFR')
     expect(libraryLangs(index, 1, 3)).toBe('')
     expect(libraryLangs(index, 1, 9)).toBeNull()
+  })
+})
+
+describe('the episodes to choose, and « Toutes les saisons »', () => {
+  const index = libraryIndex(eps)
+  const ep = (n: number, over = {}) => ({ n, label: `E${n}`, downloaded: [] as string[], available: true, langs: ['VF', 'VOSTFR'], ...over })
+  const one = { id: 1, label: 'Saison 1', more: { VF: '4K' }, episodes: [ep(1), ep(4, { downloaded: ['VF'] }), ep(5), ep(6, { langs: ['VOSTFR'] }), ep(7, { available: false, langs: null, air_date: '2999-01-12' })] }
+  const two = { id: 2, label: 'Saison 2', episodes: [ep(1, { available: false })] }
+
+  it('there: for the site’s script or the library; not to be had: not out yet, another language', () => {
+    expect(episodeItems(one, 'VF', index).map((i) => [i.n, i.done, i.off])).toEqual([
+      [1, true, undefined], [4, true, undefined], [5, false, undefined],
+      [6, false, 'pas disponible en VF (seulement VOSTFR)'], [7, false, 'pas encore disponible (sortie le 12 janvier 2999)']])
+    expect(episodeItems(undefined, 'VF', index)).toEqual([])
+  })
+
+  it('what each season has, what is missing; a season with nothing to get is left out', () => {
+    expect(seasonPlans([one, two], 'VF', index)).toEqual([{ id: '1', label: 'Saison 1', all: [1, 4, 5], missing: [5], more: '4K' }])
+    expect(seasonPlans([one], 'VOSTFR', null)).toEqual([{ id: '1', label: 'Saison 1', all: [1, 4, 5, 6], missing: [1, 4, 5, 6], more: null }])
   })
 })
 

@@ -18,7 +18,7 @@ import { cn } from '@/utils'
 
 type Action = 'pause' | 'resume' | 'cancel' | 'retry' | 'delete' | 'open'
 
-/** "Saison 1 · VOSTFR · épisodes 1–12" */
+/** "Saison 1 · VOSTFR · épisodes 1–12" ; movix, more than 1080p asked: "VF · 4K" */
 export function describe(d: Download): string {
   const parts: string[] = []
   const season = d.options.season
@@ -26,6 +26,7 @@ export function describe(d: Download): string {
   if (d.options.part) parts.push(d.options.part)                 // torrents: « S01E03 »
   if (d.options.version?.label) parts.push(d.options.version.label)   // torrents: « 1080p MULTI »
   if (d.options.lang) parts.push(langLabel(d.options.lang))
+  if (d.options.quality) parts.push(d.options.quality)
   const list = d.selection.episodes ?? d.selection.chapters
   if (list?.length) {
     const noun = d.selection.chapters ? 'chapitre' : 'épisode'
@@ -37,27 +38,48 @@ export function describe(d: Download): string {
   return parts.join(' · ')
 }
 
+const lines = (quality: string) => (quality === '4K' ? 2160 : parseInt(quality, 10))
+
+/**
+ * What a finished download brought: "24 téléchargés"; movix, the pictures obtained too ("1080p (20), 720p (4)",
+ * "1080p" when they all have it) and the files it had nothing better for (« Remplacer »).
+ */
+export function outcome(d: Download): string {
+  const p = d.progress
+  const done = p.result?.ok ?? p.items_done ?? 0
+  const kept = p.items_kept ?? 0
+  const there = Math.max(0, (p.result?.skipped ?? p.items_skipped ?? 0) - (p.result ? kept : 0))
+  const pictures = Object.entries(p.qualities ?? {}).sort(([a], [b]) => lines(b) - lines(a))
+  return [
+    done && `${done} téléchargé${done > 1 ? 's' : ''}`,
+    pictures.map(([quality, n]) => (pictures.length > 1 ? `${quality} (${n})` : quality)).join(', '),
+    there && `${there} déjà présent${there > 1 ? 's' : ''}`,
+    kept && (d.kind === 'film' ? 'Rien de mieux sur movix : fichier gardé' : `${kept} gardé${kept > 1 ? 's' : ''} : rien de mieux sur movix`),
+  ].filter(Boolean).join(' · ')
+}
+
 function ProgressLine({ d }: { d: Download }) {
   const p = d.progress
   const manga = d.kind === 'manga'
   let percent: number | null = null
   let text = ''
   if (d.status === 'running') {
-    if (p.note) {                          // nothing comes yet: what is waited for (torrents)
-      percent = p.percent ?? null
-      text = p.note
+    const nth = p.total && p.total > 1 ? `${p.item} (${p.index}/${p.total})` : null
+    const done = (now: number) => (nth ? ((p.index || 1) - 1 + now / 100) / p.total! * 100 : now)
+    if (p.note) {                          // nothing comes yet: what is waited for (torrents, movix's best picture)
+      percent = nth ? done(p.percent ?? 0) : p.percent ?? null
+      text = [nth, p.note].filter(Boolean).join(' · ')
     } else if (manga && p.pages_total) {
       const chapters = p.chapters_total || p.total || 1
       const idx = (p.chapter || p.index || 1) - 1
       percent = ((idx + (p.page || 0) / p.pages_total) / chapters) * 100
       text = `Chapitre ${p.chapter ?? p.index}/${chapters} · page ${p.page}/${p.pages_total}`
     } else if (p.percent != null) {
-      const items = p.total && p.total > 1 ? ((p.index || 1) - 1 + p.percent / 100) / p.total * 100 : p.percent
-      percent = items
+      percent = done(p.percent)
       const mb = p.downloaded_mb != null ? `${Math.round(p.downloaded_mb)}${p.total_mb ? `/${Math.round(p.total_mb)}` : ''} Mo` : ''
       const figures = [mb, p.speed, p.eta && `${p.eta} restantes`]
       // One file: the row already names it, and a torrent's long name left no room for the figures on a phone
-      text = (p.total && p.total > 1 ? [`${p.item} (${p.index}/${p.total})`, ...figures] : [...figures, p.item]).filter(Boolean).join(' · ')
+      text = (nth ? [nth, ...figures] : [...figures, p.item]).filter(Boolean).join(' · ')
     } else {
       text = p.item ? `${p.item} · préparation…` : 'Préparation…'
     }
@@ -80,12 +102,7 @@ function statusText(d: Download): React.ReactNode {
     case 'paused': return d.error || 'En pause'
     case 'cancelled': return 'Annulé'
     case 'failed': return <span className="text-danger-text">{d.error || 'Échec'}</span>
-    case 'done': {
-      const r = d.progress.result
-      const n = (r?.ok ?? d.progress.items_done ?? 0)
-      const s = r?.skipped ?? d.progress.items_skipped ?? 0
-      return [n ? `${n} téléchargé${n > 1 ? 's' : ''}` : null, s ? `${s} déjà présent${s > 1 ? 's' : ''}` : null, d.error].filter(Boolean).join(' · ') || 'Terminé'
-    }
+    case 'done': return [outcome(d), d.error].filter(Boolean).join(' · ') || 'Terminé'
     default: return null
   }
 }
@@ -167,7 +184,7 @@ function Row({ d, onAction }: { d: Download; onAction: (d: Download, a: Action) 
         </div>
         <p className="text-subhead text-label2 truncate">{[describe(d) || (video ? 'Vidéo' : 'Film'), SOURCE_INFO[d.source_script]?.site].filter(Boolean).join(' · ')}</p>
         {d.status === 'running' ? <ProgressLine d={d} />
-          : <p className={cn('text-caption text-label2 mt-0.5', d.error ? 'line-clamp-3' : 'truncate')}>{statusText(d)}</p>}
+          : <p className="text-caption text-label2 mt-0.5 line-clamp-3">{statusText(d)}</p>}
       </div>
       {!phone && (
         <div className="flex items-center gap-1 shrink-0">

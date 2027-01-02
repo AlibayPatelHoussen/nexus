@@ -2916,6 +2916,65 @@ test('library « Télécharger »: every site, the episodes already there shown 
   await page.context().close()
 })
 
+test('movix: « Remplacer » the episodes there by a better picture, what was seen stays; « Toutes les saisons » in 4K', async () => {
+  const dir = path.join(cfg.media, 'series', 'Série 9100 (2024) [tmdbid-9100]')
+  const file = (s, e) => path.join(dir, `Season 0${s}`, `Série 9100 S0${s}E0${e}.mp4`)
+  const there = [[1, 1], [1, 2], [2, 1]]
+  for (const at of there) {
+    fs.mkdirSync(path.dirname(file(...at)), { recursive: true })
+    fs.copyFileSync(path.join(cfg.media, 'series', 'Breaking Bad', 'Saison 1', 'Episode 1.mp4'), file(...at))
+  }
+  const date = (at) => fs.statSync(file(...at)).mtimeMs
+  const before = there.map(date)
+  const ids = () => sql(`SELECT string_agg(e.id::text, ',' ORDER BY season, episode_number) FROM episodes e JOIN media_items m ON m.id = e.media_item_id WHERE m.file_path = '${dir}'`)
+  const page = await newPage(admin)
+  try {
+    const { accessToken: token } = await login('admin', 'Admin1234')
+    eq((await api('/api/media/scan/series', { method: 'POST', token })).status, 200, 'scan')
+    const show = sql(`SELECT id FROM media_items WHERE file_path = '${dir}'`)
+    const known = ids()
+    eq((await api(`/api/media/${show}/progress`, { method: 'POST', token, body: { progress: 2, duration: 4, episodeId: known.split(',')[1] } })).status, 200, 'progress')
+    const open = async (season) => {
+      await page.goto(`${B}/media/${show}`, { waitUntil: 'networkidle' })
+      await page.click('button[aria-label="Télécharger d’autres épisodes"]')
+      await page.waitForSelector('text=Source : movix')
+      await page.waitForSelector('button:has-text("Tout sélectionner")')
+      await page.selectOption('[role=dialog] select', season)
+    }
+    await open('1')
+    eq(await page.locator('[role=radiogroup][aria-label="Qualité"]').count(), 0, 'nothing above 1080p: no choice')
+    await page.click('button:has-text("Tout sélectionner")')
+    await page.click('button:has-text("Remplacer 2 épisodes")')
+    const ask = page.locator('[role=alertdialog]')
+    await ask.getByText('L’ancien fichier reste en place', { exact: false }).waitFor({ timeout: 10000 })
+    await page.waitForTimeout(400)
+    await page.screenshot({ path: `${SHOTS}/movix-replace.png` })
+    await ask.getByRole('button', { name: 'Remplacer' }).click()
+    await page.waitForSelector('text=ajouté à la file')
+    await page.goto(`${B}/downloads?tab=queue`, { waitUntil: 'networkidle' })
+    await page.waitForSelector('text=1 téléchargé · 1080p · 1 gardé : rien de mieux sur movix', { timeout: 20000 })
+    eq(there.map((at, i) => date(at) > before[i]), [true, false, false], 'one file made again, in its place')
+    eq(ids(), known, 'the same episodes')
+    eq(sql(`SELECT progress FROM watch_history WHERE media_item_id = '${show}'`), '2', 'the episode being watched still is')
+    // Every season at once: what is missing, in 4K where the site has it
+    await open('all')
+    await page.waitForSelector('text=5 épisodes en VF, dont 3 déjà là')
+    await page.click('[role=radiogroup][aria-label="Qualité"] >> text=4K')
+    await page.screenshot({ path: `${SHOTS}/movix-every-season.png` })
+    await page.click('button:has-text("Télécharger 2 épisodes")')
+    await page.waitForSelector('text=Série 9100 : 1 saison ajoutée à la file')
+    await page.goto(`${B}/downloads?tab=queue`, { waitUntil: 'networkidle' })
+    await page.waitForSelector('text=Saison 2 · VF · 4K · épisodes 2–3')
+    await page.waitForSelector('text=2 téléchargés · 4K', { timeout: 20000 })
+    await page.screenshot({ path: `${SHOTS}/movix-queue.png` })
+  } finally {
+    await page.context().close()
+    sql(`DELETE FROM downloads WHERE source_id = 'movix:tv:9100'`)
+    sql(`DELETE FROM media_items WHERE file_path = '${dir}'`)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('library « Télécharger » on an iPhone: a manga’s chapters already there marked; the name of every site fits in « Site »', async () => {
   const page = await newPage(admin)
   const site = '[role=radiogroup][aria-label="Site"]'

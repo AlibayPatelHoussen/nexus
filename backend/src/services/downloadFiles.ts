@@ -1,5 +1,6 @@
 import path from 'path'
 import { query } from '../config/database'
+import { LANG_FOLDER } from '../utils/libraryFolders'
 import { describeEpisodeVersion } from './episodeVersions'
 import { describeFilm, languagesInName, languagesOf } from './filmVersions'
 import { probe } from './transcode'
@@ -28,7 +29,8 @@ export interface Origin { lang: string | null; by: string | null }
 
 /**
  * The download each file of a library title came from — the first that wrote it — known by the names the
- * file had before it was renamed for Jellyfin. A file put there by hand, or whose download left the queue: none.
+ * file had before it was renamed for Jellyfin. Its download left the queue: the language folder it was in
+ * (« VF/Saison_1/E01.mp4 »), if any. Nothing for a file put there by hand.
  */
 export async function originsOf(mediaId: string, files: string[]): Promise<Map<string, Origin>> {
   const out = new Map<string, Origin>()
@@ -58,6 +60,11 @@ export async function originsOf(mediaId: string, files: string[]): Promise<Map<s
   for (const r of rows) {
     const file = now.get(r.path)!
     if (!out.has(file)) out.set(file, { lang: languagesInName(r.lang ?? ''), by: r.by })
+  }
+  for (const [name, file] of now) {
+    if (out.get(file)?.lang) continue
+    const lang = languagesInName(path.dirname(name).split(path.sep).filter((d) => LANG_FOLDER.test(d)).at(-1) ?? path.basename(name))
+    if (lang) out.set(file, { lang, by: out.get(file)?.by ?? null })
   }
   return out
 }

@@ -200,7 +200,6 @@ beforeAll(async () => {
      ON CONFLICT (username) DO UPDATE SET role = 'admin' RETURNING id`)
   adminId = rows[0].id
   admin = { Authorization: `Bearer ${makeToken('admin', 'access', adminId)}` }
-  await query('DELETE FROM downloads')
   // Rows of an earlier run on the same database: a download joins the library title of its name
   await query(`DELETE FROM media_items WHERE file_path LIKE '%/nexus-downloads-out-%'`)
   setDownloadsNamespace(fakeNs as never)
@@ -614,7 +613,8 @@ describe('movix: the picture asked, and the files there that give way to a bette
   afterAll(stopDownloadWorker)            // as the restart test above leaves it
   beforeAll(async () => {
     await startDownloadWorker()
-    // Episodes 1 to 3: the VF, downloaded by the admin. 4: the VOSTFR, by a « user » account. Then renamed for Jellyfin.
+    // Episodes 1 to 3: the VF, downloaded by the admin. 4: the VOSTFR, by a « user » account; 8 too, its download no longer
+    // in the queue. Then renamed for Jellyfin.
     const { rows: [show] } = await query<{ id: string }>(
       `INSERT INTO media_items (type, title, year, tmdb_id, file_path) VALUES ('serie', 'Refaite', 2007, 7700, $1) RETURNING id`, [dir])
     const rename = (from: string, to: string, seq: number) => query(
@@ -622,8 +622,8 @@ describe('movix: the picture asked, and the files there that give way to a bette
       ['00000000-0000-4000-8000-000000007700', show.id, from, to, seq])
     await rename(first, dir, 0)
     fs.mkdirSync(path.join(dir, 'Season 01'), { recursive: true })
-    for (const n of [1, 2, 3, 4]) {
-      const made = path.join(n === 4 ? 'VOSTFR' : 'VF', 'Saison_1', `E0${n}.mp4`)
+    for (const n of [1, 2, 3, 4, 8]) {
+      const made = path.join(n >= 4 ? 'VOSTFR' : 'VF', 'Saison_1', `E0${n}.mp4`)
       fs.writeFileSync(now(n), 'old')
       await query('INSERT INTO episodes (media_item_id, season, episode_number, file_path) VALUES ($1, 1, $2, $3)', [show.id, n, now(n)])
       await rename(path.join(dir, made), now(n), n)
@@ -639,7 +639,7 @@ describe('movix: the picture asked, and the files there that give way to a bette
 
   it('the sheet opened from the search knows the episodes there, whatever their files are called now', async () => {
     const res = await request(app).get(`/api/downloads/details?id=${id}`).set(admin)
-    expect(res.body.data.library).toEqual([1, 2, 3, 4].map((n) => ({ season: 1, episode: n, langs: [n === 4 ? 'VOSTFR' : 'VF'] })))
+    expect(res.body.data.library).toEqual([1, 2, 3, 4, 8].map((n) => ({ season: 1, episode: n, langs: [n >= 4 ? 'VOSTFR' : 'VF'] })))
     expect((await request(app).get('/api/downloads/details?id=movix:tv:7799').set(admin)).body.data).not.toHaveProperty('library')
   })
 
