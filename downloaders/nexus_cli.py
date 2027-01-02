@@ -17,6 +17,7 @@ import functools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -125,6 +126,9 @@ def parser(description: str) -> argparse.ArgumentParser:
     p.add_argument("--dest", metavar="DOSSIER")
     p.add_argument("--title", metavar="TITRE", help="films: the title chosen in Nexus (item and file name)")
     p.add_argument("--folder", metavar="NOM", help="series / animes / mangas: the library title's own folder in --dest (Nexus found it)")
+    p.add_argument("--quality", choices=("1080p", "max"), default="1080p", help="movix: « max » takes a 4K / 1440p the title has (1080p otherwise)")
+    p.add_argument("--replace", metavar="JSON", help="movix: the files there that a better picture replaces, by episode ({\"5\": \"/…/S07E05.mp4\"}; "
+                   "a film: {\"film\": \"/…/Film.mp4\"})")
     p.add_argument("--limit", type=int, default=0)
     return p
 
@@ -180,10 +184,17 @@ def part_path(final: Path) -> Path:
     return final.with_name(".part-" + final.name)
 
 
+def _pieces(part) -> Path:
+    """Where the pieces of a stream wait while it is downloaded (hls_download): next to its file, hidden."""
+    part = Path(part)
+    return part.with_name(".hls-" + part.name.lstrip("."))
+
+
 def finish(part: Path, final: Path) -> bool:
     part, final = Path(part), Path(final)
     if part.exists() and part.stat().st_size > 0:
         os.replace(part, final)
+        shutil.rmtree(_pieces(part), ignore_errors=True)      # those of a stream that stopped on the way: another one gave it
         return True
     try:
         part.unlink()
@@ -380,19 +391,81 @@ def video_progress(item, done_bytes, total_bytes=None, speed=None, percent=None,
 FFMPEG_RW_TIMEOUT_S = 60      # ffmpeg / ffprobe give up on a host silent this long
 
 
-def probe_duration(url, headers_arg=None):
-    """Duration (s) of a stream with ffprobe, or None."""
-    cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"]
+def _ffprobe(url, entries, headers_arg=None, timeout=45, before=()):
+    """What ffprobe answers of a stream or a file (its text), "" when it does not."""
+    cmd = ["ffprobe", "-v", "error", "-show_entries", entries, *before]
     if headers_arg:
         cmd += ["-headers", headers_arg]
     if re.match(r"https?://", str(url), re.I):
-        cmd += ["-protocol_whitelist", REMOTE_PROTOCOLS]
-    cmd += ["-rw_timeout", str(FFMPEG_RW_TIMEOUT_S * 1_000_000), url]
+        cmd += ["-protocol_whitelist", REMOTE_PROTOCOLS, "-rw_timeout", str(FFMPEG_RW_TIMEOUT_S * 1_000_000)]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
-        return float(r.stdout.strip().splitlines()[0])
+        return subprocess.run([*cmd, str(url)], capture_output=True, text=True, timeout=timeout).stdout
     except Exception:
+        return ""
+
+
+def probe_duration(url, headers_arg=None):
+    """Duration (s) of a stream with ffprobe, or None."""
+    try:
+        return float(_ffprobe(url, "format=duration", headers_arg, before=("-of", "default=nw=1:nk=1")).strip().splitlines()[0])
+    except (ValueError, IndexError):
         return None
+
+
+def probe_picture(url, headers_arg=None, timeout=45):
+    """{"width", "height", "codec", "bandwidth" (bits a second, sound included), "duration", "audio": what each sound says of its
+    language} of a stream or a file, each None when unknown; None when ffprobe cannot read it."""
+    try:
+        d = json.loads(_ffprobe(url, "format=duration,bit_rate,size:stream=codec_type,codec_name,width,height:stream_tags=language",
+                                headers_arg, timeout, ("-of", "json")) or "{}")
+    except ValueError:
+        return None
+    tracks, whole = d.get("streams") or [], d.get("format") or {}
+    video = next((x for x in tracks if x.get("codec_type") == "video"), {})
+    if not video.get("width"):
+        return None
+
+    def number(x):
+        try:
+            return float(x) or None
+        except (TypeError, ValueError):
+            return None
+    duration, size = number(whole.get("duration")), number(whole.get("size"))
+    rate = number(whole.get("bit_rate")) or (size * 8 / duration if size and duration else None)
+    return {"width": video["width"], "height": video.get("height"), "codec": video.get("codec_name"),
+            "bandwidth": int(rate) if rate else None, "duration": duration,
+            "audio": [(x.get("tags") or {}).get("language") for x in tracks if x.get("codec_type") == "audio"]}
+
+
+SPARE_ROOM = 512 * 1024 * 1024        # left free on the disk by a download
+
+
+class NoRoom(Exception):
+    """The disk cannot hold a video of this size (a full one stops the whole server): what came of it is deleted."""
+
+    def __init__(self, size):
+        said = f"{size / 1e9:.1f} Go".replace(".", ",") if size >= 1e9 else f"{size / 1e6:.0f} Mo"
+        super().__init__(f"Pas assez de place sur le disque : cette vidéo prend environ {said}")
+
+
+def _room_for(folder, size):
+    return shutil.disk_usage(folder).free >= size + SPARE_ROOM
+
+
+def _length_and_codec(url, headers_arg=None, before=()):
+    """(duration in seconds, video codec) of a stream or a file, None and "" when unknown."""
+    text = _ffprobe(url, "format=duration:stream=codec_name", headers_arg, before=(*before, "-select_streams", "v:0", "-of", "default=nw=1"))
+    told = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+    try:
+        return float(told.get("duration") or ""), told.get("codec_name", "")
+    except ValueError:
+        return None, told.get("codec_name", "")
+
+
+def _hevc_args(codec, fmt="mp4"):
+    """HEVC copied into an MP4 is named « hev1 » by ffmpeg when it comes from MPEG-TS: an iPhone, a Mac and an Apple TV only
+    play « hvc1 »."""
+    return ["-tag:v", "hvc1"] if codec == "hevc" and fmt == "mp4" else []
 
 
 # What the page of a player says of a video that is gone, or not there yet (uqload, vidzy, voe, sharecloudy…, December 2026)
@@ -405,10 +478,10 @@ PLAYER_GONE = re.compile(
 
 
 def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_input=(), more_inputs=(), output_args=(), fmt="mp4"):
-    """ffmpeg -i <m3u8> -c copy <output>, with progress lines. True when the file is written.
+    """ffmpeg -i <m3u8> -c copy <output>, with progress lines. True when the file is written. NoRoom: it does not fit.
     more_inputs: other streams read with the same headers (an audio track apart), taken by output_args (-map…).
     fmt: the container written (« matroska » for a film kept in its .mkv)."""
-    duration = probe_duration(input_url, headers_arg)
+    duration, codec = _length_and_codec(input_url, headers_arg)
     cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y"]
 
     def source(url):
@@ -422,7 +495,7 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
     cmd += source(input_url) + list(extra_before_input) + ["-i", input_url]
     for url in more_inputs:
         cmd += source(url) + ["-i", url]
-    cmd += list(output_args) + ["-c", "copy", "-progress", "pipe:1", "-f", fmt, str(output)]
+    cmd += list(output_args) + ["-c", "copy", *_hevc_args(codec, fmt), "-progress", "pipe:1", "-f", fmt, str(output)]
     t0 = time.monotonic()
     throttle = Throttle()
     out_time = 0.0
@@ -449,6 +522,11 @@ def ffmpeg_download(input_url, output, item, headers_arg=None, extra_before_inpu
             speed = size / elapsed
             pct = min(out_time * 100 / duration, 100) if duration else None
             total = size * duration / out_time if duration and out_time > 1 else None
+            if total and out_time > min(60, duration / 20) and not _room_for(Path(output).parent, total - size):
+                proc.kill()
+                proc.wait()
+                Path(output).unlink(missing_ok=True)
+                raise NoRoom(total)
             eta = (duration - out_time) * elapsed / out_time if duration and out_time > 1 else None
             video_progress(item, size, total, speed, pct, eta, throttle, force=(val == "end"))
     proc.stdout.close()
@@ -517,16 +595,29 @@ def hls_parse_master(text, base):
 
 def hls_parse_media(text, base):
     """Media playlist → (entries, None) or (None, reason it must be left to ffmpeg).
-    entries: ('seg', url) / ('key', attrs, url or None) / ('map', url) / ('line', text)."""
+    entries: ('seg', url, span) / ('key', attrs, url or None) / ('map', url, span) / ('line', text); span: (start, length) of
+    a piece that is a part of its file (movix's Vodix), None when it is the whole of it."""
     from urllib.parse import urljoin
     if "#EXT-X-ENDLIST" not in text:
         return None, "live"
-    entries = []
+    entries, part, ends = [], None, {}
+
+    def span(said, url):
+        """« 4101511@23615532 »: length and start; without a start, it follows the piece before it in the file."""
+        m = re.fullmatch(r"(\d{1,12})(?:@(\d{1,15}))?", said.strip())
+        if not m or not int(m.group(1)):
+            return None
+        start = int(m.group(2)) if m.group(2) else ends.get(url, 0)
+        ends[url] = start + int(m.group(1))
+        return start, int(m.group(1))
     for line in (l.strip() for l in text.splitlines()):
         if not line:
             continue
-        if line.startswith("#EXT-X-BYTERANGE") or line.startswith("#EXT-X-PART"):
-            return None, "byterange"
+        if line.startswith("#EXT-X-PART"):
+            return None, "parts"
+        if line.startswith("#EXT-X-BYTERANGE:"):
+            part = line.split(":", 1)[1]
+            continue
         if line.startswith("#EXT-X-KEY:"):
             a = _hls_attrs(line)
             method = (a.get("METHOD") or "NONE").upper()
@@ -535,25 +626,52 @@ def hls_parse_media(text, base):
             entries.append(("key", a, urljoin(base, a["URI"]) if a.get("URI") and method != "NONE" else None))
         elif line.startswith("#EXT-X-MAP:"):
             a = _hls_attrs(line)
-            if a.get("BYTERANGE") or not a.get("URI"):
+            where = a.get("BYTERANGE") and span(a["BYTERANGE"], None)
+            if not a.get("URI") or (a.get("BYTERANGE") and not where):
                 return None, "map"
-            entries.append(("map", urljoin(base, a["URI"])))
+            entries.append(("map", urljoin(base, a["URI"]), where or None))
         elif line.startswith("#"):
             entries.append(("line", line))
         else:
-            entries.append(("seg", urljoin(base, line)))
+            url, where = urljoin(base, line), None
+            if part is not None:
+                where, part = span(part, url), None
+                if not where:
+                    return None, "byterange"
+            entries.append(("seg", url, where))
     if not any(e[0] == "seg" for e in entries):
         return None, "vide"
     return entries, None
 
 
+def signed_like(url, playlist):
+    """`url` with the signature (« ?s=…&e=… ») of the playlist that names it: some hosts sign its address only, refuse the rest
+    without it, and their own player adds it (vidzy). None when there is none to add: it has its own, or is on another host."""
+    from urllib.parse import urlsplit
+    u, p = urlsplit(url), urlsplit(playlist)
+    return u._replace(query=p.query).geturl() if p.query and not u.query and u[:2] == p[:2] else None
+
+
+def signed_playlist(text, base):
+    """A playlist, every address it names signed_like its own."""
+    from urllib.parse import urljoin
+    sign = lambda uri: signed_like(urljoin(base, uri), base) or uri
+    return "\n".join(re.sub(r'URI="([^"]*)"', lambda m: f'URI="{sign(m[1])}"', l) if l.startswith("#") else l and sign(l)
+                     for l in map(str.strip, text.splitlines()))
+
+
+def _seg_ext(entries):
+    """Pieces of MP4 (they have a head, #EXT-X-MAP) or MPEG-TS: a recent ffmpeg refuses one named like the other."""
+    return ".m4s" if any(e[0] == "map" for e in entries) else ".ts"
+
+
 def hls_local_playlist(entries):
     """The playlist ffmpeg reads: every URI points to the local copies (seg00001.ts, key1.bin…)."""
-    out, n_seg, n_key, n_map = [], 0, 0, 0
+    out, n_seg, n_key, n_map, ext = [], 0, 0, 0, _seg_ext(entries)
     for e in entries:
         if e[0] == "seg":
             n_seg += 1
-            out.append(f"seg{n_seg:05d}.ts")
+            out.append(f"seg{n_seg:05d}{ext}")
         elif e[0] == "key":
             a = e[1]
             if e[2] is None:
@@ -574,129 +692,230 @@ def hls_local_playlist(entries):
 
 
 def _hls_files(entries):
-    """[(local name, url)] to fetch, in playlist order."""
-    files, n_seg, n_key, n_map = [], 0, 0, 0
+    """[(local name, url, span)] to fetch, in playlist order."""
+    files, n_seg, n_key, n_map, ext = [], 0, 0, 0, _seg_ext(entries)
     for e in entries:
         if e[0] == "seg":
             n_seg += 1
-            files.append((f"seg{n_seg:05d}.ts", e[1]))
+            files.append((f"seg{n_seg:05d}{ext}", e[1], e[2]))
         elif e[0] == "key" and e[2]:
             n_key += 1
-            files.append((f"key{n_key}.bin", e[2]))
+            files.append((f"key{n_key}.bin", e[2], None))
         elif e[0] == "map":
             n_map += 1
-            files.append((f"init{n_map}.mp4", e[1]))
+            files.append((f"init{n_map}.mp4", e[1], e[2]))
     return files
 
 
 _HLS_LOCAL = threading.local()
 
 
-def _hls_get(url, headers, timeout=(10, 30), limit=HLS_MAX_SEGMENT):
+def _hls_open(url, headers, timeout=(10, 30)):
     """GET with one HTTP session per thread (connections kept open between segments): a public address
-    only (each redirect too), at most `limit` bytes. -> (body, final url, encoding)"""
+    only (each redirect too)."""
     import requests
     session = getattr(_HLS_LOCAL, "session", None)
     if session is None:
         session = _HLS_LOCAL.session = requests.Session()
-    r = safe_get(session, url, headers=headers, timeout=timeout, stream=True)
-    with r:
+    return safe_get(session, url, headers=headers, timeout=timeout, stream=True)
+
+
+def _hls_get(url, headers, timeout=(10, 30), limit=HLS_MAX_SEGMENT):
+    """-> (body, at most `limit` bytes, final url, encoding)"""
+    with _hls_open(url, headers, timeout) as r:
         r.raise_for_status()
         return read_capped(r, limit), r.url, r.encoding
 
 
-def hls_download(url, output, item, headers=None, workers=HLS_WORKERS):
-    """Downloads an HLS stream several segments at a time, then assembles it into `output` (MP4).
-    True: written. False: failed (the caller may try plain ffmpeg). None: not a stream this
-    can take (direct MP4, live, separate audio…): use ffmpeg."""
-    import shutil
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-    headers = dict(headers or {})
+def _hls_save(target, url, headers, span=None, limit=HLS_MAX_SEGMENT):
+    """Writes a piece to `target` as it comes (one of a 4K film weighs 25 MB, and eight come at a time). -> its size"""
+    wanted = span[1] if span else None
+    if wanted and wanted > limit:
+        raise ValueError("morceau trop grand")
+    if span:
+        headers = {**headers, "Range": f"bytes={span[0]}-{sum(span) - 1}"}
+    with _hls_open(url, headers) as r:
+        r.raise_for_status()
+        if not span and not r.headers.get("content-encoding"):
+            said = r.headers.get("content-length") or ""
+            wanted = int(said) if said.isdigit() else None
+        skip = span[0] if span and r.status_code != 206 else 0        # the whole file was sent: the piece is cut out of it
+        size = 0
+        with open(target, "wb") as f:
+            for chunk in r.iter_content(65536):
+                if skip:
+                    skip, chunk = max(0, skip - len(chunk)), chunk[skip:]
+                if span:
+                    chunk = chunk[:wanted - size]
+                size += len(chunk)
+                if size > limit:
+                    raise ValueError("réponse trop grande")
+                f.write(chunk)
+                if span and size == wanted:
+                    break
+    if not size or (wanted and size != wanted):
+        raise ValueError(f"morceau incomplet ({size} octets sur {wanted})" if size else "réponse vide")
+    return size
+
+
+def refused(url, headers):
+    """Whether its host refuses this address (nothing of it is read)."""
+    try:
+        with _hls_open(url, headers) as r:
+            return r.status_code in (401, 403)
+    except Exception:
+        return False
+
+
+def _hls_entries(url, headers, texts=None):
+    """What a stream is made of (hls_parse_media), its best variant when it has several; None when it is not one
+    hls_download can take, said in the log. texts: playlists read already, by address."""
+    text, base = ((texts or {}).get(url), url)
+    if text is None:
+        text, base = _hls_text(url, headers)
+    if text is None:
+        return None
+    entries, reason = hls_parse_media(text, base)
+    if entries is None:
+        print(f"hls: {reason}, left to ffmpeg")
+        return None
+    first = next(e[1] for e in entries if e[0] == "seg")
+    if signed_like(first, base) and refused(first, headers):
+        entries, _ = hls_parse_media(signed_playlist(text, base), base)
+    return entries
+
+
+def _hls_text(url, headers):
+    """(the playlist of a stream's pieces, its best variant when it has several, and its address); (None, url) when there is none."""
     import requests
+    nothing = None, url
     try:
         # stream=True: a direct MP4 is only peeked at, never fetched whole here
         with safe_get(requests, url, headers=headers, timeout=(10, 30), stream=True) as r:
             r.raise_for_status()
             head = r.raw.read(64, decode_content=True) or b""
             if not head.lstrip(b"\xef\xbb\xbf \r\n\t").startswith(b"#EXTM3U"):
-                return None
+                return nothing
             body = head + (r.raw.read(HLS_MAX_PLAYLIST + 1, decode_content=True) or b"")
             if len(body) > HLS_MAX_PLAYLIST:
                 raise ValueError("playlist trop grande")
             text, base = body.decode(r.encoding or "utf-8", "replace").lstrip("\ufeff"), r.url
     except Exception as e:
         print(f"hls: playlist {url[:80]}: {e}")
-        return None
+        return nothing
     for _ in range(3):
         if "#EXT-X-STREAM-INF" not in text:
             break
         best = hls_parse_master(text, base)
         if not best:
-            return None
+            return nothing
         variant, audio_group = best
         if audio_group:
             print("hls: separate audio track, left to ffmpeg")
-            return None
+            return nothing
+        if signed_like(variant, base) and refused(variant, headers):
+            variant = signed_like(variant, base)
         try:
             body, base, encoding = _hls_get(variant, headers, limit=HLS_MAX_PLAYLIST)
         except Exception as e:
             print(f"hls: variant {variant[:80]}: {e}")
-            return None
+            return nothing
         text = body.decode(encoding or "utf-8", "replace").lstrip("\ufeff")
-    entries, reason = hls_parse_media(text, base)
-    if entries is None:
-        print(f"hls: {reason}, left to ffmpeg")
-        return None
+    return text, base
+
+
+def _hls_mark(inputs, source):
+    """What tells a stream from another: `source`, and how each of its playlists is cut. Its addresses change at each try."""
+    import hashlib
+    cut = "\n".join(e[1] if e[0] == "line" and e[1].startswith("#EXTINF") else f"{e[0]} {e[2] if e[0] == 'seg' else ''}"
+                    for entries in inputs for e in entries)
+    return hashlib.sha1(f"{source or ''}\n{len(inputs)}\n{cut}".encode()).hexdigest()
+
+
+def hls_download(url, output, item, headers=None, workers=HLS_WORKERS, more_inputs=(), output_args=(), fmt="mp4", source=None, texts=None):
+    """Downloads an HLS stream several segments at a time, then assembles it into `output`.
+    more_inputs, output_args, fmt: ffmpeg_download's (a sound in a playlist of its own, what is taken of each, the container).
+    source: what names this stream among those of a title, whatever its tokens. texts: {address: playlist} of a host that answers
+    nobody but the page that plays it (movix's Vodix), read there.
+    True: written. False: failed (the caller may try plain ffmpeg). None: not a stream this
+    can take (direct MP4, live, separate audio…): use ffmpeg. NoRoom: it does not fit."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    headers = dict(headers or {})
+    inputs = []
+    for address in (url, *more_inputs):
+        entries = _hls_entries(address, headers, texts)
+        if entries is None:
+            return None
+        inputs.append(entries)
 
     output = Path(output)
     # Hidden folder next to the file (same disk, skipped by the library scan). Kept after a
-    # pause / stop: the next try only fetches the segments still missing.
-    work = output.with_name(".hls-" + output.name.lstrip("."))
+    # pause / stop: the next try only fetches the segments still missing — never those of another
+    # stream of the title (they have the same names)
+    work = _pieces(output)
+    mark, known = work / "source", _hls_mark(inputs, source)
+    try:
+        same = mark.read_text(encoding="utf-8") == known
+    except OSError:
+        same = False
+    if not same:
+        shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True, exist_ok=True)
-    files = _hls_files(entries)
-    segs = sum(1 for name, _ in files if name.startswith("seg"))
-    if segs > HLS_MAX_SEGMENTS:
+    mark.write_text(known, encoding="utf-8")
+    # The second stream (a sound) has its own folder, and is fetched along with the first
+    folders = [work, *(work / str(k) for k in range(1, len(inputs)))]
+    files = []
+    for folder, entries in zip(folders, inputs):
+        folder.mkdir(exist_ok=True)
+        listed = _hls_files(entries)
+        files += [(i / len(listed), folder / name, src, span) for i, (name, src, span) in enumerate(listed)]
+    files.sort(key=lambda f: f[0])
+    spans = [span for _, path, _, span in files if path.name.startswith("seg")]
+    segs, whole = len(spans), sum(x[1] for x in spans) if all(spans) else None
+    if segs > HLS_MAX_SEGMENTS * len(inputs):
         print(f"hls: {segs} segments, too many")
         return False
-    state = {"done": 0, "bytes": 0, "new": 0}
+    state = {"done": 0, "bytes": 0, "new": 0, "full": None, "once": False}
     lock = threading.Lock()
     stop = threading.Event()
     throttle = Throttle()
     t0 = time.monotonic()
 
-    for name, _ in files:
-        p = work / name
-        if name.startswith("seg") and p.exists() and p.stat().st_size > 0:
+    for _, p, _, _ in files:
+        if p.name.startswith("seg") and p.exists() and p.stat().st_size > 0:
             state["done"] += 1
             state["bytes"] += p.stat().st_size
 
     def report(force=False):
         done = state["done"]
         speed = state["new"] / max(time.monotonic() - t0, 0.001)
-        total = state["bytes"] * segs / done if done else None
+        total = whole or (state["bytes"] * segs / done if done else None)
         eta = (total - state["bytes"]) / speed if total and speed > 0 else None
+        # The pieces stay until the file made of them is written: twice its size, known after a few of them
+        if total and (whole or done * 50 >= segs) and not state["full"]:
+            left = total - state["bytes"]
+            if not _room_for(work, left + total):
+                state["full"], state["once"] = total, _room_for(work, left)
+                stop.set()
         video_progress(item, state["bytes"], total, speed, percent=done * 100 / segs, eta=eta,
                        throttle=throttle, force=force)
 
-    def fetch(name, src):
-        target = work / name
+    def fetch(target, src, span):
+        name = target.name
         if target.exists() and target.stat().st_size > 0:
             return
-        tmp = work / (name + ".tmp")
+        tmp = target.with_name(name + ".tmp")
         for attempt in range(HLS_RETRIES):
             if stop.is_set():
                 return
             try:
-                data = _hls_get(src, headers, limit=HLS_MAX_KEY if name.startswith("key") else HLS_MAX_SEGMENT)[0]
-                if not data:
-                    raise ValueError("réponse vide")
-                tmp.write_bytes(data)
+                size = _hls_save(tmp, src, headers, span, HLS_MAX_KEY if name.startswith("key") else HLS_MAX_SEGMENT)
                 os.replace(tmp, target)
                 if name.startswith("seg"):
                     with lock:
                         state["done"] += 1
-                        state["bytes"] += len(data)
-                        state["new"] += len(data)
+                        state["bytes"] += size
+                        state["new"] += size
                         report()
                 return
             except Exception as e:
@@ -705,8 +924,9 @@ def hls_download(url, output, item, headers=None, workers=HLS_WORKERS):
                 time.sleep(2 ** attempt)
 
     ok_ = True
+    report()
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = [pool.submit(fetch, name, src) for name, src in files]
+        futures = [pool.submit(fetch, path, src, span) for _, path, src, span in files]
         for f in as_completed(futures):
             try:
                 f.result()
@@ -714,16 +934,30 @@ def hls_download(url, output, item, headers=None, workers=HLS_WORKERS):
                 print(f"hls: {e}")
                 ok_ = False
                 stop.set()
+    if ok_:
+        report(force=True)
+    if state["full"]:
+        shutil.rmtree(work, ignore_errors=True)
+        if texts or not state["once"]:
+            raise NoRoom(state["full"])
+        print("hls: no room for the pieces and the film together, left to ffmpeg")
+        return None
     if not ok_:
         return False
-    report(force=True)
 
-    playlist = work / "local.m3u8"
-    playlist.write_text(hls_local_playlist(entries), encoding="utf-8")
     emit("progress", item="Assemblage de la vidéo…", percent=100)
-    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y",
-           "-allowed_extensions", "ALL", "-protocol_whitelist", "file,crypto",
-           "-i", str(playlist), "-c", "copy", "-f", "mp4", str(output)]
+    local = ("-allowed_extensions", "ALL", "-protocol_whitelist", "file,crypto")
+    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-y"]
+    for folder, entries in zip(folders, inputs):
+        (folder / "local.m3u8").write_text(hls_local_playlist(entries), encoding="utf-8")
+        cmd += [*local, "-i", str(folder / "local.m3u8")]
+    # Picture and sound apart start where their first pieces say: together only on the same clock (ffmpeg starts each
+    # input at zero). A clock that jumps (a discontinuity) is put right by ffmpeg, which it does not do for a kept one
+    if len(inputs) > 1 and not any(e == ("line", "#EXT-X-DISCONTINUITY") for entries in inputs for e in entries):
+        cmd[1:1] = ["-copyts"]
+        output_args = [*output_args, "-avoid_negative_ts", "make_zero"]
+    codec = _length_and_codec(work / "local.m3u8", before=local)[1]
+    cmd += [*output_args, "-c", "copy", *_hevc_args(codec, fmt), "-f", fmt, str(output)]
     try:
         done = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=sys.stderr).returncode == 0
     except FileNotFoundError:
@@ -781,7 +1015,6 @@ def ytdlp_cmd():
     global _js_args
     if _js_args is None:
         _js_args = []
-        import shutil
         if not shutil.which("deno") and shutil.which("node"):
             try:
                 help_text = subprocess.run(["yt-dlp", "--help"], capture_output=True, text=True, timeout=30).stdout

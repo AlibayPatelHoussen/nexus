@@ -2,14 +2,17 @@
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -492,20 +495,41 @@ class HlsPlaylists(unittest.TestCase):
         entries, reason = nexus_cli.hls_parse_media(text, "https://cdn.x/v/index.m3u8")
         self.assertIsNone(reason)
         self.assertEqual(nexus_cli._hls_files(entries), [
-            ("key1.bin", "https://cdn.x/k/key"), ("seg00001.ts", "https://cdn.x/v/seg-1.ts?t=a"),
-            ("seg00002.ts", "https://other/seg-2.png")])
+            ("key1.bin", "https://cdn.x/k/key", None), ("seg00001.ts", "https://cdn.x/v/seg-1.ts?t=a", None),
+            ("seg00002.ts", "https://other/seg-2.png", None)])
         local = nexus_cli.hls_local_playlist(entries)
         self.assertIn('#EXT-X-KEY:METHOD=AES-128,URI="key1.bin",IV=0x1', local)
         self.assertIn("seg00001.ts\n#EXTINF:6.0,\nseg00002.ts", local)
         self.assertNotIn("cdn.x", local)
+
+    def test_the_signature_of_the_playlist(self):
+        signed, base = nexus_cli.signed_like, "https://u14.vid.example/hls/x/master.m3u8?s=a&e=2"
+        self.assertEqual(signed("https://u14.vid.example/hls/x/v/index.m3u8", base), "https://u14.vid.example/hls/x/v/index.m3u8?s=a&e=2")
+        for url in ("https://u14.vid.example/hls/x/v/index.m3u8?t=1", "https://u15.vid.example/v.ts", "http://u14.vid.example/v.ts"):
+            self.assertIsNone(signed(url, base), url)
+        self.assertIsNone(signed("https://u14.vid.example/v.ts", "https://u14.vid.example/index.m3u8"))
+        text = nexus_cli.signed_playlist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="k.bin",IV=0x1\n#EXTINF:6,\n\n a.ts \nhttps://cdn.example/b.ts\n', base)
+        self.assertEqual(text.splitlines(), ["#EXTM3U", '#EXT-X-KEY:METHOD=AES-128,URI="https://u14.vid.example/hls/x/k.bin?s=a&e=2",IV=0x1', "#EXTINF:6,", "",
+                                             "https://u14.vid.example/hls/x/a.ts?s=a&e=2", "https://cdn.example/b.ts"])
 
     def test_what_is_left_to_ffmpeg(self):
         self.assertEqual(nexus_cli.hls_parse_media("#EXTM3U\n#EXTINF:6,\na.ts\n", "https://h/")[1], "live")
         self.assertEqual(nexus_cli.hls_parse_media(
             "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"k\"\n#EXTINF:6,\na.ts\n#EXT-X-ENDLIST\n", "https://h/")[1],
             "chiffrement SAMPLE-AES")
-        self.assertEqual(nexus_cli.hls_parse_media(
-            "#EXTM3U\n#EXT-X-BYTERANGE:100@0\n#EXTINF:6,\na.ts\n#EXT-X-ENDLIST\n", "https://h/")[1], "byterange")
+        for said in ("0@5", "-4@0", "a@b", "12@"):
+            self.assertEqual(nexus_cli.hls_parse_media(
+                f"#EXTM3U\n#EXTINF:6,\n#EXT-X-BYTERANGE:{said}\na.ts\n#EXT-X-ENDLIST\n", "https://h/")[1], "byterange", said)
+
+    def test_pieces_that_are_parts_of_a_file(self):
+        """Vodix (January 2027): a film is a few hundred parts of 86 files, its head at the end of the first one."""
+        entries, _ = nexus_cli.hls_parse_media(
+            '#EXTM3U\n#EXT-X-MAP:URI="a",BYTERANGE="907@1879126"\n#EXTINF:12,\n#EXT-X-BYTERANGE:100@0\na\n#EXTINF:8,\n#EXT-X-BYTERANGE:50\na\n'
+            '#EXTINF:8,\n#EXT-X-BYTERANGE:30\nb\n#EXTINF:8,\nc\n#EXT-X-ENDLIST\n', "https://h/x/")
+        self.assertEqual(nexus_cli._hls_files(entries), [
+            ("init1.mp4", "https://h/x/a", (1879126, 907)), ("seg00001.m4s", "https://h/x/a", (0, 100)), ("seg00002.m4s", "https://h/x/a", (100, 50)),
+            ("seg00003.m4s", "https://h/x/b", (0, 30)), ("seg00004.m4s", "https://h/x/c", None)])
+        self.assertNotIn("BYTERANGE", nexus_cli.hls_local_playlist(entries))       # each one is a file of its own here
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg needed")
@@ -520,7 +544,7 @@ class HlsDownload(unittest.TestCase):
         nexus_cli.ALLOW_PRIVATE = True       # the « hosts » are a local server
         cls.addClassCleanup(setattr, nexus_cli, "ALLOW_PRIVATE", False)
         cls.root = tempfile.mkdtemp()
-        cls.hits = []
+        cls.hits, cls.parts = [], []
         root = cls.root
         for name, extra in (("plain", []), ("crypt", ["-hls_key_info_file", "keyinfo"])):
             d = Path(root, name)
@@ -544,9 +568,54 @@ class HlsDownload(unittest.TestCase):
                             "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4", "-hls_segment_filename", "s%03d.m4s",
                             "index.m3u8"], cwd=sep / name, check=True)
 
+        twin = Path(root, "twin")            # cut like « plain », another video
+        twin.mkdir()
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:size=320x180:rate=10", "-f", "lavfi", "-i", "sine=frequency=880",
+                        "-t", "12", "-c:v", "libx264", "-g", "10", "-c:a", "aac", "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "vod",
+                        "-hls_segment_filename", "s%03d.ts", "index.m3u8"], cwd=twin, check=True)
+        late = Path(root, "late")            # the sound half a second after the picture
+        late.mkdir()
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10", "-itsoffset", "0.5", "-f", "lavfi",
+                        "-i", "sine=frequency=440", "-t", "6", "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-g", "10", "-c:a", "aac",
+                        "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "vod", "-var_stream_map", "v:0,agroup:s a:0,agroup:s",
+                        "-hls_segment_filename", "%v_%03d.ts", "%v.m3u8"], cwd=late, check=True)
+
+        one = Path(root, "one")              # every piece in one file, its head too
+        one.mkdir()
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10", "-t", "12", "-c:v", "libx264", "-g", "10",
+                        "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4", "-hls_flags", "single_file",
+                        "-hls_segment_filename", "all.mp4", "index.m3u8"], cwd=one, check=True)
+
         class Handler(http.server.SimpleHTTPRequestHandler):
             def do_GET(self):
                 cls.hits.append(self.path)
+                part = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range") or "")
+                if part and self.path.startswith("/one/"):
+                    first, last = map(int, part.groups())
+                    body = Path(root, "one", "all.mp4").read_bytes()[first:last + 1]
+                    cls.parts.append((first, last))
+                    self.send_response(206)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path.startswith("/signed/"):    # vidzy's way: nothing without the signature that only the first address has
+                    if not self.path.endswith("?s=ok&e=1"):
+                        self.send_error(403)
+                        return
+                    self.path = "/plain/" + self.path[len("/signed/"):]
+                if self.path.startswith("/strict/"):    # its first address is signed, the rest refuses what it does not know
+                    if "?" in self.path and "master" not in self.path:
+                        self.send_error(400)
+                        return
+                    self.path = "/plain/" + self.path[len("/strict/"):]
+                if self.path.startswith("/closed/") and ".m3u8" in self.path:   # its playlists are for its page only (Vodix)
+                    self.send_error(403)
+                    return
+                if self.path.startswith("/closed/"):
+                    self.path = "/plain/" + self.path[len("/closed/"):]
+                if self.path.startswith("/whole/"):     # the same, by a host that always sends the file whole
+                    self.path = "/one/" + self.path[len("/whole/"):]
                 if self.headers.get("Referer") != "https://player.example/":
                     self.send_error(403)
                     return
@@ -573,12 +642,12 @@ class HlsDownload(unittest.TestCase):
         cls.server.shutdown()
         shutil.rmtree(cls.root, ignore_errors=True)
 
-    def download(self, path, headers={"Referer": "https://player.example/"}, out=None):
+    def download(self, path, headers={"Referer": "https://player.example/"}, out=None, **kw):
         out = out or Path(tempfile.mkdtemp(dir=self.root), ".part-film.mp4")
         buf = io.StringIO()
         old, nexus_cli._OUT = nexus_cli._OUT, buf
         try:
-            res = nexus_cli.hls_download(self.base + path, out, "Film", headers, workers=4)
+            res = nexus_cli.hls_download(self.base + path, out, "Film", headers, workers=4, **kw)
         finally:
             nexus_cli._OUT = old
         return res, out, [json.loads(l) for l in buf.getvalue().splitlines()]
@@ -595,13 +664,31 @@ class HlsDownload(unittest.TestCase):
         progress = [l for l in lines if l["type"] == "progress" and l["item"] == "Film"]
         self.assertEqual(progress[-1]["percent"], 100.0)
 
+    def test_a_signature_on_the_first_address_only(self):
+        # January 2027: every download from vidzy (1080p) was refused, its film then taken elsewhere in 360p
+        res, out, _ = self.download("/signed/master.m3u8?s=ok&e=1")
+        self.assertTrue(res)
+        self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
+        self.assertTrue(self.download("/signed/index.m3u8?s=ok&e=1")[0])
+        # Added only where it is missed
+        before = len(self.hits)
+        self.assertTrue(self.download("/strict/master.m3u8?s=ok&e=1")[0])
+        self.assertEqual([h for h in self.hits[before:] if "?" in h], ["/strict/master.m3u8?s=ok&e=1"])
+
+    def test_playlists_read_by_the_page(self):
+        page = {self.base + "/closed/index.m3u8": Path(self.root, "plain", "index.m3u8").read_text()}
+        self.assertIsNone(self.download("/closed/index.m3u8")[0])
+        res, out, _ = self.download("/closed/index.m3u8", texts=page)
+        self.assertTrue(res)
+        self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
+
     def test_aes128_stream(self):
         res, out, _ = self.download("/crypt/index.m3u8")
         self.assertTrue(res)
         self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
 
-    def ffmpeg(self, path):
-        out = Path(tempfile.mkdtemp(dir=self.root), ".part-film.mp4")
+    def ffmpeg(self, path, folder=None):
+        out = Path(folder or tempfile.mkdtemp(dir=self.root), ".part-film.mp4")
         old, nexus_cli._OUT = nexus_cli._OUT, io.StringIO()
         try:
             return nexus_cli.ffmpeg_download(self.base + path, out, "Film", "Referer: https://player.example/\r\n"), out
@@ -640,6 +727,130 @@ class HlsDownload(unittest.TestCase):
                                   "-of", "csv=p=0", str(out)], capture_output=True, text=True).stdout.split()
         self.assertEqual(sorted(streams), ["audio,eng", "video,und"])
         self.assertFalse([h for h in self.hits[before:] if h.startswith("/sep/fre/")])
+
+    def streams(self, f):
+        """[(type, first moment in seconds, language)] of a file's streams."""
+        rows = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,start_time:stream_tags=language", "-of", "json",
+                                          str(f)], capture_output=True, text=True).stdout)["streams"]
+        return [(r["codec_type"], float(r["start_time"]), (r.get("tags") or {}).get("language")) for r in rows]
+
+    def test_the_picture_and_a_sound_apart_several_at_a_time(self):
+        # movix's best pictures have their sounds apart: ffmpeg alone read them one piece after the other
+        before = len(self.hits)
+        res, out, lines = self.download("/sep/v/index.m3u8", more_inputs=[self.base + "/sep/eng/index.m3u8"],
+                                        output_args=["-map", "0:v:0", "-map", "1:a:0", "-metadata:s:a:0", "language=eng"])
+        self.assertTrue(res)
+        self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
+        self.assertEqual([(t, l) for t, _, l in self.streams(out)], [("video", "und"), ("audio", "eng")])
+        self.assertEqual([p for p in out.parent.iterdir()], [out])
+        hits = self.hits[before:]
+        self.assertFalse([h for h in hits if h.startswith("/sep/fre/")])
+        pieces = [h for h in hits if h.endswith(".m4s")]
+        self.assertEqual((len(pieces), len([h for h in pieces if "/v/" in h])), (len(set(pieces)), 12))       # each one once
+        self.assertEqual([l["percent"] for l in lines if l["item"] == "Film"][-1], 100.0)
+
+    def test_pieces_that_are_parts_of_a_file(self):
+        """Left to ffmpeg, one after the other, a film of Vodix's took hours."""
+        for path, parts in (("/one/index.m3u8", 13), ("/whole/index.m3u8", 0)):
+            self.parts.clear()
+            res, out, lines = self.download(path)
+            self.assertTrue(res)
+            self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
+            self.assertEqual(len(set(self.parts)), parts)
+            said = [l for l in lines if l["type"] == "progress" and l["item"] == "Film"]
+            self.assertEqual(len({l["total_mb"] for l in said}), 1)                # its weight is known from the start
+
+    def test_a_piece_cut_short_is_asked_again(self):
+        whole = nexus_cli._hls_open
+        short = []
+
+        def open_(url, headers, **kw):
+            r = whole(url, headers, **kw)
+            if url.endswith("s003.ts") and not short:
+                short.append(url)
+                content = r.iter_content
+                r.iter_content = lambda n: [next(content(1000))]
+            return r
+        nexus_cli._hls_open = open_
+        try:
+            res, out, _ = self.download("/plain/index.m3u8")
+        finally:
+            nexus_cli._hls_open = whole
+        self.assertEqual((res, len(short)), (True, 1))
+        self.assertAlmostEqual(self.duration(out), 12, delta=0.6)
+
+    def test_picture_and_sound_apart_keep_their_clock(self):
+        # Each read from its own start, the voices were half a second early
+        res, out, _ = self.download("/late/0.m3u8", more_inputs=[self.base + "/late/1.m3u8"], output_args=["-map", "0:v:0", "-map", "1:a:0"])
+        self.assertTrue(res)
+        (_, picture, _), (_, sound, _) = self.streams(out)
+        self.assertAlmostEqual(sound - picture, 0.5, delta=0.06)
+
+    def test_pieces_of_another_stream_are_never_mixed_in(self):
+        """The first source stops on the way, the next one has pieces of the same names: a film made of both."""
+        d = Path(self.root, "plain")
+        orig, nexus_cli.HLS_RETRIES = nexus_cli.HLS_RETRIES, 1
+        (d / "s011.ts").rename(d / "s011.bak")
+        try:
+            res, out, _ = self.download("/plain/index.m3u8", source="one")
+        finally:
+            nexus_cli.HLS_RETRIES = orig
+            (d / "s011.bak").rename(d / "s011.ts")
+        self.assertFalse(res)
+        self.assertTrue(out.with_name(".hls-part-film.mp4").is_dir())
+        before = len(self.hits)
+        self.assertTrue(self.download("/twin/index.m3u8", out=out, source="two")[0])
+        self.assertEqual(len([h for h in self.hits[before:] if h.endswith(".ts")]), 12)
+        self.assertEqual(nexus_cli.probe_picture(out)["width"], 320)
+
+    def test_pieces_left_by_a_source_go_with_the_film_done(self):
+        with tempfile.TemporaryDirectory() as d:
+            part, final = nexus_cli.part_path(Path(d, "Film.mp4")), Path(d, "Film.mp4")
+            (Path(d) / ".hls-part-Film.mp4").mkdir()
+            (Path(d) / ".hls-part-Film.mp4" / "seg00001.ts").write_bytes(b"x")
+            (Path(d) / ".hls-part-Other.mp4").mkdir()
+            part.write_bytes(b"film")
+            self.assertTrue(nexus_cli.finish(part, final))
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), [".hls-part-Other.mp4", "Film.mp4"])
+
+    def test_no_room_on_the_disk(self):
+        """A disk filled to the brim stops everything: the database, the other downloads."""
+        free = lambda n: mock.patch.object(nexus_cli.shutil, "disk_usage", lambda p: types.SimpleNamespace(free=nexus_cli.SPARE_ROOM + n))
+        # Not for the pieces and the film made of them: read one piece after the other by ffmpeg, it needs its size only
+        size = sum(f.stat().st_size for f in Path(self.root, "plain").glob("*.ts"))
+        with free(int(size * 1.5)):
+            res, out, _ = self.download("/plain/index.m3u8")
+        self.assertEqual((res, list(out.parent.iterdir())), (None, []))
+        # Not for the film
+        d = Path(tempfile.mkdtemp(dir=self.root))
+        for take in (lambda: self.download("/plain/index.m3u8", out=d / ".part-film.mp4"), lambda: self.ffmpeg("/plain/index.m3u8", d)):
+            with free(-1000), self.assertRaisesRegex(nexus_cli.NoRoom, r"^Pas assez de place sur le disque : cette vidéo prend environ \d+ Mo$"):
+                take()
+            self.assertEqual(list(d.iterdir()), [])
+        self.assertIn("environ 33,9 Go", str(nexus_cli.NoRoom(33.94e9)))
+
+    def test_what_the_picture_of_a_stream_is(self):
+        p = nexus_cli.probe_picture(self.base + "/plain/index.m3u8", "Referer: https://player.example/\r\n")
+        self.assertEqual((p["width"], p["height"], p["codec"]), (160, 90, "h264"))
+        self.assertAlmostEqual(p["duration"], 12, delta=0.6)
+        self.assertEqual(p["audio"], [None])                # a sound that does not say its language
+        self.assertIsNone(nexus_cli.probe_picture(self.base + "/plain/index.m3u8"))               # refused
+        self.assertIsNone(nexus_cli.probe_picture(self.base + "/sep/eng/index.m3u8", "Referer: https://player.example/\r\n"))
+
+    @unittest.skipUnless("libx265" in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+                         if shutil.which("ffmpeg") else False, "no HEVC encoder")
+    def test_hevc_is_named_as_an_iphone_wants_it(self):
+        d = Path(self.root, "hevc")
+        d.mkdir(exist_ok=True)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10", "-t", "24", "-c:v", "libx265",
+                        "-x265-params", "log-level=none", "-g", "10", "-f", "hls", "-hls_time", "1", "-hls_playlist_type", "vod", "index.m3u8"],
+                       cwd=d, check=True)
+        tag = lambda f: subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_tag_string", "-of", "csv=p=0", str(f)],
+                                       capture_output=True, text=True).stdout.strip()
+        res, out, _ = self.download("/hevc/index.m3u8")
+        self.assertEqual((res, tag(out)), (True, "hvc1"))
+        res, out = self.ffmpeg("/hevc/index.m3u8")
+        self.assertEqual((res, tag(out)), (True, "hvc1"))
 
     def test_refused_stream_and_direct_file_are_left_to_ffmpeg(self):
         self.assertIsNone(self.download("/plain/master.m3u8", headers={})[0])
