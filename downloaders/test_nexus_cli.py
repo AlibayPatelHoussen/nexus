@@ -831,6 +831,7 @@ class HlsDownload(unittest.TestCase):
 
     def test_what_the_picture_of_a_stream_is(self):
         p = nexus_cli.probe_picture(self.base + "/plain/index.m3u8", "Referer: https://player.example/\r\n")
+        self.assertIsNone(p["bandwidth"])                                        # a playlist's own size says nothing of the picture
         self.assertEqual((p["width"], p["height"], p["codec"]), (160, 90, "h264"))
         self.assertAlmostEqual(p["duration"], 12, delta=0.6)
         self.assertEqual(p["audio"], [None])                # a sound that does not say its language

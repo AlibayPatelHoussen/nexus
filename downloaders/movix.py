@@ -1783,20 +1783,37 @@ async def _find_subtitles(code, stream, playlist, base, ref, seconds, ask):
     return site_subtitles(code, *ref, duration=seconds) or await player_subtitles(code, ref, seconds)
 
 
+# Purstream's host, since January 2027: 403 to whatever says it comes from a page (a Referer, an Origin: movix's own page is refused
+# too), and it answers a request that says nothing of it
+PLAIN = {"User-Agent": UA}
+_PLAIN_HOSTS = set()                    # those that did
+
+
 def _read(stream, original, wanted, fetch):
-    """What a stream is: (master_tracks, its playlist's text, "" for a file, and its address, how long it lasts); None when it does not
-    answer. Three times in a row, and its host is not asked again."""
+    """What a stream is: (itself, with the headers its host takes, master_tracks, its playlist's text, "" for a file, and its address, how
+    long it lasts); None when it does not answer. Three times in a row, and its host is not asked again."""
     host = _host(stream.url)
     if _SILENT.get(host, 0) >= SILENT:
         return None
+    plain = stream._replace(headers=PLAIN)
+    if host in _PLAIN_HOSTS:
+        stream = plain
     probe = lambda url: nexus_cli.probe_picture(url, _lines(stream.headers)) or {}
     if VIDEO_FILE.search(urlparse(stream.url).path):
+        if stream is not plain and nexus_cli.refused(stream.url, stream.headers) and not nexus_cli.refused(stream.url, PLAIN):
+            _PLAIN_HOSTS.add(host)
+            stream = plain
         seen = probe(stream.url)
         _heard(host, bool(seen))
-        return ({**NO_TRACKS, **seen, "video": stream.url}, "", stream.url, seen["duration"]) if seen else None
+        return (stream, {**NO_TRACKS, **seen, "video": stream.url}, "", stream.url, seen["duration"]) if seen else None
     ask, t, text = _asker(stream, fetch), None, ""
     try:
         r = ask(stream.url)
+        if r.status_code in (401, 403) and stream is not plain:
+            again = _asker(plain, fetch)(stream.url)
+            if again.status_code == 200:
+                _PLAIN_HOSTS.add(host)
+                stream, ask, r = plain, _asker(plain, fetch), again
         text = r.text
         t = master_tracks(text, r.url, original, wanted) if r.status_code == 200 else None
         if not t:
@@ -1820,7 +1837,7 @@ def _read(stream, original, wanted, fetch):
         seen = probe(t["probe"])
         t.update({k: seen[k] for k in ("width", "height", "codec", "bandwidth") if seen.get(k)})
         seconds = seconds or seen.get("duration")
-    return t, text, r.url, seconds
+    return stream, t, text, r.url, seconds
 
 
 class Found(NamedTuple):
@@ -1874,7 +1891,7 @@ class Title:
         """What a stream whose sound can be chosen (Vodix's, purstream's, a VO player's) has of the title, or None. timed: a
         player's, that goes by the name: its length says whether it is this title."""
         stream = Stream(*stream)
-        t, text, base, seconds = _read(stream, self.original, self.wanted, self.fetch) or (None, "", "", None)
+        stream, t, text, base, seconds = _read(stream, self.original, self.wanted, self.fetch) or (stream, None, "", "", None)
         sound = t and _asked_sound(t, stream.label, self.lang)
         if not sound or (timed and not _right_length(stream.url, seconds, self.runtime or 0, self.ref[1:2] == (None,))):
             return None
@@ -1894,8 +1911,8 @@ class Title:
             seen = nexus_cli.probe_picture(url, _lines(stream.headers))
             if not seen:
                 return None
-            got = {**NO_TRACKS, **seen, "video": url}, "", url, seen["duration"]
-        t, text, base, seconds = got
+            got = stream, {**NO_TRACKS, **seen, "video": url}, "", url, seen["duration"]
+        stream, t, text, base, seconds = got
         if seconds and seconds < (self.runtime * 15 if self.runtime else 60):       # not a quarter of it
             return None
         own = t["fr"] if self.lang == "VF" else t["vo"]
@@ -2511,9 +2528,9 @@ async def add_language(watch_url, existing, lang, original=None, query=(), item=
     orig3 = _iso3(original) or "und"
     streams = []                          # [(the same video as the file there, its stream, master_tracks, its text and address, seconds)]
     for stream in [*await vodix_streams(watch_url, original=original, wanted=wanted), *more]:
-        stream = Stream(*stream)
-        t, text, base, seconds = _read(stream, original, wanted, fetch) or (None, "", "", None)
-        if t:
+        got = _read(Stream(*stream), original, wanted, fetch)
+        if got:
+            stream, t, text, base, seconds = got
             streams.append((_same_video(info, t, seconds), stream, t, text, base, seconds))
     streams.sort(key=lambda x: (not x[0], wanted.index(grade(x[2])), -shown(x[2])))
 

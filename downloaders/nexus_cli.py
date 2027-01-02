@@ -416,7 +416,7 @@ def probe_picture(url, headers_arg=None, timeout=45):
     """{"width", "height", "codec", "bandwidth" (bits a second, sound included), "duration", "audio": what each sound says of its
     language} of a stream or a file, each None when unknown; None when ffprobe cannot read it."""
     try:
-        d = json.loads(_ffprobe(url, "format=duration,bit_rate,size:stream=codec_type,codec_name,width,height:stream_tags=language",
+        d = json.loads(_ffprobe(url, "format=format_name,duration,bit_rate,size:stream=codec_type,codec_name,width,height:stream_tags=language",
                                 headers_arg, timeout, ("-of", "json")) or "{}")
     except ValueError:
         return None
@@ -431,7 +431,9 @@ def probe_picture(url, headers_arg=None, timeout=45):
         except (TypeError, ValueError):
             return None
     duration, size = number(whole.get("duration")), number(whole.get("size"))
-    rate = number(whole.get("bit_rate")) or (size * 8 / duration if size and duration else None)
+    # Of a playlist, ffprobe weighs the text that names the pieces: 44 bits a second for a 720p
+    listed = whole.get("format_name") in ("hls", "dash")
+    rate = None if listed else number(whole.get("bit_rate")) or (size * 8 / duration if size and duration else None)
     return {"width": video["width"], "height": video.get("height"), "codec": video.get("codec_name"),
             "bandwidth": int(rate) if rate else None, "duration": duration,
             "audio": [(x.get("tags") or {}).get("language") for x in tracks if x.get("codec_type") == "audio"]}

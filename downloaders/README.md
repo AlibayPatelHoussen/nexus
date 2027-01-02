@@ -68,6 +68,8 @@ file to replace was kept, there is nothing better).
   The details say what is above 1080p (`finer`: `more`, per language and season), from the names of purstream's and Vodix's pictures.
 - vidzy signs the address of its first playlist only, and its own player puts that signature on all the rest: without it each
   piece is refused (`nexus_cli.signed_like`).
+- purstream's host answers 403 to whatever says which page it comes from (a `Referer`, an `Origin`, movix's own too; January 2027) and
+  200 to what does not: a host that refuses is asked once more without them, and everything of that stream is then read so (`_read`, `PLAIN`).
 - `--replace` (movix): a file there, of any name, gives its place to a finer picture (`finer_picture`: a higher grade; both sounds
   when it has both). It stays until the new one is complete (`.part-…`, then renamed over it: same path, same title in Nexus; only
   an `.avi` and the like become an `.mp4`). Only files of `--dest`. Nexus chooses them (`services/downloadFiles.ts`): those in the language asked.
