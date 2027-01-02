@@ -2821,11 +2821,18 @@ test('downloads: one search over the six scripts, choose chapters, queue runs wi
   await page.fill('input[aria-label="Premier chapitre"]', '4')
   await page.fill('input[aria-label="Dernier chapitre"]', '5')
   await page.click('button:has-text("Choisir")')
-  await page.click('button:has-text("Télécharger 2 chapitres")')
-  await page.waitForSelector('text=ajouté à la file')
-  await page.click('[role=radio]:has-text("File")')
-  await page.waitForSelector('text=chapitres 4–5')
-  await page.waitForSelector('[role=progressbar]', { timeout: 10000 })
+  // The fake scripts stay where they are until this file goes: what the test looks for does not pass too fast
+  const held = async (look) => {
+    fs.writeFileSync(path.join(E2E, 'hold'), '')
+    try { await look() } finally { fs.rmSync(path.join(E2E, 'hold'), { force: true }) }
+  }
+  await held(async () => {
+    await page.click('button:has-text("Télécharger 2 chapitres")')
+    await page.waitForSelector('text=ajouté à la file')
+    await page.click('[role=radio]:has-text("File")')
+    await page.waitForSelector('text=chapitres 4–5')
+    await page.waitForSelector('[role=progressbar]', { timeout: 10000 })
+  })
   await page.waitForSelector('text=Terminés', { timeout: 20000 })
   await page.screenshot({ path: `${SHOTS}/downloads-queue.png` })
   // Same chapters again: warned instead of downloading twice
@@ -2852,11 +2859,13 @@ test('downloads: one search over the six scripts, choose chapters, queue runs wi
   await page.waitForSelector('text=1 épisode : 720p VOSTFR')
   await page.locator('button[aria-expanded]').nth(1).click()
   await page.screenshot({ path: `${SHOTS}/downloads-torrent-series.png` })
-  await page.click('button:has-text("Télécharger 1 épisode")')
-  await page.waitForSelector('text=One Piece ajouté à la file')
-  await page.click('[role=radio]:has-text("File")')
-  await page.waitForSelector('text=Recherche de sources…')
-  await page.waitForSelector('text=S01E02 · 720p VOSTFR')
+  await held(async () => {
+    await page.click('button:has-text("Télécharger 1 épisode")')
+    await page.waitForSelector('text=One Piece ajouté à la file')
+    await page.click('[role=radio]:has-text("File")')
+    await page.waitForSelector('text=Recherche de sources…')
+    await page.waitForSelector('text=S01E02 · 720p VOSTFR')
+  })
   // Torrent911: the same versions sheet, its own source; the recommended version goes to the queue
   await page.click('[role=radio]:has-text("Rechercher")')
   await page.locator('button', { hasText: '2 versions · Torrent911' }).first().click()
@@ -2877,7 +2886,8 @@ test('downloads: a torrent nobody shares ends with its reason, whole on a phone'
   assert(await why.evaluate((p) => p.scrollHeight <= p.clientHeight + 1 && p.scrollWidth <= p.clientWidth + 1), 'nothing of it is cut')
   await page.screenshot({ path: `${SHOTS}/downloads-torrent-nobody.png` })
   await page.context().close()
-  eq((await api(`/api/downloads/${made.json.data.id}`, { method: 'DELETE', token: admin.accessToken })).status, 200, 'its row goes')
+  const { accessToken: token } = await login('admin', 'Admin1234')     // (access tokens only live 40 s in this environment)
+  eq((await api(`/api/downloads/${made.json.data.id}`, { method: 'DELETE', token })).status, 200, 'its row goes')
 })
 
 test('library « Télécharger »: every site, the episodes already there shown as downloaded, the next season first', async () => {
