@@ -222,6 +222,17 @@ if ! python3 -c "import guessit" &> /dev/null; then
   sudo -n apt-get install -y python3-guessit || echo "⚠️  python3-guessit could not be installed: oxtorrent.py uses its own rules."
 fi
 
+# ── numpy: fusion.py compares the sounds of two versions of a film or an episode, and makes them one file ──
+if ! python3 -c "import numpy" &> /dev/null; then
+  echo "📦 Installing python3-numpy (VF and VOSTFR in one file)..."
+  if ! sudo -n apt-get install -y python3-numpy \
+     && ! python3 -m pip install --user --quiet --break-system-packages numpy 2>/dev/null \
+     && ! python3 -m pip install --user --quiet numpy; then
+    echo "⚠️  numpy could not be installed: the languages of a film or an episode stay in files of their own."
+    echo "   Install it with: sudo apt-get install -y python3-numpy"
+  fi
+fi
+
 # ── scanmanga.py (scan-manga.com): the Python packages, and Xvfb, the screen in memory its Chrome needs ──
 if ! python3 -c "import nodriver, curl_cffi, bs4" &> /dev/null; then
   echo "📦 Installing nodriver, curl_cffi, beautifulsoup4 (scan-manga)..."

@@ -59,6 +59,9 @@ fi
 # ── guessit (OxTorrent / Torrent911 release names) ──
 python3 -c "import guessit" &> /dev/null || sudo apt-get install -y python3-guessit || true
 
+# ── numpy (fusion.py: the VF and the VOSTFR of a film or an episode in one file) ──
+python3 -c "import numpy" &> /dev/null || sudo apt-get install -y python3-numpy || true
+
 # ── Xvfb (the screen in memory of scanmanga.py's Chrome; its Python packages: deploy.sh) ──
 command -v Xvfb &> /dev/null || sudo apt-get install -y xvfb || true
 

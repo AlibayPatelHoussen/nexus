@@ -88,8 +88,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install ffmpeg and poppler (video conversion, manga PDF pages)
-        run: bash .github/apt.sh ffmpeg poppler-utils
+      - name: Install ffmpeg, poppler (manga PDF pages) and numpy (fusion.py)
+        run: bash .github/apt.sh ffmpeg poppler-utils python3-numpy
 
       - name: Run database migrations
         env:
