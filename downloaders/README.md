@@ -18,13 +18,17 @@ xvfb-run -a --server-args="-screen 0 1920x1080x24" python3 scanmanga.py --json -
 xvfb-run -a --server-args="-screen 0 1920x1080x24" python3 scanmanga.py --json --download 'scanmanga:manga:11446~Warning-Beware-of-the-Dog' --chapters 1-3 --dest /media/scans
 python3 movix.py   --json --download movix:tv:37854 --lang VF --season 1 --episodes 1-12 --dest /media/series
 python3 movix.py   --json --download movix:movie:603 --lang VF --dest /media/films
+python3 movix.py   --json --download movix:movie:693134 --lang VF --quality max --dest /media/films      # 4K / 1440p when there is
+python3 movix.py   --json --download movix:tv:1418 --lang VF --season 7 --episodes 5 --dest /media/series --replace '{"5": "/media/series/…/S07E05.mp4"}'
 python3 films.py   --json --download films:<id> --dest /media/films --title "Avatar"
 python3 youtube.py --json --download youtube:<videoId> --dest /media/youtube
 ```
 
 Output: one JSON object per line — `result`, `details`, `item_start`, `progress`,
 `item_done`, `item_skipped`, `error`, `done`. Human messages go to stderr. A `progress` with a `note`
-(« Recherche de sources… ») says what is waited for: the queue shows it in place of the figures.
+(« Recherche de sources… ») says what is waited for: the queue shows it in place of the figures. movix's `item_done` has the
+picture written (`quality`: « 1080p », null when it is not known) and its `item_skipped` the `reason`: `exists`, or `best` (the
+file to replace was kept, there is nothing better).
 
 - No key in these files: `TMDB_API_KEY` comes from the environment (Nexus passes
   it), else from `backend/.env`.
@@ -32,9 +36,9 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   copied from `/media/scripts/catalogue.json` the first time; posters and
   synopses found during searches are added to it.
 - Files being downloaded are named `.part-…` and renamed when complete.
-- `movix.py --lang VOSTFR` downloads the VOSTFR or nothing: the players listed under that language first, then the
-  sources whose name says it. A source that does not say its language is taken for VF only (with movix's own player,
-  which plays the French dub), never one of the other language; « Aucune source en VOSTFR n'a fonctionné » otherwise.
+- `movix.py --lang VOSTFR` downloads the VOSTFR or nothing: the players listed under that language, the sources whose name or
+  sound says it. A source that does not say its language is taken for VF only, never one of the other language;
+  « Aucune source en VOSTFR n'a fonctionné » otherwise.
 - movix moves from one domain to another (`movix.college` → `movix.ninja`, December 2026). The address that works and its
   API's are kept in `data/movix_site.json` (not versioned; Réglages › Bibliothèque › movix writes it too, tried first) and
   used for every page and call of a run (`use_site()`): when the site stops answering, `site_url()` follows a redirect to
@@ -48,11 +52,25 @@ Output: one JSON object per line — `result`, `details`, `item_start`, `progres
   the first call, one per script): Cloudflare answers scripts with a 403 page since December 2026, the site's own page gets
   its answers. Languages of a film: fstream (VFF / VFQ / VOSTFR), wiflix, swiftflow and cpasmal (`vf` / `vostfr`).
 - Three languages: VF, VOSTFR, and VOSTA (the original sound with English subtitles; folder `VOSTA/`), shown when a title has no
-  VOSTFR. `download_title` tries, in this order (`title_players`: every source asked at the same time; for an episode too):
-  the players that say the language; the streams whose sound can be chosen (`take_streams`: Vodix, movix's own source, and
-  purstream's « MULTI » playlists); for VF, the players that do not say theirs; for VOSTFR / VOSTA, the VO players of movix's
+  VOSTFR. Where a title is looked for (`title_players`: every source asked at the same time; for an episode too): the streams
+  whose sound can be chosen (Vodix, movix's own source, and purstream's « MULTI » playlists); the players that say the language;
+  for VF, those that do not say theirs; for VOSTFR / VOSTA, the VO players of movix's
   page (`take_vo`, « Lecteurs VO/VOSTFR »: Vidy in 1080p, Vidlink, Videasy — never those that first check for a person). A player three
   titles in a row got nothing from is left out for the run; what is far shorter than TMDB's length is an advert.
+- The picture (`Title`, January 2027; the first source that answered was taken before, 360p nine times out of ten): every source
+  is read before anything is taken — its playlists (`master_tracks`), else one piece (`nexus_cli.probe_picture`) —, and the best
+  one is downloaded (`Title.order`: surely the title, the language said, then the picture), the next one when it stops on the way.
+  `--quality 1080p` (by default) wants 1080p, else 1440p, 720p, 4K, 480p (`WANTED`); `max` the finest (`WANTED_TOP`). A picture is
+  worth the lines it shows (`shown`: 1920 × 804 is 1080p; fewer when it weighs too little for its size). From what is read at
+  once to what is not (`download_title`): purstream; Vodix, when its labels say it has better (`vodix_labels`); the players'
+  pages, several at a time, the likeliest first (`HOSTS`: vidzy, voe…, uqload last), until one has the picture asked, 90 s once a
+  decent one is there. The next episodes are content with what the last one got from the same place (`_GAVE`).
+  The details say what is above 1080p (`finer`: `more`, per language and season), from the names of purstream's and Vodix's pictures.
+- vidzy signs the address of its first playlist only, and its own player puts that signature on all the rest: without it each
+  piece is refused (`nexus_cli.signed_like`).
+- `--replace` (movix): a file there, of any name, gives its place to a finer picture (`finer_picture`: a higher grade; both sounds
+  when it has both). It stays until the new one is complete (`.part-…`, then renamed over it: same path, same title in Nexus; only
+  an `.avi` and the like become an `.mp4`). Only files of `--dest`. Nexus chooses them (`services/downloadFiles.ts`): those in the language asked.
   Vidy's page asks a title's facts to a copy of TMDB that answers 504 for minutes at a time, and then plays nothing: TMDB itself
   answers in its place (`TMDB_COPY`, `_tmdb_answer`; the key stays here). It asks its servers one after the other and waits
   for ever for one that says nothing: after 3 s of silence the next one is picked in its menu, Phoenix first, only among those with the

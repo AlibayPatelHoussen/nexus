@@ -161,20 +161,27 @@ npm workspaces (`frontend`, `backend`); run from the repo root unless noted.
   anime-sama too, mangas anime-sama / scan-manga), first the one its files came from (`originOf`: latest download with a file in its folder,
   renames followed, else its `.nexus.json`), « Site » switches; the title is found by its TMDB id (movix ids, torrent cards' `tmdb_id`),
   else by name (`pickResult`). The site's sheet goes inside (`SheetFrame`: buttons portalled to the footer) with the library's episodes
-  (`libraryEpisodes`: season, number, languages from the names — none = all): `done` in `StandardSheet`, « Déjà dans la bibliothèque »
+  (`libraryEpisodes`: season, number, languages from the names, else from the download that made the file — `originsOf`, renames
+  followed —; none = all; also in the details of a show found by a search, `detailsWithLibrary`): `done` in `StandardSheet`, « Déjà dans la bibliothèque »
   in `TorrentSheet`, opened on the next season (`pages/downloads/library.ts`); a manga's chapters too (`libraryChapters`: number, versions;
   albums only on comics-tracker; `chapterInLibrary`: the same edition when the site has several). The job gets `media`: `dest_path` = the folder holding
   the title (an anime from movix stays with the animes; `libraryKind` picks the library rescanned). Follows keep `followTarget`.
   movix.py: API calls from a movix page (`MOVIX_SITE`, movix.ninja since December 2026; `PageApi`); VF, VOSTFR, else VOSTA (original sound,
-  English subtitles; `VOSTA/` folders, `LANG_FOLDER` in `utils/libraryFolders.ts`). `download_title`: the players that say the language →
-  the streams whose sound can be chosen (`take_streams`: Vodix through the watch page, purstream's « MULTI »; a film keeps the French
-  sound too) → VF: the players that say nothing / VO: the VO players of movix's page (`take_vo`, `VO_PLAYERS`: Vidy, Vidlink, Videasy; what no
+  English subtitles; `VOSTA/` folders, `LANG_FOLDER` in `utils/libraryFolders.ts`). `download_title`: every source's picture is read, the best
+  is taken (`Title`: `order`, `WANTED`; 1080p by default, `--quality max` = the finest; the next one when it stops): the streams whose
+  sound can be chosen (purstream's « MULTI », Vodix through the watch page; a film keeps the French sound too), the players' pages (vidzy
+  refuses what has not its first playlist's signature: `nexus_cli.signed_like`) → VO: the VO players of movix's page (`take_vo`, `VO_PLAYERS`: Vidy, Vidlink, Videasy; what no
   French source has, many Indian titles; TMDB answers in place of their page's copy of it, often down: `TMDB_COPY`; Vidy's other servers with the
   original sound picked in its menu when one says nothing: `NEXT_SERVER`, or plays another film of that name, told by its length:
   `_right_length`). Subtitles beside the video (`_find_subtitles`: the playlist's, Vodix's, subs.wing.st's,
   Vidlink's); none = nothing downloaded, the message says why. A dead player is left at once (`_player_gone`).
   One file per film: a language asked when the other is there joins its file (`add_language`: only the missing sound when
   the file is Vodix's video, else the film again from Vodix with both sounds, same path); subtitles `.fr.srt` then.
+  In the sheet (`DetailSheet.tsx` `StandardSheet`, movix only): « Qualité » (1080p | 4K / 1440p) when the details' `more` has better for what
+  is chosen (`options.quality`), « Remplacer » when all that is chosen is there (`options.replace`; `services/downloadFiles.ts` `filesToReplace`, looked at
+  when the job starts: the library's file in that language — never one known to be in another —, `--replace`; a « user » account: the
+  files it downloaded itself), « Toutes les saisons » (one job per season). The queue says what was obtained
+  (`progress.qualities`, `items_kept`: « 3 gardés : rien de mieux sur movix », `outcome` in `QueueView.tsx`), so does the notification.
   The films site and movix move domains: `films.py` / `movix.py` keep the working address in `downloaders/data/<films|movix>_site.json`
   and follow the site themselves (`site_url()`; films: redirect, « nouvelle adresse » page, front page, addresses seen before; movix: redirect,
   else the address its official page gives — movix.online, « Nos URLs » —, never a domain that page lists as a clone or blocked,
